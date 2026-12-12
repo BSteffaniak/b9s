@@ -8,6 +8,7 @@ members = [
     "packages/graph",
     "packages/kube",
     "packages/kube/models",
+    "packages/test_support",
     "packages/theme",
     "packages/yaml",
 ]
@@ -31,6 +32,7 @@ b9s_config_models = { version = "0.1.0", default-features = false, path = "packa
 b9s_graph         = { version = "0.1.0", default-features = false, path = "packages/graph" }
 b9s_kube          = { version = "0.1.0", default-features = false, path = "packages/kube" }
 b9s_kube_models   = { version = "0.1.0", default-features = false, path = "packages/kube/models" }
+b9s_test_support  = { version = "0.1.0", default-features = false, path = "packages/test_support" }
 b9s_theme         = { version = "0.1.0", default-features = false, path = "packages/theme" }
 b9s_yaml          = { version = "0.1.0", default-features = false, path = "packages/yaml" }
 

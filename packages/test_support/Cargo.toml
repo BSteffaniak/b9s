@@ -1,0 +1,19 @@
+[package]
+authors.workspace    = true
+categories           = ["development-tools::testing"]
+description          = "Test helpers shared by b9s crates"
+edition.workspace    = true
+keywords             = ["kubernetes", "testing"]
+license.workspace    = true
+name                 = "b9s_test_support"
+publish              = false
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+
+[features]
+default = []
+
+fail-on-warnings = []

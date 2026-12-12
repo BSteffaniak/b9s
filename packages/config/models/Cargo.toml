@@ -11,6 +11,10 @@ repository.workspace = true
 version.workspace    = true
 
 [dependencies]
+serde = { workspace = true }
+
+[dev-dependencies]
+toml = { workspace = true }
 
 [features]
 default = []
