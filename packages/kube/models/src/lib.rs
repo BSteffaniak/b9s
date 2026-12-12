@@ -3,3 +3,28 @@
 #![allow(clippy::multiple_crate_versions)]
 
 //! Kubernetes objects, tables, quantities and status summaries. No I/O.
+//!
+//! * [`Object`]: any Kubernetes object as JSON, with typed metadata accessors
+//! * [`ApiResource`] / [`GroupVersionKind`]: what discovery found
+//! * [`Table`]: the server-side `meta.k8s.io/v1` Table used for list views
+//! * [`Status`]: the `meta/v1` Status the API server returns with errors
+//! * [`quantity`]: CPU and memory quantities
+//! * [`time`]: RFC 3339 timestamps and kubectl-style ages
+//! * [`base64`]: the standard alphabet, as kubeconfigs and Secrets embed it
+
+pub mod base64;
+pub mod object;
+pub mod quantity;
+pub mod resource;
+pub mod status;
+pub mod table;
+pub mod time;
+pub mod version;
+
+pub use object::{Object, OwnerReference};
+pub use quantity::Quantity;
+pub use resource::{ApiResource, GroupVersionKind};
+pub use status::Status;
+pub use table::{Table, TableColumn, TableRow};
+pub use time::Timestamp;
+pub use version::ServerVersion;
