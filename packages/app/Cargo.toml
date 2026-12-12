@@ -1,0 +1,18 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities", "command-line-interface"]
+description          = "The b9s full-screen terminal UI for Kubernetes, built on bmux"
+edition.workspace    = true
+keywords             = ["kubernetes", "tui", "bmux"]
+license.workspace    = true
+name                 = "b9s_app"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+
+[features]
+default = []
+
+fail-on-warnings = []

@@ -1,0 +1,18 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities"]
+description          = "The b9s command line"
+edition.workspace    = true
+keywords             = ["kubernetes", "tui", "cli"]
+license.workspace    = true
+name                 = "b9s_cli"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+
+[features]
+default = []
+
+fail-on-warnings = []

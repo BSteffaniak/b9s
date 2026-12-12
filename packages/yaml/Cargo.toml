@@ -1,0 +1,18 @@
+[package]
+authors.workspace    = true
+categories           = ["parser-implementations"]
+description          = "A YAML parser and emitter for Kubernetes documents"
+edition.workspace    = true
+keywords             = ["kubernetes", "yaml"]
+license.workspace    = true
+name                 = "b9s_yaml"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+
+[features]
+default = []
+
+fail-on-warnings = []

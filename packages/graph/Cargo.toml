@@ -1,0 +1,18 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities"]
+description          = "The Kubernetes resource graph for b9s"
+edition.workspace    = true
+keywords             = ["kubernetes", "graph"]
+license.workspace    = true
+name                 = "b9s_graph"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+
+[features]
+default = []
+
+fail-on-warnings = []

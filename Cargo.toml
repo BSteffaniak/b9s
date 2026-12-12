@@ -1,0 +1,120 @@
+[workspace]
+members = [
+    "packages/app",
+    "packages/b9s",
+    "packages/cli",
+    "packages/config",
+    "packages/config/models",
+    "packages/graph",
+    "packages/kube",
+    "packages/kube/models",
+    "packages/theme",
+    "packages/yaml",
+]
+resolver = "3"
+
+[workspace.package]
+authors    = ["Braden Steffaniak"]
+edition    = "2024"
+license    = "MPL-2.0"
+readme     = "README.md"
+repository = "https://github.com/BSteffaniak/b9s"
+version    = "0.1.0"
+
+[workspace.dependencies]
+# Internal
+b9s               = { version = "0.1.0", default-features = false, path = "packages/b9s" }
+b9s_app           = { version = "0.1.0", default-features = false, path = "packages/app" }
+b9s_cli           = { version = "0.1.0", default-features = false, path = "packages/cli" }
+b9s_config        = { version = "0.1.0", default-features = false, path = "packages/config" }
+b9s_config_models = { version = "0.1.0", default-features = false, path = "packages/config/models" }
+b9s_graph         = { version = "0.1.0", default-features = false, path = "packages/graph" }
+b9s_kube          = { version = "0.1.0", default-features = false, path = "packages/kube" }
+b9s_kube_models   = { version = "0.1.0", default-features = false, path = "packages/kube/models" }
+b9s_theme         = { version = "0.1.0", default-features = false, path = "packages/theme" }
+b9s_yaml          = { version = "0.1.0", default-features = false, path = "packages/yaml" }
+
+# Upstream bmux (git master; Cargo.lock pins revisions)
+bmux_arrange            = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_clipboard          = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_color              = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_config_composition = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_keyboard           = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_syntax_render      = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_tui                = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_tui_components     = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_tui_runtime        = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+
+# Upstream switchy (git master; Cargo.lock pins revisions)
+switchy_async = { version = "0.5.0", default-features = false, git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+switchy_http  = { version = "0.5.0", default-features = false, git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+
+# Upstream bcode (git master; Cargo.lock pins revisions)
+bcode_config_layers = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_keymap        = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_tui_theme     = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+
+# External. Keep this list short: anything that is not truly necessary is
+# written in-house (see AGENTS.md).
+anyhow = { version = "1.0.105", default-features = false, features = ["std"] }
+clap = { version = "4.6.10", default-features = false, features = [
+    "color",
+    "derive",
+    "env",
+    "error-context",
+    "help",
+    "std",
+    "suggestions",
+    "usage",
+] }
+log = { version = "0.4.35", default-features = false }
+rustls = { version = "0.23.46", default-features = false, features = [
+    "ring",
+    "std",
+    "tls12",
+] }
+serde = { version = "1.0.229", default-features = false, features = [
+    "derive",
+    "std",
+] }
+serde_json = { version = "1.0.154", default-features = false, features = [
+    "std",
+] }
+thiserror = { version = "2.0.21", default-features = false, features = ["std"] }
+toml = { version = "1.2.3", default-features = false, features = [
+    "display",
+    "parse",
+    "serde",
+    "std",
+] }
+
+[profile.release]
+codegen-units = 16
+lto           = false
+opt-level     = 3
+strip         = "symbols"
+
+[profile.debug-release]
+debug    = true
+inherits = "release"
+strip    = "none"
+
+[profile.release-lto]
+codegen-units = 1
+inherits      = "release"
+lto           = "thin"
+
+# The cluster graph's layered layout runs on every new selection or fold, and
+# unoptimized it takes over a second on a large graph.
+[profile.dev.package.bmux_arrange]
+opt-level = 3
+
+# bcode resolves bmux and switchy from crates.io and redirects them to git
+# master with its own [patch.crates-io]; patches do not propagate, so this
+# holds the entries from bcode's section that b9s's build uses.
+[patch.crates-io]
+bmux_color              = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_config_composition = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_keyboard           = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_tui                = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_tui_components     = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }

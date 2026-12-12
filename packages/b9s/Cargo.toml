@@ -1,0 +1,22 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities"]
+description          = "A terminal client for Kubernetes"
+edition.workspace    = true
+keywords             = ["kubernetes", "k8s", "tui", "bmux"]
+license.workspace    = true
+name                 = "b9s"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[[bin]]
+name = "b9s"
+path = "src/main.rs"
+
+[dependencies]
+
+[features]
+default = []
+
+fail-on-warnings = []

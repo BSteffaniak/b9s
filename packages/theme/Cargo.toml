@@ -1,0 +1,25 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities"]
+description          = "Color themes for the b9s TUI"
+edition.workspace    = true
+keywords             = ["kubernetes", "tui", "theme"]
+license.workspace    = true
+name                 = "b9s_theme"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+bcode_tui_theme = { workspace = true }
+bmux_color      = { workspace = true }
+bmux_tui        = { workspace = true }
+
+[features]
+default = []
+
+fail-on-warnings = [
+    "bcode_tui_theme/fail-on-warnings",
+    "bmux_color/fail-on-warnings",
+    "bmux_tui/fail-on-warnings",
+]

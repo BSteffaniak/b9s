@@ -1,0 +1,17 @@
+exclude = [".direnv/**", "target/**"]
+include = [
+    "Cargo.toml",
+    "clippy.toml",
+    "deny.toml",
+    "taplo.toml",
+    "worktree.config.toml",
+    ".cargo/*.toml",
+    ".config/*.toml",
+    "packages/**/*.toml",
+]
+
+[formatting]
+align_entries  = true
+indent_string  = "    "
+reorder_arrays = false
+reorder_keys   = true

@@ -1,0 +1,18 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities"]
+description          = "Kubernetes data types and formatting helpers for b9s"
+edition.workspace    = true
+keywords             = ["kubernetes", "tui"]
+license.workspace    = true
+name                 = "b9s_kube_models"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+
+[features]
+default = []
+
+fail-on-warnings = []

@@ -1,0 +1,18 @@
+[package]
+authors.workspace    = true
+categories           = ["config"]
+description          = "Configuration types for b9s"
+edition.workspace    = true
+keywords             = ["kubernetes", "tui", "config"]
+license.workspace    = true
+name                 = "b9s_config_models"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+
+[features]
+default = []
+
+fail-on-warnings = []

@@ -1,0 +1,18 @@
+[package]
+authors.workspace    = true
+categories           = ["api-bindings"]
+description          = "A Kubernetes API client for b9s"
+edition.workspace    = true
+keywords             = ["kubernetes", "client"]
+license.workspace    = true
+name                 = "b9s_kube"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+
+[features]
+default = []
+
+fail-on-warnings = []
