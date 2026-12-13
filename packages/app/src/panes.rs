@@ -56,6 +56,10 @@ pub enum PaneId {
     Logs,
     /// Shell sessions (on the resources screen, in the detail's place).
     Shell,
+    /// The overview's cluster summary: nodes, pods, usage.
+    Cluster,
+    /// The overview's problems and warnings.
+    Problems,
 }
 
 impl PaneId {
@@ -71,6 +75,8 @@ impl PaneId {
             Self::PortForwards => "Port forwards",
             Self::Logs => "Logs",
             Self::Shell => "Shell",
+            Self::Cluster => "Cluster",
+            Self::Problems => "Problems",
         }
     }
 
@@ -79,8 +85,8 @@ impl PaneId {
     pub const fn focus(self) -> Focus {
         match self {
             Self::Namespaces => Focus::Sidebar,
-            Self::Resources | Self::Events | Self::PortForwards => Focus::List,
-            Self::ResourceDetail | Self::EventDetail => Focus::Detail,
+            Self::Resources | Self::Events | Self::PortForwards | Self::Problems => Focus::List,
+            Self::ResourceDetail | Self::EventDetail | Self::Cluster => Focus::Detail,
             Self::Logs => Focus::Logs,
             Self::Shell => Focus::Shell,
         }
@@ -89,7 +95,10 @@ impl PaneId {
     /// Whether the pane can be closed (the main panes cannot).
     #[must_use]
     pub const fn closable(self) -> bool {
-        !matches!(self, Self::Resources | Self::Events | Self::PortForwards)
+        !matches!(
+            self,
+            Self::Resources | Self::Events | Self::PortForwards | Self::Problems | Self::Cluster
+        )
     }
 
     /// Fewest cells the pane is resized to.
@@ -184,7 +193,13 @@ impl Panes {
     #[must_use]
     pub fn new(saved: SavedPanes, state_file: Option<PathBuf>) -> Self {
         let mut windows = PanelWindows::new().with_minimized(saved.minimized.iter().copied());
-        for pane in [PaneId::Resources, PaneId::Events, PaneId::PortForwards] {
+        for pane in [
+            PaneId::Resources,
+            PaneId::Events,
+            PaneId::PortForwards,
+            PaneId::Cluster,
+            PaneId::Problems,
+        ] {
             windows = windows.with_closable(pane, false);
         }
         Self {
@@ -321,6 +336,11 @@ impl App {
                 panes.push(PaneId::PortForwards);
                 PaneId::PortForwards
             }
+            Screen::Overview => {
+                panes.push(PaneId::Cluster);
+                panes.push(PaneId::Problems);
+                PaneId::Problems
+            }
         };
         (panes, main)
     }
@@ -344,6 +364,7 @@ impl App {
         };
         let share = match self.tab {
             Screen::Events => 40,
+            Screen::Overview => 55,
             _ => 45,
         };
         let detail_w = (width - sidebar) * share / 100;
@@ -384,7 +405,7 @@ impl App {
             let detail = match self.tab {
                 Screen::Resources => Some(PaneId::ResourceDetail),
                 Screen::Events => Some(PaneId::EventDetail),
-                Screen::PortForwards => None,
+                Screen::PortForwards | Screen::Overview => None,
             };
             if detail.is_some_and(|d| self.panes.closed.remove(&d)) {
                 self.panes.save();
@@ -594,7 +615,7 @@ impl App {
         let panes = match self.tab {
             Screen::Resources => vec![PaneId::Namespaces, PaneId::ResourceDetail],
             Screen::Events => vec![PaneId::EventDetail],
-            Screen::PortForwards => Vec::new(),
+            Screen::PortForwards | Screen::Overview => Vec::new(),
         };
         let mut rows: Vec<LayoutRow> = panes.into_iter().map(LayoutRow::Pane).collect();
         rows.push(LayoutRow::Reset);

@@ -1,12 +1,12 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
- 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
 ╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 4 · N ago  ──────╮╭ ❯ shell web-7d9f-abcde/web · shop · running ──┤ ▾ ⤢ × ├╮
-│   all namespaces       ││ NAME               READY         ││ root@web-7d9f-abcde:/app# ls -l                        │
-│   default              ││ api-5c4b-xyz12     0/1           ││ total 8                                                │
-│   kube-system          ││ web-7d9f-abcde     1/1           ││ drwxr-xr-x 2 root root 4096 Dec  1 11:00 static        │
-│   payments             ││ web-7d9f-fghij     0/1           ││ -rwxr-xr-x 1 root root 1024 Dec  1 11:00 server        │
-│ ● shop                 ││ worker-6b8c-klmno  0/1           ││ root@web-7d9f-abcde:/app#                              │
+│   all namespaces       ││ NAME               STATUS        ││ root@web-7d9f-abcde:/app# ls -l                        │
+│   default              ││ api-5c4b-xyz12     Pending       ││ total 8                                                │
+│   kube-system          ││ web-7d9f-abcde     Running       ││ drwxr-xr-x 2 root root 4096 Dec  1 11:00 static        │
+│   payments             ││ web-7d9f-fghij     CrashLoopBa…  ││ -rwxr-xr-x 1 root root 1024 Dec  1 11:00 server        │
+│ ● shop                 ││ worker-6b8c-klmno  Completed     ││ root@web-7d9f-abcde:/app#                              │
 │                        ││                                  ││                                                        │
 │                        ││                                  ││                                                        │
 │                        ││                                  ││                                                        │

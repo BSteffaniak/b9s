@@ -1,18 +1,31 @@
 # b9s
 
 A terminal client for Kubernetes, built on the bmux TUI stack: everything
-k9s does, with a real graph of how your resources connect.
-
-Work in progress; see `docs/PLAN.md` for the design and milestones.
+k9s does, with a real graph of how your resources connect. It talks to the
+API server directly (its own client: kubeconfig, exec credential plugins,
+TLS, discovery, watches, the exec and port-forward protocols), so it works
+with any cluster kubectl reaches, and needs no kubectl.
 
 ```
-b9s                  # the TUI (current kubeconfig context)
-b9s --context prod   # another context
+b9s                       # the TUI (default context from your config, else the kubeconfig's)
+b9s --context staging     # another context; protected contexts need the name typed for writes
+b9s -n shop --read-only   # a namespace, and refuse every write this session
+b9s doctor                # check each step of reaching the cluster
+b9s get pods -A           # the server's columns, scriptable
+```
+
+## Install
+
+```
+nix run github:BSteffaniak/b9s                  # try it without installing
+nix profile install github:BSteffaniak/b9s      # install with Nix
+cargo install --path packages/b9s               # from a checkout (inside `nix develop`)
 ```
 
 ## Configuration
 
-Clusters, users and contexts come from your kubeconfig; b9s's own
+Clusters, users and contexts come from your kubeconfig (`$KUBECONFIG`, a
+list merged as kubectl merges it, else `~/.kube/config`); b9s's own
 configuration only adds what kubectl has no place for. It is layered TOML,
 lowest first:
 
@@ -25,8 +38,9 @@ lowest first:
 4. `b9s.toml` in every directory from the git repository's root down to the
    working directory, nearest last (outside a repository, only the working
    directory's). A project file may set only `aliases`, `default_context`,
-   `filters`, `theme` and `ui`; anything else is ignored with a warning, so a
-   checked-out repository can't loosen a guard.
+   `filters`, `theme` and `ui`; anything else (guards, key bindings, your
+   commands) is ignored with a warning, so a checked-out repository can't
+   loosen a guard or add a command.
 5. `$B9S_CONFIG_TOML`: TOML text, so any key can come from the environment
 6. `--config FILE`, repeatable
 
@@ -34,7 +48,7 @@ Tables merge recursively and scalars and arrays replace, so a fragment can add
 one context or change one field. `b9s config show` prints the merged result
 and the layers it came from; `b9s config show --origins` prints which layer
 (or profile) set each value. The TUI watches these files and applies changes
-as you save them.
+as you save them (key bindings, your commands, `[ui]`, a context's guards).
 
 ```toml
 default_context = "dev"
@@ -63,9 +77,22 @@ dp = "deployments"
 [ui]
 color = "256"           # auto, truecolor, 256, 16, none
 log_lines = 50000
+metrics_secs = 15       # how often CPU and memory are sampled
+cpu_warn = 70           # tint CPU use at or above this % (of request, limit, allocatable)
+mem_warn = 90           # the same for memory
+metrics_history = 60    # samples the overview's sparklines keep
 
 [keys.resources]
 x = "delete"            # `b9s config keys` lists every action
+
+# Your own commands (k9s's plugins); see "Your commands" below.
+[commands.top-pod]
+key = "ctrl+t"
+kinds = ["pods"]
+description = "kubectl top for the pod"
+command = ["kubectl", "top", "pod", "{name}", "-n", "{namespace}", "--context", "{context}"]
+mode = "background"
+confirm = false
 ```
 
 From the environment:
@@ -77,10 +104,233 @@ B9S_CONFIG=~/work/b9s.toml b9s     # another user file (its config.d/ too)
 ```
 
 `B9S_CONFIG` and `B9S_CONFIG_TOML` follow bmux's and bcode's
-`<APP>_CONFIG`/`<APP>_CONFIG_TOML` convention; no other `B9S_*` variable is
-read as configuration. State (saved filters, window layout, logs) lives in
-`~/.local/state/b9s` (`$XDG_STATE_HOME/b9s`).
+`<APP>_CONFIG`/`<APP>_CONFIG_TOML` convention (`B9S_CONTEXT` is `--context`);
+no other `B9S_*` variable is read as configuration. State (saved filters,
+window layout, sessions, saved logs) lives in `~/.local/state/b9s`
+(`$XDG_STATE_HOME/b9s`).
+
+## The TUI
+
+| Tab | What |
+|---|---|
+| 1 Resources | any kind (CRDs included) as a live table with the server's own columns, a namespace sidebar, and a detail pane (Describe, YAML, Events); `V` turns it into the graph |
+| 2 Events | the namespace's events, newest first, with a detail |
+| 3 Port forwards | the forwards started from b9s: traffic, uptime, stop, restart, copy or open the URL |
+| 4 Overview | the context and namespace at a glance: server, nodes (ready, cordoned), pods by phase, CPU and memory, and what is wrong |
+
+The first three tabs kept their keys when the overview arrived, so `1`–`3`
+are where they have always been; `0` is k9s's "every namespace".
+
+Tables update as the cluster changes (a reflector per open kind: list, then
+watch, relisting on a 410, reconnecting with backoff) and show the kind,
+the namespace, how many rows match, and how old the data is in the title.
+`:` (or the header's ☰ button) is k9s's command bar and bdag's palette in
+one: `:po`, `:deploy`, any kind by name, short name or alias, `ctx ` for
+contexts, `ns ` for namespaces, saved filters, your commands, and every
+action that works on the current screen, with its key alongside. `C` and
+`N` open it at `ctx ` and `ns `.
+
+**Filters.** `/` filters the table with terms: `name:*api*`,
+`label:app=web`, `status:crashloop`, `node:node-1`, `restarts:>3`,
+`age:<1h`, `ns:shop`, `!term` to negate, plain words to fuzzy-match names,
+`@label` for a saved filter. While you type, a helper above the box shows
+how many rows match, anything it can't use (flagged ⚠ instead of being
+ignored), and suggestions from live values with their counts (namespaces,
+statuses, nodes, labels); `↓`/`↑` choose, `tab` completes, `enter` keeps the
+filter. The events screen has its own terms (`type:warning`,
+`reason:BackOff`, `kind:Pod`, `obj:web`).
+
+**Saved filters.** `ctrl+s` saves the filter under a label (★), in an
+editor with the label, the filter and a description, previewing what it
+selects; the filter row shows ★ and the label whenever the filter is a
+saved one. `alt+f` opens the saved filters: `enter` applies one, `e` edits,
+`n` makes a new one, `d` twice deletes. Saved filters are kept in the state
+file and shared by every context; to declare them (in dotfiles, or a
+project's `b9s.toml`), write `filters.toml`:
+
+```toml
+[resources.crashing]
+filter = "status:crashloop restarts:>3"
+description = "pods that keep restarting"
+
+[events.prod-warnings]
+filter = "type:warning"
+contexts = ["prod"]            # only in these contexts
+```
+
+`b9s filters` lists them; `@label` uses one inside another filter.
+
+**Keys.** Every key is configurable and nothing is hard-wired: the hints,
+the help screen and the palette all show what is bound, and `?` opens help
+at the section for what is on screen. `b9s config keys` prints every scope
+and action with its keys. Defaults follow k9s where they do not clash with
+bdag's shell: `d` describes, `Y` shows YAML (`y` copies), `E` events, `o`
+sorts by the next column (`alt+o` reverses; a header click sorts by it),
+`w` shows every column, `l` logs, `s` a shell, `a` attaches, `f` forwards a
+port, `r` refreshes.
+
+```toml
+[keys.resources]
+x = "describe"           # x describes; d no longer does
+V = ""                   # unbind V (uppercase means shift)
+"alt+t" = "command.top-pod"   # bind one of your commands
+
+[keys.global]
+"ctrl+w m" = "pane-maximize"
+```
+
+**Marks.** `space` marks a row (or ctrl+click), `S` extends a range from the
+anchor (or alt+click), ctrl+drag marks a run of rows, `O` shows only the
+marked rows, `y` copies their names, `esc` clears them. Writes, logs and
+your commands act on the marked rows when there are any.
+
+**Metrics.** With `metrics-server` in the cluster, pod tables add `CPU MEM
+%CPU/R %CPU/L %MEM/R %MEM/L` (use against the containers' summed requests
+and limits) and node tables `CPU MEM %CPU %MEM` (against allocatable),
+before Age, as k9s has them. They sort like any column, and percentages at
+or above `[ui] cpu_warn` / `mem_warn` are tinted (a limit at 100% in red).
+Metrics are polled every `[ui] metrics_secs`, only while a pods or nodes
+table or the overview is on screen. Without `metrics-server` the columns are
+left out.
+
+**The overview.** `4` summarizes the current context and namespace: the
+server's version, nodes (how many are ready, cordoned, not ready), pods by
+phase as bars, cluster CPU and memory (used beside requested, of
+allocatable) with sparklines of the last samples, and each node the same
+way. The problems list beside it has workloads that are not fully available,
+pods crash-looping or failing to pull their image (with their restarts),
+failed jobs, pending claims and nodes that are not ready, worst first;
+`enter` (or a double-click) shows the object in its table, `V` in the graph,
+and the filter box narrows the list. Below it are the latest Warning
+events. It reads through the same reflectors as the tables (Warning events
+only); kinds the server forbids are left out and named, and without
+`metrics-server` it says "metrics unavailable".
+
+**The graph.** `V` on any table swaps it for a graph of what the scope and
+filter select: what owns, selects, routes to and uses what (owner
+references, Service, PDB, NetworkPolicy and HPA selectors, Ingress and
+Gateway routes, ConfigMaps, Secrets, claims and accounts a pod uses), laid
+out by app within each namespace. The filter box reads as a selection:
+empty, it shows the table's kind and everything connected to it;
+`+deploy/web+` shows everything upstream and downstream of it. Zoom is
+continuous (scroll or `+`/`-`), and nodes go from a density map to pills to
+cards; failing objects tint their edges. `hjkl` moves to the nearest object,
+`HJKL` pans, `0` fits, `.` focuses the selection, `F` fits its lineage, `t`
+dims everything else, `z` folds an app (`alt+z` a namespace, `Z`
+everything), `ctrl+f` finds an object. `ctrl+g` then `o`/`s`/`r`/`u`
+toggles an edge kind and `ctrl+g n` the Nodes layer. Secrets and ConfigMaps
+are listed as metadata only, so their contents never reach the graph.
+
+**Logs, shells, port-forwards.** `l` streams logs in a pane beside the table:
+a pod, a workload's pods merged by timestamp (each line prefixed with its
+pod), or the marked rows. `f` follows (scrolling up pauses), `w` wraps, `t`
+shows times, `p` the previous container, `c` picks the container, `s` how
+far back, `/` searches (`n`/`N`, `m` only matching lines), `ctrl+s` saves
+and `y` copies. When one container restarts, only its stream is opened again
+(from its last line, with a note in the pane); the others go on. `s` opens a
+shell in the pod and `a` attaches, in a terminal pane inside b9s (bash where
+the image has it, else sh; `[ui] shell` changes it): every key goes to it but
+`ctrl+]`, which gives the keyboard back, and `alt+[`/`alt+]` switch sessions.
+`f` forwards a local port to a pod, a Service or a workload (with a dialog
+for the ports); forwards are listed on tab 3 and in the header, and stop
+when b9s quits or the context changes.
+
+**Writes and protected contexts.** Delete (`ctrl+d`, `ctrl+k` to force),
+edit in `$EDITOR` (`e`), scale (`alt+s`), rollout restart (`R`), set image
+(`i`), label and annotate (`alt+l`, `alt+a`), trigger a CronJob (`t`),
+cordon, uncordon and drain a node (`c`, `u`, `alt+d`), evict a pod
+(`alt+e`), reveal a Secret for 60 s (`x`). Every write shows what it will do
+first: b9s asks the server for a dry run and the confirmation shows its
+answer (`replicas 3 → 5`, the pods a delete cascades to, a drain's plan and
+what blocks it, an edit's diff); a refusal blocks confirming. On the marked
+rows, one confirmation lists every object and the writes run together. In a
+protected context the context's name must be typed; `--read-only` or
+`read_only = true` refuses writes and shells outright. Rollouts and jobs you
+start are followed in the header (`⟳ 1 rollout`) and announced when they
+finish, with a desktop notification when the terminal is in the background
+(`[ui] notify = false` turns that off).
+
+**Your commands.** `[commands.<name>]` adds a command (k9s's plugins). It is
+in the palette, in help under "Your commands", and in the right-click menu
+of the kinds it applies to, and runs on its `key` when it has one:
+
+```toml
+[commands.describe-less]
+key = "ctrl+l"                       # optional; resources scope unless `scope` says
+kinds = ["pods", "deploy"]           # kinds, short names, plural.group; "*" (the default) is every kind
+description = "kubectl describe, paged"
+command = ["sh", "-c", "kubectl describe {resource} {name} -n {namespace} --context {context} | less"]
+mode = "foreground"                  # foreground (the default), background
+confirm = true                       # ask first (the default)
+protected = "typed"                  # in protected contexts: typed (the default) or deny
+
+[commands.rollout-status]
+kinds = ["deploy"]
+description = "Watch the marked rollouts"
+command = ["kubectl", "rollout", "status", "{selection}", "-n", "{namespace}"]
+```
+
+Arguments take `{context}`, `{namespace}`, `{name}`, `{kind}`, `{group}`,
+`{version}`, `{resource}` (the plural), `{uid}`, `{labels.<key>}` and
+`{selection}` (the marked rows as `plural[.group]/name`; an argument that is
+exactly `{selection}` becomes one argument per row); `{{` and `}}` are
+braces. Unknown variables are reported when the config loads, and a broken
+command is not offered. Commands run without a shell (use `sh -c` for
+pipes), with `KUBECONFIG`, `B9S_CONTEXT` and `B9S_NAMESPACE` set.
+`foreground` hands the terminal to the command until it exits;
+`background` runs it without one and toasts how it ended with its first
+lines of output (`alt+u` shows all of it). A command asks first unless
+`confirm = false`; in a protected context it needs the context's name typed
+(or never runs, with `protected = "deny"`); a read-only context runs only
+commands with `confirm = false`, which are declared safe. Commands are never
+read from project files.
+
+**Panes.** Every panel is a window: drag the border between two to resize,
+use the title-row controls (`┤ ▾ ⤢ × ├`: minimize to a strip, maximize,
+close), or double-click a title to maximize. `ctrl+w o` maximizes, `z`
+minimizes, `c` closes, `<`/`>` resize, `h`/`l` move focus, `=` resets, `r`
+opens the layout menu to bring closed panes back. Sizes and window state
+are saved in the state file. The mouse works everywhere: tabs, rows
+(double-click opens), column headers (sort), palette entries, key hints, the
+context badge; right-click opens what can be done with what is under the
+pointer; the wheel scrolls whatever is under it.
+
+**Appearance.** b9s uses bcode's themes: its palettes and profiles, your own
+theme files, and b9s's own. `T` (or "appearance" in `:`) opens a live
+picker: the whole UI restyles as you move, `enter` keeps it, `esc` restores,
+`tab` reaches bcode's contrast and color controls. Until you choose, b9s
+follows bcode's choice; `theme = "…"` pins a palette.
+
+**Terminals.** b9s draws in as many colors as the terminal reports
+(`COLORTERM`, `TERM`), honors `NO_COLOR` (highlights become reverse video),
+and draws plain ASCII when the locale is not UTF-8 or on the Linux console.
+`[ui] color = "auto" | "truecolor" | "256" | "16" | "none"` and
+`glyphs = "auto" | "unicode" | "ascii"` override the detection.
+
+b9s starts each context where you left it (screen, kind, namespace,
+filters, the selected row).
+
+## Scriptable commands
+
+| Command | What |
+|---|---|
+| `b9s contexts` | the kubeconfig's contexts, the one b9s opens marked `*` (`--json`) |
+| `b9s doctor` | each step of reaching the cluster: kubeconfig, sign-in, version, discovery |
+| `b9s get <kind> [name]` | like `kubectl get`: `-A`, `-l app=web`, `--field-selector`, `-o table\|wide\|json\|yaml\|name` |
+| `b9s filters` | saved filters for the context (`--all`, `--json`) |
+| `b9s config path\|init\|show\|keys` | the config's paths, a starter config, the merged config (`--origins`), every key binding and your commands |
+
+Every command takes `--context`, `-n`, `--read-only` and `--config`.
 
 ## Development
 
-See `AGENTS.md`. `nix develop`, then `cargo test --workspace`.
+See `AGENTS.md` (the rules) and `docs/PLAN.md` (the design). `nix develop`,
+then `cargo test --workspace`. Golden frames are in
+`packages/app/snapshots` (`B9S_UPDATE_SNAPSHOTS=1` rewrites them); the
+graph's and the table's performance baselines are in `packages/app/perf`
+(`B9S_UPDATE_PERF=1` rewrites them, `B9S_PERF_NO_TIMING=1` skips the
+timing check). A reachable context can be previewed headlessly, read-only:
+
+```
+B9S_PREVIEW_CONTEXT=<context> cargo test -p b9s_app live_preview -- --ignored --nocapture
+```

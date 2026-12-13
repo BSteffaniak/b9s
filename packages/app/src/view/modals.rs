@@ -43,12 +43,16 @@ pub enum HelpLine {
     /// A section title.
     Section(&'static str),
     /// Keys (as bound) and what they do.
-    Row(String, &'static str),
+    Row(String, String),
     /// Space between sections.
     Gap,
 }
 
-/// The help screen: every scope's actions with the keys bound to them.
+/// The help section of your commands.
+pub const YOUR_COMMANDS: &str = "Your commands ([commands] in config.toml)";
+
+/// The help screen: every scope's actions with the keys bound to them, and
+/// your commands after the resources' keys.
 #[must_use]
 pub fn help_lines(keymap: &Keymap) -> Vec<HelpLine> {
     let mut lines = Vec::new();
@@ -56,9 +60,29 @@ pub fn help_lines(keymap: &Keymap) -> Vec<HelpLine> {
         if !lines.is_empty() {
             lines.push(HelpLine::Gap);
         }
+        if scope == Scope::Graph && !keymap.user_actions().is_empty() {
+            lines.push(HelpLine::Section(YOUR_COMMANDS));
+            for user in keymap.user_actions() {
+                let keys: Vec<String> = keymap
+                    .keys(user.action)
+                    .iter()
+                    .map(|k| display_key(k))
+                    .collect();
+                let keys = if keys.is_empty() {
+                    "—".to_owned()
+                } else {
+                    keys.join("  ")
+                };
+                lines.push(HelpLine::Row(
+                    keys,
+                    format!("{} ({})", user.description, user.name),
+                ));
+            }
+            lines.push(HelpLine::Gap);
+        }
         lines.push(HelpLine::Section(scope.label()));
         for (_, what, note) in NOTES.iter().filter(|(s, _, _)| *s == scope) {
-            lines.push(HelpLine::Row((*what).to_owned(), note));
+            lines.push(HelpLine::Row((*what).to_owned(), (*note).to_owned()));
         }
         for action in Action::ALL.iter().filter(|a| a.scope() == scope) {
             let keys: Vec<String> = keymap
@@ -71,7 +95,7 @@ pub fn help_lines(keymap: &Keymap) -> Vec<HelpLine> {
             } else {
                 keys.join("  ")
             };
-            lines.push(HelpLine::Row(keys, action.label()));
+            lines.push(HelpLine::Row(keys, action.label().to_owned()));
         }
     }
     lines

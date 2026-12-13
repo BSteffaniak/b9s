@@ -412,6 +412,26 @@ pub fn merged_logs(app: &mut App) {
 }
 
 #[test]
+fn one_restarted_pod_is_noted_while_the_others_stream_on() {
+    let mut app = app("staging");
+    merged_logs(&mut app);
+    let id = stream(&app);
+    let _ = app.on_message(Msg::Logs {
+        stream: id,
+        event: LogEvent::SourceRestarted { source: 1 },
+    });
+    let view = app.logs.as_ref().unwrap();
+    assert_eq!(view.status, LogStatus::Streaming, "the stream goes on");
+    assert!(
+        view.lines
+            .iter()
+            .any(|l| l.source.is_none() && l.text == "— web-7d9f-fghij restarted —"),
+        "{:?}",
+        view.lines.iter().map(|l| &l.text).collect::<Vec<_>>()
+    );
+}
+
+#[test]
 fn a_workloads_pods_are_merged_with_a_prefix_each() {
     let mut app = app("staging");
     merged_logs(&mut app);

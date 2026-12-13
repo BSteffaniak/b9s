@@ -786,6 +786,14 @@ impl App {
                     .map_or_else(String::new, |l| format!("{l}: "));
                 view.push_note(format!("✗ {label}{error}"));
             }
+            LogEvent::SourceRestarted { source } => {
+                let label = view.sources.get(source).cloned().or_else(|| {
+                    let plan = view.plan.as_ref()?;
+                    plan.sources.get(source).map(|s| s.pod.clone())
+                });
+                let label = label.unwrap_or_else(|| "the container".to_owned());
+                view.push_note(format!("— {label} restarted —"));
+            }
             LogEvent::Ended | LogEvent::Failed(_) if view.previous => {
                 view.status = match event {
                     LogEvent::Failed(e) => LogStatus::Failed(e),

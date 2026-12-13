@@ -55,6 +55,10 @@ impl Action {
             Self::TabResources => app.tab != Screen::Resources,
             Self::TabEvents => app.tab != Screen::Events,
             Self::TabPortForwards => app.tab != Screen::PortForwards,
+            Self::TabOverview => app.tab != Screen::Overview,
+            Self::ProblemOpen | Self::ProblemGraph => app.problem_selected(),
+            Self::CommandOutput => app.writes.last_output.is_some(),
+            Self::User(_) => app.user_command_available(self),
             Self::ToggleGraph | Self::Describe | Self::Yaml | Self::ObjectEvents => resources,
             Self::SortNext | Self::SortReverse | Self::ToggleWide => {
                 resources && !graph && app.resources.table.is_some()
@@ -220,6 +224,7 @@ impl Action {
             Scope::Logs => app.focus == Focus::Logs,
             Scope::Shell => app.focus == Focus::Shell,
             Scope::PortForwards => app.tab == Screen::PortForwards,
+            Scope::Overview => app.tab == Screen::Overview,
             _ => false,
         }
     }
@@ -235,6 +240,7 @@ impl App {
             Screen::Resources if self.graph_active() => Scope::Graph,
             Screen::Resources => Scope::Resources,
             Screen::PortForwards => Scope::PortForwards,
+            Screen::Overview => Scope::Overview,
             Screen::Events => Scope::Global,
         }
     }
@@ -254,22 +260,24 @@ impl App {
 /// rewarding runs and word starts and preferring shorter texts.
 #[must_use]
 pub fn fuzzy_score(query: &str, text: &str) -> Option<i64> {
-    let query: Vec<char> = query
-        .to_ascii_lowercase()
+    // Without allocating: the filter runs this for every row.
+    let mut query = query
         .chars()
         .filter(|c| !c.is_whitespace())
-        .collect();
-    if query.is_empty() {
+        .map(|c| c.to_ascii_lowercase())
+        .peekable();
+    if query.peek().is_none() {
         return Some(0);
     }
-    let chars: Vec<char> = text.to_ascii_lowercase().chars().collect();
     let mut score = 0i64;
-    let mut qi = 0;
     let mut run = 0i64;
     let mut prev_match: Option<usize> = None;
-    for (i, c) in chars.iter().enumerate() {
-        if qi < query.len() && *c == query[qi] {
-            let boundary = i == 0 || matches!(chars[i - 1], '/' | '_' | '-' | '.' | ' ');
+    let mut prev: Option<char> = None;
+    let mut len = 0usize;
+    for (i, c) in text.chars().map(|c| c.to_ascii_lowercase()).enumerate() {
+        len = i + 1;
+        if query.peek() == Some(&c) {
+            let boundary = prev.is_none_or(|p| matches!(p, '/' | '_' | '-' | '.' | ' '));
             run = if prev_match == Some(i.wrapping_sub(1)) {
                 run + 1
             } else {
@@ -277,12 +285,13 @@ pub fn fuzzy_score(query: &str, text: &str) -> Option<i64> {
             };
             score += 10 + run * 5 + if boundary { 8 } else { 0 };
             prev_match = Some(i);
-            qi += 1;
+            query.next();
         }
+        prev = Some(c);
     }
-    (qi == query.len()).then(|| {
+    query.peek().is_none().then(|| {
         // Prefer shorter texts for equal matches.
-        score - i64::try_from(chars.len()).unwrap_or(i64::MAX) / 4
+        score - i64::try_from(len).unwrap_or(i64::MAX) / 4
     })
 }
 
@@ -493,6 +502,35 @@ pub fn palette_items(app: &App, query: &str) -> Vec<PaletteItem> {
                     label: action.label().to_owned(),
                     hint: action.scope().label().to_lowercase(),
                     key: app.keymap.key(*action),
+                },
+            ));
+        }
+    }
+    // Your commands that apply here, by description and name.
+    for action in app.user_commands_here() {
+        let Some(user) = app.keymap.user(action) else {
+            continue;
+        };
+        let score = if q.is_empty() {
+            Some(1_900)
+        } else {
+            [
+                fuzzy_score(q, &user.description).map(|s| s + 40),
+                fuzzy_score(q, &user.name).map(|s| s + 30),
+                fuzzy_score(q, "command plugin").map(|s| s - 20),
+            ]
+            .into_iter()
+            .flatten()
+            .max()
+        };
+        if let Some(score) = score {
+            scored.push((
+                score,
+                PaletteItem {
+                    target: PaletteTarget::Command(action),
+                    label: user.description.clone(),
+                    hint: format!("your command · {}", user.name),
+                    key: app.keymap.key(action),
                 },
             ));
         }

@@ -42,8 +42,9 @@ pub struct Help {
 /// rows have it; and the saved filters' labels.
 #[derive(Debug, Clone, Default)]
 pub struct Sources {
-    /// `field` (without the colon) → value → rows.
-    pub values: BTreeMap<&'static str, BTreeMap<String, usize>>,
+    /// `field` (without the colon) → value → rows (shared: the table's are
+    /// read once per snapshot).
+    pub values: std::sync::Arc<BTreeMap<&'static str, BTreeMap<String, usize>>>,
     /// Saved filters: `(label, filter)`.
     pub saved: Vec<(String, String)>,
     /// What a row is called (`pod`, `event`).
@@ -56,8 +57,7 @@ impl Sources {
         if value.is_empty() {
             return;
         }
-        *self
-            .values
+        *std::sync::Arc::make_mut(&mut self.values)
             .entry(field)
             .or_default()
             .entry(value.to_owned())
@@ -322,7 +322,7 @@ pub fn help(scope: Scope, text: &str, cursor: usize, src: &Sources) -> Help {
         .map(|(name, detail)| item((*name).to_owned(), (*detail).to_owned(), (*name).to_owned()))
         .collect();
     if !lower.is_empty() {
-        for (field, values) in &src.values {
+        for (field, values) in src.values.iter() {
             if *field == "name" {
                 continue;
             }

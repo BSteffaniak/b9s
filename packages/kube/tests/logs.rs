@@ -254,3 +254,65 @@ fn merges_pods_by_timestamp() {
         ["web-a:a1", "web-b:b2", "web-a:a3", "web-b:b4", "web-a:a5"]
     );
 }
+
+#[test]
+fn merged_streams_report_each_end_and_take_a_reopened_source() {
+    let server = FakeServer::start(|path| {
+        Some(
+            if path.contains("/pods/web-a/") && path.contains("sinceSeconds") {
+                // web-a again, after its container restarted.
+                vec![data("2024-01-02T03:04:09Z a9\n")]
+            } else if path.contains("/pods/web-a/") {
+                vec![data("2024-01-02T03:04:01Z a1\n")]
+            } else {
+                vec![
+                    Piece::Sleep(300),
+                    data("2024-01-02T03:04:05Z b5\n"),
+                    Piece::Sleep(300),
+                    data("2024-01-02T03:04:10Z b10\n"),
+                ]
+            },
+        )
+    });
+    let client = server.client();
+    let options = LogOptions {
+        timestamps: true,
+        follow: true,
+        ..LogOptions::default()
+    };
+    let events = block_on(async {
+        let a = client.logs("shop", "web-a", &options).await.unwrap();
+        let b = client.logs("shop", "web-b", &options).await.unwrap();
+        let mut merged = b9s_kube::logs::merge_logs_with_window(
+            vec![("a".into(), a), ("b".into(), b)],
+            Duration::ZERO,
+        );
+        let mut out = Vec::new();
+        while let Some(event) = merged.next_event().await {
+            match event {
+                b9s_kube::MergedEvent::Line(label, line) => {
+                    out.push(format!("{label}:{}", line.unwrap().text));
+                }
+                b9s_kube::MergedEvent::Ended(label) => {
+                    out.push(format!("{label} ended"));
+                    if label == "a" && !out.iter().any(|e| e == "a:a9") {
+                        let again = LogOptions {
+                            since_seconds: Some(5),
+                            ..options.clone()
+                        };
+                        let a = client.logs("shop", "web-a", &again).await.unwrap();
+                        merged.add("a".into(), a);
+                    }
+                }
+            }
+        }
+        out
+    });
+    assert_eq!(
+        events,
+        [
+            "a:a1", "a ended", "a:a9", "a ended", "b:b5", "b:b10", "b ended"
+        ],
+        "web-a ends and is reopened alone while web-b goes on"
+    );
+}

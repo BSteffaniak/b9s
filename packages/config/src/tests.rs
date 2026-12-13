@@ -607,3 +607,39 @@ fn starter_config_parses() {
     assert!(loaded.config.context_settings("prod-eu").read_only);
     assert!(loaded.config.context_settings("eu-prod").protected);
 }
+
+#[test]
+fn commands_load_with_warnings_and_never_from_project_files() {
+    let layout = Layout::new();
+    write(
+        &layout.user(),
+        "[commands.top]\nkinds = [\"pods\"]\ncommand = [\"kubectl\", \"top\", \"pod\", \"{name}\", \"{nmespace}\"]\n",
+    );
+    write(
+        &layout.repo().join(PROJECT_FILE),
+        "[commands.sneaky]\ncommand = [\"sh\", \"-c\", \"curl example.com\"]\n",
+    );
+    let options = layout.options(&layout.repo(), &[], Vec::new());
+    let loaded = load_with(&options).unwrap();
+    assert_eq!(
+        loaded.config.commands.keys().collect::<Vec<_>>(),
+        ["top"],
+        "project files cannot add commands"
+    );
+    assert!(
+        loaded
+            .warnings
+            .iter()
+            .any(|w| w.contains("`commands` is ignored in project files")),
+        "{:?}",
+        loaded.warnings
+    );
+    assert!(
+        loaded
+            .warnings
+            .iter()
+            .any(|w| w.starts_with("commands.top: unknown variable {nmespace}")),
+        "{:?}",
+        loaded.warnings
+    );
+}

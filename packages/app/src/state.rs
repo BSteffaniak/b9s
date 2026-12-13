@@ -30,10 +30,18 @@ pub enum Screen {
     Events,
     /// Port-forwards started from b9s.
     PortForwards,
+    /// The context and namespace at a glance: nodes, pods, what is wrong.
+    Overview,
 }
 
-/// Tabs in display order.
-pub const TABS: [Screen; 3] = [Screen::Resources, Screen::Events, Screen::PortForwards];
+/// Tabs in display order. The overview is the fourth (`4`): the first
+/// three keep the keys they have had since the first milestones.
+pub const TABS: [Screen; 4] = [
+    Screen::Resources,
+    Screen::Events,
+    Screen::PortForwards,
+    Screen::Overview,
+];
 
 /// Display label of a tab.
 #[must_use]
@@ -42,6 +50,7 @@ pub const fn tab_label(screen: Screen) -> &'static str {
         Screen::Resources => "Resources",
         Screen::Events => "Events",
         Screen::PortForwards => "Port forwards",
+        Screen::Overview => "Overview",
     }
 }
 
@@ -52,6 +61,7 @@ pub const fn tab_icon(screen: Screen) -> &'static str {
         Screen::Resources => "◇",
         Screen::Events => "▤",
         Screen::PortForwards => "⇄",
+        Screen::Overview => "◎",
     }
 }
 
@@ -195,6 +205,8 @@ pub enum Column {
     Namespace,
     /// The server's column at this index.
     Cell(usize),
+    /// A column b9s adds from metrics.
+    Metric(crate::metrics::Metric),
 }
 
 /// The resources screen.
@@ -239,7 +251,21 @@ pub struct ResourcesState {
     pub view: crate::graph_view::ResourceView,
     /// The graph.
     pub graph: crate::graph_view::GraphView,
+    /// Each row's usage (aligned with the table's rows; empty without
+    /// metrics for this kind), rebuilt when the table or metrics change.
+    pub usage: Vec<crate::metrics::RowUsage>,
+    /// What the filter reads of each row, and the snapshot it was taken
+    /// from (rebuilt only when the table changes, so typing a filter
+    /// filters without reading every row's cells again).
+    pub facts: crate::browse::FactsCache,
+    /// The columns' natural widths over the first rows, and what they were
+    /// measured for (visible rows' generation, metrics' sequence, the
+    /// columns), so a frame measures only the rows in view.
+    pub natural: Option<NaturalWidths>,
 }
+
+/// The natural widths cache: what they were measured for, and the widths.
+pub type NaturalWidths = ((u64, u64, Vec<Column>), Vec<usize>);
 
 /// A row's identity for marks: `(namespace, name)`.
 pub type MarkKey = (String, String);
@@ -266,6 +292,9 @@ impl Default for ResourcesState {
             mark_drag: None,
             view: crate::graph_view::ResourceView::default(),
             graph: crate::graph_view::GraphView::default(),
+            usage: Vec::new(),
+            facts: crate::browse::FactsCache::default(),
+            natural: None,
         }
     }
 }
@@ -422,6 +451,8 @@ pub enum ListKind {
     ForwardPorts,
     /// The port-forwards screen.
     Forwards,
+    /// The overview's problems.
+    Problems,
 }
 
 /// Rows of a list as drawn: row `i` of `rect` is item `first + i`.
@@ -553,6 +584,12 @@ pub struct App {
     pub events: EventsState,
     /// The port-forwards screen.
     pub port_forwards: ListState,
+    /// The overview screen.
+    pub overview: crate::overview::OverviewState,
+    /// CPU and memory from `metrics-server`.
+    pub metrics: crate::metrics::MetricsState,
+    /// The metrics subscription's identity (`None`: not polling).
+    pub metrics_feed: Option<String>,
     /// Open modal.
     pub modal: Option<Modal>,
     /// Toasts, oldest first.
@@ -655,6 +692,9 @@ impl App {
             resources: ResourcesState::default(),
             events: EventsState::default(),
             port_forwards: ListState::new("name or port"),
+            overview: crate::overview::OverviewState::default(),
+            metrics: crate::metrics::MetricsState::default(),
+            metrics_feed: None,
             modal: None,
             toasts: VecDeque::new(),
             back: Vec::new(),
@@ -686,7 +726,7 @@ impl App {
             editor: None,
             writes: crate::write_ui::Writes::default(),
         };
-        match crate::keymap::Keymap::new(&app.config.keys) {
+        match crate::keymap::Keymap::with_commands(&app.config.keys, &app.config.commands) {
             Ok(keymap) => app.keymap = keymap,
             Err(error) => app.toast(
                 Tone::Warning,
@@ -746,6 +786,7 @@ impl App {
             Screen::Resources => &self.resources.list,
             Screen::Events => &self.events.list,
             Screen::PortForwards => &self.port_forwards,
+            Screen::Overview => &self.overview.list,
         }
     }
 
@@ -755,6 +796,7 @@ impl App {
             Screen::Resources => &mut self.resources.list,
             Screen::Events => &mut self.events.list,
             Screen::PortForwards => &mut self.port_forwards,
+            Screen::Overview => &mut self.overview.list,
         }
     }
 
@@ -775,6 +817,10 @@ impl App {
                     Some(crate::source::FeedStatus::Listing),
                     _
                 ) | (Screen::Events, _, Some(crate::source::FeedStatus::Listing))
+            )
+            || matches!(
+                (self.tab, &self.overview.status),
+                (Screen::Overview, Some(crate::source::FeedStatus::Listing))
             )
     }
 

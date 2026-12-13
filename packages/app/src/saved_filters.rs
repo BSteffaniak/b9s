@@ -69,7 +69,7 @@ pub const fn filter_screen(tab: Screen) -> Option<FilterScreen> {
     match tab {
         Screen::Resources => Some(FilterScreen::Resources),
         Screen::Events => Some(FilterScreen::Events),
-        Screen::PortForwards => None,
+        Screen::PortForwards | Screen::Overview => None,
     }
 }
 

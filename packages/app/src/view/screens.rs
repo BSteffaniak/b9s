@@ -23,7 +23,7 @@ pub fn ago(at: b9s_kube::models::Timestamp, now: b9s_kube::models::Timestamp) ->
 }
 
 /// The feed's trouble, for titles.
-const fn feed_note(status: Option<&FeedStatus>) -> Option<&'static str> {
+pub const fn feed_note(status: Option<&FeedStatus>) -> Option<&'static str> {
     match status {
         Some(FeedStatus::Reconnecting(_)) => Some("⟳ reconnecting"),
         Some(FeedStatus::Failed(_)) => Some("✗ failing"),
@@ -88,6 +88,8 @@ fn title(app: &App, pane: PaneId) -> String {
         PaneId::Logs => super::logs::title(app),
         PaneId::Shell => super::shell::title(app),
         PaneId::PortForwards => super::forwards::title(app),
+        PaneId::Cluster => super::overview::cluster_title(app),
+        PaneId::Problems => super::overview::problems_title(app),
         other => other.name().to_owned(),
     }
 }
@@ -115,7 +117,12 @@ pub fn pane(app: &mut App, cx: &mut PaintCx<'_, '_>, frame: PaneFrame) {
         PaneId::Resources | PaneId::Events | PaneId::PortForwards => {
             app.viewport_rows = rows.saturating_sub(1).max(1);
         }
-        PaneId::ResourceDetail | PaneId::EventDetail | PaneId::Logs | PaneId::Shell => {}
+        PaneId::Problems => app.viewport_rows = rows.max(1),
+        PaneId::ResourceDetail
+        | PaneId::EventDetail
+        | PaneId::Logs
+        | PaneId::Shell
+        | PaneId::Cluster => {}
     }
     if inner.width == 0 || inner.height == 0 {
         return;
@@ -147,6 +154,8 @@ pub fn pane(app: &mut App, cx: &mut PaintCx<'_, '_>, frame: PaneFrame) {
         PaneId::PortForwards => super::forwards::list(app, cx, inner, focused),
         PaneId::Logs => super::logs::render(app, cx, inner, focused),
         PaneId::Shell => super::shell::render(app, cx, inner, focused),
+        PaneId::Cluster => super::overview::cluster(app, cx, inner),
+        PaneId::Problems => super::overview::problems(app, cx, inner, focused),
     }
 }
 
@@ -232,7 +241,7 @@ fn blocked(app: &App, pane: PaneId) -> Option<Notice> {
         return None;
     }
     let context = app.context_label();
-    let main = matches!(pane, PaneId::Resources | PaneId::Events);
+    let main = matches!(pane, PaneId::Resources | PaneId::Events | PaneId::Problems);
     match &app.cluster.reach {
         Reach::Idle => Some(if main && app.context_name.is_none() {
             Notice::plain(
@@ -328,6 +337,25 @@ fn live_blocked(app: &App, pane: PaneId) -> Option<Notice> {
             )),
             _ => None,
         },
+        PaneId::Problems | PaneId::Cluster if app.overview.summary.is_none() => {
+            match &app.overview.status {
+                Some(FeedStatus::Failed(e) | FeedStatus::Reconnecting(e))
+                    if pane == PaneId::Problems =>
+                {
+                    Some(Notice::error("Can't read the cluster", e, &list_hint(e)))
+                }
+                _ if app.overview_kinds().is_empty() => Some(Notice::plain(
+                    "◎",
+                    "Nothing to summarize",
+                    "The server lists none of the kinds the overview reads",
+                )),
+                _ => Some(Notice::plain(
+                    ui::spinner(app.tick),
+                    "Reading the cluster",
+                    &format!("nodes, pods and workloads in {}", app.namespace_label()),
+                )),
+            }
+        }
         PaneId::ResourceDetail if app.detail_target().is_none() => Some(Notice::plain(
             "≡",
             "Nothing selected",

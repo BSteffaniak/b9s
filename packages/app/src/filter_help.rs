@@ -78,7 +78,7 @@ impl App {
             Screen::Resources if self.graph_active() => &self.resources.graph.problems,
             Screen::Resources => &self.resources.problems,
             Screen::Events => &self.events.problems,
-            Screen::PortForwards => &[],
+            Screen::PortForwards | Screen::Overview => &[],
         }
     }
 
@@ -90,8 +90,9 @@ impl App {
             .collect()
     }
 
-    /// What the suggestions are drawn from, for `scope`.
-    fn sources(&self, scope: Scope) -> Sources {
+    /// What the suggestions are drawn from, for `scope` (the table's
+    /// values are read once per snapshot).
+    fn sources(&mut self, scope: Scope) -> Sources {
         let mut src = Sources::default();
         match scope {
             Scope::Resources => {
@@ -101,29 +102,7 @@ impl App {
                     .resource
                     .as_ref()
                     .map_or_else(|| "row".to_owned(), |r| r.kind.to_ascii_lowercase());
-                let Some(table) = &self.resources.table else {
-                    return src;
-                };
-                let status = table
-                    .column_index("Status")
-                    .or_else(|| table.column_index("Phase"));
-                let node = table.column_index("Node");
-                for row in &table.rows {
-                    if let Some(ns) = row.namespace() {
-                        src.add("ns", ns);
-                    }
-                    if let Some(c) = status {
-                        src.add("status", &row.cell_text(c));
-                    }
-                    if let Some(c) = node {
-                        src.add("node", &row.cell_text(c));
-                    }
-                    if let Some(object) = &row.object {
-                        for (k, v) in object.labels() {
-                            src.add("label", &format!("{k}={v}"));
-                        }
-                    }
-                }
+                src.values = self.resource_values();
             }
             Scope::Events => {
                 src.saved = self.saved_pairs(b9s_config::FilterScreen::Events);
@@ -153,7 +132,8 @@ impl App {
             None => Help::default(),
             Some((scope, field)) => {
                 let (text, cursor) = (field.value().to_owned(), field.cursor());
-                suggest::help(scope, &text, cursor, &self.sources(scope))
+                let sources = self.sources(scope);
+                suggest::help(scope, &text, cursor, &sources)
             }
         };
     }

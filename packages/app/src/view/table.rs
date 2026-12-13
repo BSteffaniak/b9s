@@ -22,14 +22,87 @@ const MAX_COLUMN: usize = 60;
 
 /// Fit natural column widths into `avail` cells: the widest give way
 /// first, down to their header; columns that still do not fit are dropped
-/// (width 0).
+/// (width 0), from the right.
 #[must_use]
 pub fn fit_widths(natural: &[usize], floors: &[usize], avail: usize) -> Vec<usize> {
+    let order: Vec<usize> = (0..natural.len()).collect();
+    fit_widths_by(natural, floors, &order, avail)
+}
+
+/// Columns ranked at least this go before any other column shrinks.
+pub const DISPENSABLE: usize = 70;
+
+/// How dispensable a resource table's column is when room is short (the
+/// highest go first): long text, metrics percentages and wide-only
+/// columns (all three shrink to their header, then go, before any other
+/// column shrinks), then other columns, CPU and memory, age, ready and
+/// restarts, status and namespace; never the name.
+#[must_use]
+pub fn drop_rank(name: &str, column: Column, wide_only: bool) -> usize {
+    const LONG: [&str; 9] = [
+        "message",
+        "nominated node",
+        "readiness gates",
+        "containers",
+        "images",
+        "selector",
+        "labels",
+        "external-ip",
+        "ports",
+    ];
+    let name = name.to_ascii_lowercase();
+    match column {
+        Column::Metric(metric) if metric.percent() => 75,
+        Column::Metric(_) => 40,
+        Column::Namespace => 10,
+        Column::Cell(_) => match name.as_str() {
+            "name" => 0,
+            "status" | "phase" => 10,
+            "ready" | "restarts" => 20,
+            "age" => 30,
+            _ if LONG.contains(&name.as_str()) => 80,
+            _ if wide_only => 70,
+            _ => 50,
+        },
+    }
+}
+
+/// [`fit_widths`], dropping the columns of highest `rank` first (ties: the
+/// rightmost).
+#[must_use]
+pub fn fit_widths_by(
+    natural: &[usize],
+    floors: &[usize],
+    rank: &[usize],
+    avail: usize,
+) -> Vec<usize> {
     let mut widths: Vec<usize> = natural.iter().map(|w| (*w).min(MAX_COLUMN)).collect();
     let total = |w: &[usize]| {
         w.iter().filter(|w| **w > 0).sum::<usize>()
             + GAP * w.iter().filter(|w| **w > 0).count().saturating_sub(1)
     };
+    // Dispensable columns (long text, wide-only) give way first: down to
+    // their floor, then out, before any other column shrinks.
+    let dispensable = |i: usize| rank.get(i).is_some_and(|r| *r >= DISPENSABLE);
+    if total(&widths) > avail {
+        for (i, w) in widths.iter_mut().enumerate() {
+            if dispensable(i) {
+                *w = (*w).min(floors[i].max(4));
+            }
+        }
+    }
+    while total(&widths) > avail {
+        let worst = widths
+            .iter()
+            .enumerate()
+            .filter(|(i, w)| **w > 0 && dispensable(*i))
+            .max_by_key(|(i, _)| (rank[*i], *i))
+            .map(|(i, _)| i);
+        match worst {
+            Some(i) => widths[i] = 0,
+            None => break,
+        }
+    }
     while total(&widths) > avail {
         // Shrink the widest column that is above its floor.
         let candidate = widths
@@ -38,8 +111,8 @@ pub fn fit_widths(natural: &[usize], floors: &[usize], avail: usize) -> Vec<usiz
             .filter(|(i, w)| **w > floors[*i].max(4))
             .max_by_key(|(i, w)| (**w, std::cmp::Reverse(*i)))
             .map(|(i, _)| i);
-        match candidate {
-            Some(i) => {
+        if let Some(i) = candidate {
+            {
                 let excess = total(&widths) - avail;
                 let floor = floors[i].max(4);
                 let next = widths
@@ -53,10 +126,18 @@ pub fn fit_widths(natural: &[usize], floors: &[usize], avail: usize) -> Vec<usiz
                 let cut = (widths[i] - next.max(floor)).clamp(1, excess.max(1));
                 widths[i] -= cut;
             }
-            None => {
-                // Drop columns from the right.
-                match widths.iter().rposition(|w| *w > 0) {
-                    Some(last) if widths.iter().filter(|w| **w > 0).count() > 1 => widths[last] = 0,
+        } else {
+            {
+                // Drop the most dispensable column still shown.
+                let shown = widths.iter().filter(|w| **w > 0).count();
+                let worst = widths
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, w)| **w > 0)
+                    .max_by_key(|(i, _)| (rank.get(*i).copied().unwrap_or(*i), *i))
+                    .map(|(i, _)| i);
+                match worst {
+                    Some(i) if shown > 1 => widths[i] = 0,
                     _ => break,
                 }
             }
@@ -113,19 +194,45 @@ pub fn resources(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: b
         return;
     };
     let visible = &app.resources.visible;
-    // Natural widths: headers and a sample of rows (the top and what is in view).
+    // Natural widths: headers and a sample of rows (the top, measured once
+    // per set of rows, and what is in view).
     let first = app.resources.list.rows.offset();
-    let sample = visible
+    let key = (
+        app.resources.facts.visible,
+        app.metrics.sequence,
+        columns.clone(),
+    );
+    let top = match &app.resources.natural {
+        Some((k, widths)) if *k == key => widths.clone(),
+        _ => {
+            let mut widths: Vec<usize> = names.iter().map(|n| n.chars().count() + 2).collect();
+            for index in visible.iter().take(SAMPLE) {
+                let row = &table.rows[*index];
+                for (c, column) in columns.iter().enumerate() {
+                    let w = usize::from(ui::width_of(&app.cell(*index, row, *column)));
+                    widths[c] = widths[c].max(w);
+                }
+            }
+            widths
+        }
+    };
+    let mut natural = top.clone();
+    app.resources.natural = Some((key, top));
+    // A column's header (with the sort's arrow) is its floor, up to 12.
+    let sorted = app.resources.sort.as_ref().map(|s| s.column.as_str());
+    let floors: Vec<usize> = names
         .iter()
-        .take(SAMPLE)
-        .chain(visible.iter().skip(first).take(usize::from(area.height)));
-    let mut natural: Vec<usize> = names.iter().map(|n| n.chars().count() + 2).collect();
-    let floors: Vec<usize> = names.iter().map(|n| n.chars().count().min(12)).collect();
+        .map(|n| (n.chars().count() + if Some(n.as_str()) == sorted { 2 } else { 0 }).min(12))
+        .collect();
     let name_column = names.iter().position(|n| n == "Name");
-    for index in sample {
+    for index in visible
+        .iter()
+        .skip(first.max(SAMPLE.min(visible.len())))
+        .take(usize::from(area.height))
+    {
         let row = &table.rows[*index];
         for (c, column) in columns.iter().enumerate() {
-            let w = usize::from(ui::width_of(&App::cell(row, *column)));
+            let w = usize::from(ui::width_of(&app.cell(*index, row, *column)));
             natural[c] = natural[c].max(w);
         }
     }
@@ -142,9 +249,19 @@ pub fn resources(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: b
     // With marks, a gutter shows them (✓).
     let marking = !app.resources.marks.is_empty();
     let gutter: u16 = if marking { 2 } else { 0 };
-    let widths = fit_widths(
+    let rank: Vec<usize> = columns
+        .iter()
+        .zip(&names)
+        .map(|(column, name)| {
+            let wide_only = matches!(column, Column::Cell(i)
+                if table.column_definitions.get(*i).is_some_and(|c| c.priority > 0));
+            drop_rank(name, *column, wide_only)
+        })
+        .collect();
+    let widths = fit_widths_by(
         &natural,
         &floors,
+        &rank,
         usize::from(area.width.saturating_sub(1 + gutter)),
     );
 
@@ -202,6 +319,15 @@ pub fn resources(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: b
     let len = visible.len();
     let rows = &table.rows;
     let marks = &app.resources.marks;
+    let usage = &app.resources.usage;
+    let (cpu_warn, mem_warn) = (app.config.ui.cpu_warn, app.config.ui.mem_warn);
+    let cell_text = |index: usize, row: &b9s_kube::models::TableRow, column: Column| match column {
+        Column::Namespace => row.namespace().unwrap_or_default().to_owned(),
+        Column::Cell(i) => row.cell_text(i),
+        Column::Metric(metric) => usage
+            .get(index)
+            .map_or_else(String::new, |u| u.text(metric)),
+    };
     let name_index = table.column_index("Name");
     let marked_bg = color(b9s_theme::bcode::mix(theme.surface, theme.special, 0.16));
     let state = &mut app.resources.list.rows;
@@ -233,14 +359,21 @@ pub fn resources(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: b
             if w == 0 {
                 continue;
             }
-            let value = App::cell(row, *column);
-            let style = if tones[c] && !(selected && focused) {
-                cell_tone(&names[c], &value)
-                    .map_or(text, |tone| theme.tone_text(tone).bg(fill.bg.unwrap_or(bg)))
-            } else if matches!(column, Column::Namespace) && !(selected && focused) {
-                theme.muted().bg(fill.bg.unwrap_or(bg))
-            } else {
-                text
+            let value = cell_text(visible[i], row, *column);
+            let plain = selected && focused;
+            let tone = match column {
+                Column::Metric(metric) if !plain => usage
+                    .get(visible[i])
+                    .and_then(|u| u.tone(*metric, cpu_warn, mem_warn)),
+                _ if tones[c] && !plain => cell_tone(&names[c], &value),
+                _ => None,
+            };
+            let style = match tone {
+                Some(tone) => theme.tone_text(tone).bg(fill.bg.unwrap_or(bg)),
+                None if matches!(column, Column::Namespace) && !plain => {
+                    theme.muted().bg(fill.bg.unwrap_or(bg))
+                }
+                None => text,
             };
             let w16 = u16::try_from(w).unwrap_or(u16::MAX);
             let room = usize::from(r.right().saturating_sub(x));
@@ -321,5 +454,27 @@ mod tests {
         assert_eq!(w[2], 6 + (50 - 4 - 10 - 6 - w[1]), "{w:?}");
         // Plenty of room: the last column takes the rest.
         assert_eq!(fit_widths(&[4, 4], &[4, 4], 20), vec![4, 14]);
+    }
+
+    #[test]
+    fn narrow_tables_drop_long_text_before_restarts_and_age() {
+        // NAME STATUS RESTARTS MESSAGE AGE, with room for three.
+        let names = ["Name", "Status", "Restarts", "Message", "Age"];
+        let rank: Vec<usize> = names
+            .iter()
+            .enumerate()
+            .map(|(i, n)| drop_rank(n, Column::Cell(i), false))
+            .collect();
+        let w = fit_widths_by(&[20, 10, 10, 40, 5], &[12, 10, 8, 7, 3], &rank, 52);
+        assert_eq!(w[3], 0, "the message goes first: {w:?}");
+        assert!(w[2] > 0 && w[4] > 0, "restarts and age stay: {w:?}");
+        let w = fit_widths_by(&[20, 10, 10, 40, 5], &[12, 10, 8, 7, 3], &rank, 30);
+        assert!(w[0] > 0 && w[1] > 0, "name and status stay last: {w:?}");
+        let cpu = drop_rank(
+            "%CPU/R",
+            Column::Metric(crate::metrics::Metric::CpuOfRequest),
+            false,
+        );
+        assert!(cpu > drop_rank("Age", Column::Cell(0), false));
     }
 }

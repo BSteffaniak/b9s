@@ -319,10 +319,49 @@ pub struct Facts<'a> {
     pub message: Option<&'a str>,
 }
 
+/// Whether `haystack` contains `needle`, ignoring ASCII case (without
+/// allocating: the filter runs this for every row).
+#[must_use]
+pub fn contains_ignore_case(haystack: &str, needle: &str) -> bool {
+    let (h, n) = (haystack.as_bytes(), needle.as_bytes());
+    if n.is_empty() {
+        return true;
+    }
+    h.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n))
+}
+
+/// Whether ASCII `text` matches ASCII `pattern` (`*`, `?`), ignoring case.
+fn glob_ascii(p: &[u8], t: &[u8]) -> bool {
+    let (mut pi, mut ti) = (0, 0);
+    let mut star: Option<(usize, usize)> = None;
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == b'?' || p[pi].eq_ignore_ascii_case(&t[ti])) {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == b'*' {
+            star = Some((pi, ti));
+            pi += 1;
+        } else if let Some((sp, st)) = star {
+            pi = sp + 1;
+            ti = st + 1;
+            star = Some((sp, st + 1));
+        } else {
+            return false;
+        }
+    }
+    p[pi..].iter().all(|c| *c == b'*')
+}
+
 /// Whether `text` matches a glob (`*`, `?`), case-insensitively; without
 /// wildcards, whether it contains the pattern.
 #[must_use]
 pub fn glob(pattern: &str, text: &str) -> bool {
+    if !pattern.contains(['*', '?']) {
+        return contains_ignore_case(text, pattern);
+    }
+    if pattern.is_ascii() && text.is_ascii() {
+        return glob_ascii(pattern.as_bytes(), text.as_bytes());
+    }
     let pattern = pattern.to_ascii_lowercase();
     let text = text.to_ascii_lowercase();
     if !pattern.contains(['*', '?']) {
@@ -352,7 +391,7 @@ pub fn glob(pattern: &str, text: &str) -> bool {
 }
 
 fn has(value: Option<&str>, needle: &str) -> bool {
-    value.is_some_and(|v| v.to_ascii_lowercase().contains(needle))
+    value.is_some_and(|v| contains_ignore_case(v, needle))
 }
 
 impl Term {
@@ -419,12 +458,12 @@ impl Filter {
 /// The leading number of a cell (`3 (5m ago)` → 3).
 #[must_use]
 pub fn leading_number(cell: &str) -> Option<i64> {
-    let digits: String = cell
-        .trim()
-        .chars()
-        .take_while(char::is_ascii_digit)
-        .collect();
-    digits.parse().ok()
+    let cell = cell.trim();
+    let end = cell
+        .bytes()
+        .position(|b| !b.is_ascii_digit())
+        .unwrap_or(cell.len());
+    cell[..end].parse().ok()
 }
 
 #[cfg(test)]
@@ -542,5 +581,23 @@ mod tests {
         assert_eq!(leading_number("3 (5m ago)"), Some(3));
         assert_eq!(leading_number("0"), Some(0));
         assert_eq!(leading_number(""), None);
+    }
+}
+
+#[cfg(test)]
+mod matching_tests {
+    use super::*;
+
+    #[test]
+    fn globs_ignore_case_without_allocating_paths_changing_results() {
+        assert!(glob("WEB", "shop-web-1"));
+        assert!(glob("web-*", "Web-1"));
+        assert!(glob("w?b", "WEB"));
+        assert!(!glob("web-?", "web-12"));
+        assert!(glob("*é*", "caf\u{e9}"), "non-ASCII takes the char path");
+        assert!(contains_ignore_case("CrashLoopBackOff", "crashloop"));
+        assert!(!contains_ignore_case("Running", "pending"));
+        assert_eq!(leading_number(" 12 (3m ago)"), Some(12));
+        assert_eq!(leading_number("n/a"), None);
     }
 }

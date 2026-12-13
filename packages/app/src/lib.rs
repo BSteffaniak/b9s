@@ -36,6 +36,8 @@
 //! * [`writes`], [`write_ui`]: writes: the requests behind them (the seam
 //!   to the cluster, a trait tests fake), their dry runs and results, the
 //!   editor round trip, following rollouts, revealing Secrets.
+//! * [`usercmd`]: your commands (`[commands]`): expanding, confirming,
+//!   running in the background or the foreground.
 //! * `view`: pure rendering onto a bmux `PaintCx`.
 //! * `program`: the runtime loop, terminal guard, input, tick.
 
@@ -58,11 +60,13 @@ pub mod graph_view;
 pub mod keymap;
 pub mod logs;
 mod marks;
+pub mod metrics;
 mod mouse;
 pub mod msg;
 mod nav;
 pub mod output;
 pub mod outside;
+pub mod overview;
 pub mod panes;
 mod program;
 pub mod saved_filters;
@@ -75,6 +79,7 @@ pub mod suggest;
 mod tasks;
 pub mod ui;
 mod update;
+pub mod usercmd;
 mod view;
 pub mod write_ui;
 pub mod writes;
@@ -105,11 +110,15 @@ pub fn render_to_text(app: &mut App, width: u16, height: u16) -> Vec<String> {
 }
 
 #[cfg(test)]
+mod command_tests;
+#[cfg(test)]
 mod fixtures;
 #[cfg(test)]
 mod graph_tests;
 #[cfg(test)]
 mod live_preview;
+#[cfg(test)]
+mod overview_tests;
 #[cfg(test)]
 mod snapshots;
 #[cfg(test)]

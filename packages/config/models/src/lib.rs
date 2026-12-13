@@ -9,8 +9,10 @@
 //! protected or read-only, aliases, user commands, keys, UI settings and
 //! saved filters.
 
+pub mod commands;
 pub mod filters;
 
+pub use commands::{CommandMode, ProtectedPolicy, UserCommand};
 pub use filters::{DeclaredFilters, FilterScreen, SavedFilter};
 use std::collections::BTreeMap;
 
@@ -52,6 +54,11 @@ pub struct Config {
     /// `ing = "networking.k8s.io/ingresses"`. The server's short names and
     /// kubectl's names always work.
     pub aliases: BTreeMap<String, String>,
+    /// Your own commands (k9s's plugins), by name: `[commands.<name>]`
+    /// with the argv to run, the kinds it applies to, an optional key, and
+    /// how it runs. See [`UserCommand`].
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub commands: BTreeMap<String, UserCommand>,
 }
 
 impl Config {
@@ -172,6 +179,14 @@ pub struct UiConfig {
     /// The command a shell pane runs in a container (`kubectl exec -it …
     /// -- <shell>`): bash where the image has it, else sh.
     pub shell: Vec<String>,
+    /// CPU use (of a request, a limit, or a node's allocatable) at or above
+    /// this percentage is tinted as a warning; at or above 100, as an error.
+    pub cpu_warn: u8,
+    /// Memory use at or above this percentage is tinted as a warning; at or
+    /// above 100, as an error.
+    pub mem_warn: u8,
+    /// Samples the overview's sparklines keep (one every `metrics_secs`).
+    pub metrics_history: usize,
 }
 
 /// The default [`UiConfig::log_lines`].
@@ -199,6 +214,9 @@ impl Default for UiConfig {
             notify: true,
             log_lines: DEFAULT_LOG_LINES,
             shell: default_shell(),
+            cpu_warn: 70,
+            mem_warn: 90,
+            metrics_history: 60,
         }
     }
 }

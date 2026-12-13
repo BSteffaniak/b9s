@@ -87,6 +87,22 @@ pub fn header(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             theme.accent().bg(raised),
         ));
     }
+    // What b9s keeps going in the background: followed rollouts, forwards.
+    let mut counts: Vec<(String, Option<Action>)> = Vec::new();
+    let follows = app.writes.follows.len();
+    if follows > 0 {
+        counts.push((
+            format!("⟳ {}", ui::plural(follows, "rollout", "rollouts")),
+            None,
+        ));
+    }
+    let forwards = app.forwards.items.len();
+    if forwards > 0 {
+        counts.push((
+            format!("⇄ {}", ui::plural(forwards, "forward", "forwards")),
+            Some(Action::TabPortForwards),
+        ));
+    }
     right.extend(reach(app));
     let button = " ☰ commands ";
     let button_w = ui::width_of(button) + 1;
@@ -94,6 +110,19 @@ pub fn header(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     let rw = ui::line_width(&right);
     if rw + button_w + x < top.right() {
         ui::put(cx, top.right() - rw - button_w, top.y, rw, &right);
+        // The counts go left of it while they fit; each is a button.
+        let mut cx_right = top.right() - rw - button_w;
+        for (text, action) in counts.iter().rev() {
+            let w = ui::width_of(text) + 2;
+            if cx_right < x + w + 1 {
+                break;
+            }
+            cx_right -= w;
+            ui::put_str(cx, cx_right, top.y, w - 2, text, theme.accent().bg(raised));
+            if let Some(action) = action {
+                press(app, cx, *action, Rect::new(cx_right, top.y, w - 2, 1));
+            }
+        }
     }
     if button_w + x < top.right() {
         let bx = top.right() - button_w;
@@ -172,6 +201,7 @@ fn reach(app: &App) -> Vec<Span> {
     let feed = match app.tab {
         Screen::Resources => app.resources.status.as_ref(),
         Screen::Events => app.events.status.as_ref(),
+        Screen::Overview => app.overview.status.as_ref(),
         Screen::PortForwards => None,
     };
     let (dot, tone, text) = match (&app.cluster.reach, feed) {
@@ -313,6 +343,9 @@ pub fn filter_help(app: &App, cx: &mut PaintCx<'_, '_>, full: Rect) {
             format!("{} of {}", app.resources.visible.len(), t.rows.len())
         }),
         Screen::Events => format!("{} of {}", app.events.visible.len(), app.events.items.len()),
+        Screen::Overview => app.overview.summary.as_ref().map_or_else(String::new, |s| {
+            format!("{} of {}", app.overview.visible.len(), s.problems.len())
+        }),
         Screen::PortForwards => String::new(),
     };
     help_panel(
@@ -534,6 +567,7 @@ const fn tab_action(screen: Screen) -> Action {
         Screen::Resources => Action::TabResources,
         Screen::Events => Action::TabEvents,
         Screen::PortForwards => Action::TabPortForwards,
+        Screen::Overview => Action::TabOverview,
     }
 }
 
@@ -734,6 +768,21 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                 (A::Palette, "commands"),
                 (A::Help, "help"),
             ],
+            (Screen::Overview, _) => {
+                let mut hints = Vec::new();
+                if app.problem_selected() {
+                    hints.extend([(A::ProblemOpen, "show"), (A::ProblemGraph, "graph")]);
+                }
+                hints.extend([
+                    (A::Filter, "filter"),
+                    (A::NextPane, "focus"),
+                    (A::Namespace, "namespace"),
+                    (A::Context, "context"),
+                    (A::Palette, "commands"),
+                    (A::Help, "help"),
+                ]);
+                hints
+            }
         }
     };
     action_hints(app, cx, area, &actions, bg);

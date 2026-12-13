@@ -136,6 +136,8 @@ pub struct Writes {
     pub editing: Option<EditSession>,
     /// Where edits are written, when not [`writes::edit_dir`] (tests).
     pub edit_dir: Option<PathBuf>,
+    /// The last background command's title and output.
+    pub last_output: Option<(String, Vec<String>)>,
 }
 
 /// Whether `action` applies to `target`.

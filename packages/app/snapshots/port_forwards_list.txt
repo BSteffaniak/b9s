@@ -1,5 +1,5 @@
- ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
- 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
+ ◆ b9s   staging  ns shop                                                        ⇄ 2 forwards  ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ──────────────────────────────━━━━━━━━━━━━━━━━━━────────────────────────────────────────────────────────────────────────
 ╭ ⇄ Port forwards · 1 active of 2 ─────────────────────────────────────────────────────────────────────────────────────╮
 │ TARGET              LOCAL           POD            STATE     CONN   IN        OUT       ERR  UPTIME  LAST ERROR      │

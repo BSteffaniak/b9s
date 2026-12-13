@@ -1,5 +1,5 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
- 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
 ╭ ◇ Graph · shop · 30 objects · 43 links ───────────────────────────────────────────────────────────────────────┤ ▾ ⤡ ├╮
 │                           ▎⇄ svc/db      ▌⠒⠦⡄                          ⢠⠴⠗▎◘ secret/db-p…▌                           │

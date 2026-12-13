@@ -52,6 +52,78 @@ pub struct DetailTarget {
     pub title: String,
 }
 
+/// What the filter reads of one row, owned (see [`FactsCache`]).
+#[derive(Debug, Clone, Default)]
+pub struct RowFacts {
+    name: String,
+    namespace: Option<String>,
+    labels: BTreeMap<String, String>,
+    status: Option<String>,
+    node: Option<String>,
+    restarts: Option<i64>,
+    created: Option<i64>,
+}
+
+impl RowFacts {
+    fn of(row: &TableRow, columns: Columns) -> Self {
+        Self {
+            name: row_name(row, columns.name),
+            namespace: row.namespace().map(str::to_owned),
+            labels: row
+                .object
+                .as_ref()
+                .map_or_else(BTreeMap::new, Object::labels),
+            status: columns.status.map(|c| row.cell_text(c)),
+            node: columns.node.map(|c| row.cell_text(c)),
+            restarts: columns
+                .restarts
+                .and_then(|c| filter::leading_number(&row.cell_text(c))),
+            created: row
+                .object
+                .as_ref()
+                .and_then(Object::creation_timestamp)
+                .map(Timestamp::unix_seconds),
+        }
+    }
+
+    fn facts(&self, now: i64) -> Facts<'_> {
+        Facts {
+            name: &self.name,
+            namespace: self.namespace.as_deref(),
+            labels: Some(&self.labels),
+            status: self.status.as_deref(),
+            node: self.node.as_deref(),
+            restarts: self.restarts,
+            age: self.created.map(|t| now - t),
+            ..Facts::default()
+        }
+    }
+}
+
+/// Suggestion values: `field` → value → rows.
+pub type Values = std::sync::Arc<BTreeMap<&'static str, BTreeMap<String, usize>>>;
+
+/// What filtering reads of the table, kept per snapshot: each row's facts
+/// (read once, so typing a filter matches without reading every row's
+/// cells again), the last match keyed by (snapshot, filter, second), and
+/// the filter helper's values.
+#[derive(Debug, Clone, Default)]
+pub struct FactsCache {
+    /// Counts table snapshots: a new one invalidates everything here.
+    pub table: u64,
+    /// Counts recomputations of the visible rows (the view's width cache).
+    pub visible: u64,
+    /// The snapshot `rows` were read from.
+    built: Option<u64>,
+    /// Each row's facts.
+    rows: Vec<RowFacts>,
+    /// The last match: snapshot, the filter's clauses (saved filters
+    /// expanded), the second it was taken at (ages move), and the rows.
+    matched: Option<(u64, Vec<filter::Clause>, i64, Vec<usize>)>,
+    /// The filter helper's values, and the snapshot they were read from.
+    pub values: Option<(u64, Values)>,
+}
+
 /// Where the server's table keeps the columns the filter reads.
 #[derive(Debug, Clone, Copy, Default)]
 struct Columns {
@@ -209,14 +281,37 @@ pub fn yaml_lines_with(object: &Object, reveal: bool) -> Vec<String> {
     lines
 }
 
-/// Compare two cells: numbers as numbers, the rest as text.
+/// Compare two cells: numbers as numbers, the rest as text (ignoring
+/// ASCII case, without allocating).
 fn compare_cells(a: &str, b: &str) -> Ordering {
     match (a.trim().parse::<f64>(), b.trim().parse::<f64>()) {
         (Ok(x), Ok(y)) => x.partial_cmp(&y).unwrap_or(Ordering::Equal),
         _ => match (filter::leading_number(a), filter::leading_number(b)) {
             (Some(x), Some(y)) if a.starts_with(|c: char| c.is_ascii_digit()) => x.cmp(&y),
-            _ => a.to_ascii_lowercase().cmp(&b.to_ascii_lowercase()),
+            _ => a
+                .bytes()
+                .map(|c| c.to_ascii_lowercase())
+                .cmp(b.bytes().map(|c| c.to_ascii_lowercase())),
         },
+    }
+}
+
+/// A row's sort key in one column.
+enum SortKey {
+    /// A number (metrics, ages as negated creation times); none sorts first.
+    Number(Option<i64>),
+    /// A cell's text, compared as [`compare_cells`] does.
+    Text(String),
+}
+
+impl SortKey {
+    fn cmp_key(&self, other: &Self) -> Ordering {
+        match (self, other) {
+            (Self::Number(a), Self::Number(b)) => a.cmp(b),
+            (Self::Text(a), Self::Text(b)) => compare_cells(a, b),
+            (Self::Number(_), Self::Text(_)) => Ordering::Less,
+            (Self::Text(_), Self::Number(_)) => Ordering::Greater,
+        }
     }
 }
 
@@ -330,6 +425,8 @@ impl App {
         };
         self.resources = ResourcesState::default();
         self.events = EventsState::default();
+        self.overview = crate::overview::OverviewState::default();
+        self.metrics = crate::metrics::MetricsState::default();
         self.namespaces.clear();
         self.context_name = Some(name.to_owned());
         self.context = self.config.context_settings(name);
@@ -389,13 +486,114 @@ impl App {
                 out.push(graph);
             }
         }
+        if self.tab == Screen::Overview {
+            let kinds = self.overview_kinds();
+            if let Some(first) = kinds.first() {
+                let mut overview = spec(
+                    Feed::Overview,
+                    first.resource.clone(),
+                    self.namespace.clone(),
+                );
+                overview.graph = kinds;
+                out.push(overview);
+            }
+        }
         out
+    }
+
+    /// The metrics what is on screen shows: nodes on the overview, pods or
+    /// nodes in their tables (`None`: none).
+    fn wanted_metrics(&self) -> Option<crate::metrics::MetricsSpec> {
+        let client = self
+            .cluster
+            .client
+            .clone()
+            .filter(|_| self.cluster.live())?;
+        let kind = self
+            .resources
+            .resource
+            .as_ref()
+            .filter(|r| r.group.is_empty() && self.tab == Screen::Resources && !self.graph_active())
+            .map(|r| r.kind.as_str());
+        let pods = (kind == Some("Pod")).then(|| self.namespace.clone());
+        let nodes = self.tab == Screen::Overview || kind == Some("Node");
+        if pods.is_none() && !nodes {
+            return None;
+        }
+        Some(crate::metrics::MetricsSpec {
+            generation: self.cluster.generation,
+            client,
+            pods,
+            nodes,
+            every: Duration::from_secs(self.config.ui.metrics_secs.max(1)),
+        })
+    }
+
+    /// Poll the metrics what is on screen shows, and stop when nothing does.
+    fn sync_metrics(&mut self) -> Update<Msg> {
+        let wanted = self.wanted_metrics();
+        let identity = wanted.as_ref().map(crate::metrics::MetricsSpec::identity);
+        if identity == self.metrics_feed {
+            return Update::none();
+        }
+        self.metrics_feed.clone_from(&identity);
+        wanted.map_or_else(
+            || {
+                Update::none().cancel_subscription(bmux_tui_runtime::SubscriptionKey::new(
+                    crate::metrics::METRICS,
+                ))
+            },
+            |spec| Update::none().with_subscription(crate::metrics::subscribe(spec)),
+        )
+    }
+
+    /// Metrics arrived.
+    pub fn on_metrics(&mut self, update: crate::metrics::MetricsUpdate) -> Update<Msg> {
+        if self.metrics_feed.as_deref() != Some(update.identity.as_str()) {
+            return Update::none();
+        }
+        let history = self.config.ui.metrics_history;
+        let now = self.now();
+        self.metrics.apply(update, history, now);
+        self.refresh_usage();
+        if self.resources.sort.as_ref().is_some_and(|s| {
+            crate::metrics::Metric::PODS
+                .iter()
+                .chain(&crate::metrics::Metric::NODES)
+                .any(|m| m.name() == s.column)
+        }) {
+            self.refilter_resources(true);
+        }
+        Update::redraw()
+    }
+
+    /// Rebuild each row's usage (after the table or the metrics changed).
+    pub fn refresh_usage(&mut self) {
+        let usage = match (&self.resources.table, &self.resources.resource) {
+            (Some(table), Some(resource))
+                if !crate::metrics::columns_for(&resource.group, &resource.kind).is_empty()
+                    && self.metrics_shown(resource) =>
+            {
+                crate::metrics::row_usage(&table.rows, &resource.kind, &self.metrics)
+            }
+            _ => Vec::new(),
+        };
+        self.resources.usage = usage;
+    }
+
+    /// Whether metrics are had for a table of `resource`.
+    fn metrics_shown(&self, resource: &ApiResource) -> bool {
+        match resource.kind.as_str() {
+            "Pod" => self.metrics.pods.is_some(),
+            "Node" => self.metrics.nodes.is_some(),
+            _ => false,
+        }
     }
 
     /// Subscribe the feeds the screen needs and cancel the rest.
     pub fn sync_feeds(&mut self) -> Update<Msg> {
         let wanted = self.wanted_feeds();
-        let mut update = Update::none();
+        let mut update = self.sync_metrics();
         for feed in Feed::ALL {
             let spec = wanted.iter().find(|s| s.feed == feed);
             match (spec, self.feeds.get(&feed)) {
@@ -406,6 +604,7 @@ impl App {
                         Feed::Table => self.resources.status = Some(FeedStatus::Listing),
                         Feed::Events => self.events.status = Some(FeedStatus::Listing),
                         Feed::Graph => self.resources.graph.status = Some(FeedStatus::Listing),
+                        Feed::Overview => self.overview.status = Some(FeedStatus::Listing),
                         Feed::Namespaces => {}
                     }
                     update = update.with_subscription(source::subscribe(spec.clone()));
@@ -423,6 +622,11 @@ impl App {
     /// Cancel every feed.
     fn stop_feeds(&mut self) -> Update<Msg> {
         let mut update = Update::none();
+        if self.metrics_feed.take().is_some() {
+            update = update.cancel_subscription(bmux_tui_runtime::SubscriptionKey::new(
+                crate::metrics::METRICS,
+            ));
+        }
         for feed in std::mem::take(&mut self.feeds).into_keys() {
             update = update.cancel_subscription(source::cancel(feed));
         }
@@ -439,8 +643,10 @@ impl App {
                 self.resources.status = Some(update.status);
                 if let Some(Snapshot::Table(table)) = update.snapshot {
                     self.resources.table = Some(table);
+                    self.resources.facts.table += 1;
                     self.resources.fetched = Some(update.at);
                     self.prune_marks();
+                    self.refresh_usage();
                     self.refilter_resources(true);
                 }
                 return self.sync_detail().merge(Update::redraw());
@@ -461,6 +667,12 @@ impl App {
                     self.events.items = items;
                     self.events.fetched = Some(update.at);
                     self.refilter_events(true);
+                }
+            }
+            Feed::Overview => {
+                self.overview.status = Some(update.status);
+                if let Some(Snapshot::Overview(summary)) = update.snapshot {
+                    self.on_summary(summary, update.at);
                 }
             }
             Feed::Graph => {
@@ -545,6 +757,8 @@ impl App {
         r.anchor = None;
         r.only_marked = false;
         r.mark_drag = None;
+        r.usage.clear();
+        r.facts.table += 1;
         let tab = r.detail.tab;
         r.detail = Detail {
             tab,
@@ -565,6 +779,11 @@ impl App {
         self.events.visible.clear();
         self.events.status = None;
         self.events.list.rows.selected = 0;
+        self.overview.summary = None;
+        self.overview.visible.clear();
+        self.overview.status = None;
+        self.overview.fetched = None;
+        self.metrics.pods = None;
         self.sync_feeds().merge(Update::redraw())
     }
 
@@ -614,46 +833,111 @@ impl App {
         )
     }
 
-    /// The table rows `filter` matches (indices, in table order).
+    /// The table rows `filter` matches (indices, in table order), from
+    /// the facts cache when it holds this snapshot.
     #[must_use]
     pub fn resource_matches(&self, filter: &filter::Filter) -> Vec<usize> {
         let Some(table) = &self.resources.table else {
             return Vec::new();
         };
+        if filter.is_empty() {
+            return (0..table.rows.len()).collect();
+        }
+        let now = self.now().unix_seconds();
+        let cache = &self.resources.facts;
+        if cache.built == Some(cache.table) && cache.rows.len() == table.rows.len() {
+            return cache
+                .rows
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| filter.matches(&f.facts(now)))
+                .map(|(i, _)| i)
+                .collect();
+        }
         let columns = Columns::of(table);
-        let now = self.now();
-        let empty = BTreeMap::new();
-        let mut out = Vec::new();
-        for (i, row) in table.rows.iter().enumerate() {
-            if filter.is_empty() {
-                out.push(i);
-                continue;
-            }
-            let labels = row.object.as_ref().map(Object::labels);
-            let name = row_name(row, columns.name);
-            let status = columns.status.map(|c| row.cell_text(c));
-            let node = columns.node.map(|c| row.cell_text(c));
-            let facts = Facts {
-                name: &name,
-                namespace: row.namespace(),
-                labels: Some(labels.as_ref().unwrap_or(&empty)),
-                status: status.as_deref(),
-                node: node.as_deref(),
-                restarts: columns
-                    .restarts
-                    .and_then(|c| filter::leading_number(&row.cell_text(c))),
-                age: row
+        table
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| filter.matches(&RowFacts::of(row, columns).facts(now)))
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// The rows the resource filter matches, cached by (snapshot, filter,
+    /// second): re-sorting, marking or a repeated refilter reuse it.
+    fn cached_matches(&mut self, filter: &filter::Filter) -> Vec<usize> {
+        let Some(table) = &self.resources.table else {
+            return Vec::new();
+        };
+        if filter.is_empty() {
+            return (0..table.rows.len()).collect();
+        }
+        let now = self.now().unix_seconds();
+        let seq = self.resources.facts.table;
+        if let Some((s, clauses, at, rows)) = &self.resources.facts.matched
+            && *s == seq
+            && *clauses == filter.clauses
+            && *at == now
+        {
+            return rows.clone();
+        }
+        if self.resources.facts.built != Some(seq) {
+            let columns = Columns::of(table);
+            let rows = table
+                .rows
+                .iter()
+                .map(|r| RowFacts::of(r, columns))
+                .collect();
+            let cache = &mut self.resources.facts;
+            cache.rows = rows;
+            cache.built = Some(seq);
+        }
+        let matched = self.resource_matches(filter);
+        self.resources.facts.matched = Some((seq, filter.clauses.clone(), now, matched.clone()));
+        matched
+    }
+
+    /// The filter helper's values for the table (`ns`, `status`, `node`,
+    /// `label`), read once per snapshot.
+    pub(crate) fn resource_values(&mut self) -> Values {
+        let seq = self.resources.facts.table;
+        if let Some((s, values)) = &self.resources.facts.values
+            && *s == seq
+        {
+            return std::sync::Arc::clone(values);
+        }
+        let mut src = crate::suggest::Sources::default();
+        if let Some(table) = &self.resources.table {
+            let status = table
+                .column_index("Status")
+                .or_else(|| table.column_index("Phase"));
+            let node = table.column_index("Node");
+            for row in &table.rows {
+                if let Some(ns) = row.namespace() {
+                    src.add("ns", ns);
+                }
+                if let Some(c) = status {
+                    src.add("status", &row.cell_text(c));
+                }
+                if let Some(c) = node {
+                    src.add("node", &row.cell_text(c));
+                }
+                if let Some(labels) = row
                     .object
                     .as_ref()
-                    .and_then(Object::creation_timestamp)
-                    .map(|t| t.seconds_until(now)),
-                ..Facts::default()
-            };
-            if filter.matches(&facts) {
-                out.push(i);
+                    .and_then(|o| o.pointer("/metadata/labels"))
+                    .and_then(serde_json::Value::as_object)
+                {
+                    for (k, v) in labels {
+                        src.add("label", &format!("{k}={}", v.as_str().unwrap_or_default()));
+                    }
+                }
             }
         }
-        out
+        let values = src.values;
+        self.resources.facts.values = Some((seq, std::sync::Arc::clone(&values)));
+        values
     }
 
     /// The events `filter` matches (indices into the events listed).
@@ -703,6 +987,20 @@ impl App {
                 .filter(|(_, c)| self.resources.wide || c.priority == 0)
                 .map(|(i, _)| Column::Cell(i)),
         );
+        // b9s's metrics columns go before Age (else last), as k9s has them.
+        if !self.resources.usage.is_empty()
+            && let Some(resource) = &self.resources.resource
+        {
+            let metrics = crate::metrics::columns_for(&resource.group, &resource.kind);
+            let at = out
+                .iter()
+                .position(|c| {
+                    matches!(c, Column::Cell(i)
+                        if table.column_definitions[*i].name.eq_ignore_ascii_case("Age"))
+                })
+                .unwrap_or(out.len());
+            out.splice(at..at, metrics.iter().map(|m| Column::Metric(*m)));
+        }
         out
     }
 
@@ -711,6 +1009,7 @@ impl App {
     pub fn column_name(&self, column: Column) -> String {
         match column {
             Column::Namespace => "Namespace".to_owned(),
+            Column::Metric(metric) => metric.name().to_owned(),
             Column::Cell(i) => self
                 .resources
                 .table
@@ -720,12 +1019,18 @@ impl App {
         }
     }
 
-    /// A row's text in a column.
+    /// A row's text in a column (`index`: the row's index in the table,
+    /// for b9s's own columns).
     #[must_use]
-    pub fn cell(row: &TableRow, column: Column) -> String {
+    pub fn cell(&self, index: usize, row: &TableRow, column: Column) -> String {
         match column {
             Column::Namespace => row.namespace().unwrap_or_default().to_owned(),
             Column::Cell(i) => row.cell_text(i),
+            Column::Metric(metric) => self
+                .resources
+                .usage
+                .get(index)
+                .map_or_else(String::new, |u| u.text(metric)),
         }
     }
 
@@ -767,7 +1072,10 @@ impl App {
             .clone()
             .or_else(|| keep.then(|| self.selected_row_name()).flatten());
         let filter = self.resource_filter();
-        let mut visible = self.resource_matches(&filter);
+        let mut visible = self.cached_matches(&filter);
+        let Some(table) = &self.resources.table else {
+            return;
+        };
         if self.resources.only_marked {
             let marks = &self.resources.marks;
             visible.retain(|i| marks.contains(&mark_key(&table.rows[*i], columns.name)));
@@ -779,26 +1087,35 @@ impl App {
                 .find(|c| self.column_name(*c) == sort.column);
             let age = sort.column.eq_ignore_ascii_case("Age");
             if let Some(column) = column {
+                // Each row's key once (not two cells per comparison).
                 let rows = &table.rows;
-                visible.sort_by(|a, b| {
-                    let (ra, rb) = (&rows[*a], &rows[*b]);
-                    let order = if age {
-                        let created = |r: &TableRow| {
-                            r.object
+                let usage = &self.resources.usage;
+                let key = |i: usize| -> SortKey {
+                    if let Column::Metric(metric) = column {
+                        return SortKey::Number(usage.get(i).and_then(|u| u.value(metric)));
+                    }
+                    if age {
+                        return SortKey::Number(
+                            rows[i]
+                                .object
                                 .as_ref()
                                 .and_then(Object::creation_timestamp)
-                                .map(|t| std::cmp::Reverse(t.unix_seconds()))
-                        };
-                        created(ra).cmp(&created(rb))
-                    } else {
-                        compare_cells(&Self::cell(ra, column), &Self::cell(rb, column))
-                    };
+                                .map(|t| -t.unix_seconds()),
+                        );
+                    }
+                    SortKey::Text(self.cell(i, &rows[i], column))
+                };
+                let mut keyed: Vec<(SortKey, usize)> =
+                    visible.iter().map(|i| (key(*i), *i)).collect();
+                keyed.sort_by(|(a, _), (b, _)| {
+                    let order = a.cmp_key(b);
                     if sort.descending {
                         order.reverse()
                     } else {
                         order
                     }
                 });
+                visible = keyed.into_iter().map(|(_, i)| i).collect();
             }
         }
         let position = wanted.as_ref().and_then(|name| {
@@ -808,6 +1125,7 @@ impl App {
         });
         self.resources.problems = filter.problems;
         self.resources.visible = visible;
+        self.resources.facts.visible += 1;
         if self.resources.restore.is_some() {
             self.resources.restore = None;
         }

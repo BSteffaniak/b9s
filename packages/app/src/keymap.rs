@@ -51,6 +51,11 @@
 //!   gives the keyboard back to b9s; `alt+[` and `alt+]` switch sessions.
 //! * On the port-forwards screen: `x` stops, `R` restarts, `y` copies the
 //!   URL, `o` opens it in the browser.
+//! * `4` is the overview (the first three tabs keep their keys); on its
+//!   problems, `enter` shows the object in its table and `V` in the graph.
+//! * Your commands (`[commands.<name>]`) are actions too, in the
+//!   `resources` scope unless they say otherwise, bound to their `key`;
+//!   `alt+u` shows the last background command's whole output.
 //! * Writes (each previews the server's dry run and asks first; see
 //!   `actions`), on the marked rows or graph marks when there are any:
 //!   `ctrl+d` (or `delete`) deletes and `ctrl+k` kills (force, grace 0), as
@@ -100,6 +105,8 @@ pub enum Scope {
     Shell,
     /// The port-forwards screen.
     PortForwards,
+    /// The overview screen.
+    Overview,
     /// Pickers and menus (the palette, layout, appearance).
     Menu,
     /// Menus without a text box (j/k move).
@@ -128,7 +135,7 @@ pub enum Scope {
 
 impl Scope {
     /// Every scope, in help order.
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Global,
         Self::Navigation,
         Self::Resources,
@@ -136,6 +143,7 @@ impl Scope {
         Self::Logs,
         Self::Shell,
         Self::PortForwards,
+        Self::Overview,
         Self::Menu,
         Self::ListMenu,
         Self::Confirm,
@@ -161,6 +169,7 @@ impl Scope {
             Self::Logs => "logs",
             Self::Shell => "shell",
             Self::PortForwards => "port-forwards",
+            Self::Overview => "overview",
             Self::Menu => "menu",
             Self::ListMenu => "list-menu",
             Self::Confirm => "confirm",
@@ -187,6 +196,7 @@ impl Scope {
             Self::Logs => "Logs",
             Self::Shell => "Shell (while a session runs, every other key goes to it)",
             Self::PortForwards => "Port forwards",
+            Self::Overview => "Overview",
             Self::Menu => "Menus and pickers",
             Self::ListMenu => "Menus without a text box",
             Self::Confirm => "Confirmations",
@@ -218,62 +228,93 @@ impl Scope {
 macro_rules! actions {
     ($($variant:ident => $scope:ident, $name:literal, $hint:literal, $description:literal,
         $keywords:literal, $palette:literal, [$($key:literal),*];)*) => {
-        /// A bindable behavior.
+        /// A bindable behavior: b9s's own, or one of your commands
+        /// ([`Action::User`], registered from `[commands]`).
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
         pub enum Action {
             $(
                 #[doc = $description]
                 $variant,
             )*
+            /// One of your commands (`[commands.<name>]`).
+            User(UserAction),
         }
 
         impl Action {
-            /// Every action, in help order.
+            /// Every built-in action, in help order (your commands are the
+            /// keymap's: [`Keymap::user_actions`]).
             pub const ALL: &'static [Self] = &[$(Self::$variant),*];
 
             /// Where the action applies.
             #[must_use]
             pub const fn scope(self) -> Scope {
-                match self { $(Self::$variant => Scope::$scope,)* }
+                match self { $(Self::$variant => Scope::$scope,)* Self::User(user) => user.scope }
             }
 
-            /// Short name, unique within its scope (`describe`).
+            /// Short name, unique within its scope (`describe`; `command`
+            /// for your commands, whose names the keymap has).
             #[must_use]
             pub const fn name(self) -> &'static str {
-                match self { $(Self::$variant => $name,)* }
+                match self { $(Self::$variant => $name,)* Self::User(_) => "command" }
             }
 
             /// A label for key hints (`describe`).
             #[must_use]
             pub const fn hint(self) -> &'static str {
-                match self { $(Self::$variant => $hint,)* }
+                match self { $(Self::$variant => $hint,)* Self::User(_) => "command" }
             }
 
-            /// What it does (help and the palette).
+            /// What it does (help and the palette; your commands' own
+            /// descriptions are the keymap's: [`Keymap::label`]).
             #[must_use]
             pub const fn label(self) -> &'static str {
-                match self { $(Self::$variant => $description,)* }
+                match self {
+                    $(Self::$variant => $description,)*
+                    Self::User(_) => "Run one of your commands",
+                }
             }
 
             /// Extra words the palette matches.
             #[must_use]
             pub const fn keywords(self) -> &'static str {
-                match self { $(Self::$variant => $keywords,)* }
+                match self { $(Self::$variant => $keywords,)* Self::User(_) => "" }
             }
 
-            /// Whether the palette offers it (commands, not movement or editing).
+            /// Whether the palette offers it (commands, not movement or
+            /// editing; your commands are offered by name).
             #[must_use]
             pub const fn in_palette(self) -> bool {
-                match self { $(Self::$variant => $palette,)* }
+                match self { $(Self::$variant => $palette,)* Self::User(_) => false }
             }
 
             /// Default keys.
             #[must_use]
             pub const fn defaults(self) -> &'static [&'static str] {
-                match self { $(Self::$variant => &[$($key),*],)* }
+                match self { $(Self::$variant => &[$($key),*],)* Self::User(_) => &[] }
             }
         }
     };
+}
+
+/// One of your commands as an action: its scope and its index among
+/// `[commands]` (in name order).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UserAction {
+    /// The scope its key is bound in.
+    pub scope: Scope,
+    /// Its index among the commands, in name order.
+    pub index: u16,
+}
+
+/// A user command as the keymap registers it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserEntry {
+    /// Its name (`[commands.<name>]`).
+    pub name: String,
+    /// What it does.
+    pub description: String,
+    /// The action.
+    pub action: Action,
 }
 
 actions! {
@@ -285,6 +326,7 @@ actions! {
     TabResources => Global, "tab-resources", "resources", "Go to Resources", "tab screen pods deployments tables", true, ["1"];
     TabEvents => Global, "tab-events", "events", "Go to Events", "tab screen warnings", true, ["2"];
     TabPortForwards => Global, "tab-port-forwards", "port-forwards", "Go to Port forwards", "tab screen pf tunnels", true, ["3"];
+    TabOverview => Global, "tab-overview", "overview", "Go to Overview: nodes, pods, what is wrong", "tab screen pulse cluster summary dashboard health problems", true, ["4"];
     Palette => Global, "palette", "commands", "Open the command palette", "jump search actions", false, [":", "ctrl+p"];
     Help => Global, "help", "help", "Show every key", "keys shortcuts bindings", true, ["?"];
     Context => Global, "context", "context", "Switch the Kubernetes context", "ctx cluster kubeconfig", true, ["shift+c"];
@@ -312,6 +354,7 @@ actions! {
     SaveFilter => Global, "save-filter", "save filter", "Save the filter under a label (★)", "favorite bookmark star", true, ["ctrl+s"];
     SavedFilters => Global, "saved-filters", "saved filters", "Apply a saved filter (or save, or delete)", "favorites bookmarks stars", true, ["alt+f"];
     AllNamespaces => Global, "all-namespaces", "all namespaces", "Show every namespace", "ns scope cluster", true, ["0"];
+    CommandOutput => Global, "command-output", "output", "Show the last command's output (your commands run in the background)", "plugin user command stdout result", true, ["alt+u"];
 
     // Navigation
     Up => Navigation, "up", "up", "Move up", "", false, ["k", "up"];
@@ -411,6 +454,10 @@ actions! {
     ForwardCopyUrl => PortForwards, "copy-url", "copy URL", "Copy the forward's URL (`http://127.0.0.1:<port>`)", "yank clipboard link", true, ["y"];
     ForwardOpen => PortForwards, "open", "open", "Open the forward's URL in the browser", "browser web http", true, ["o"];
 
+    // Overview
+    ProblemOpen => Overview, "open", "show", "Show the problem's object in its table", "jump go table", true, ["enter"];
+    ProblemGraph => Overview, "graph", "graph", "Show the problem's object in the graph", "jump go relations map", true, ["shift+v"];
+
     // Menus
     MenuUp => Menu, "up", "up", "Previous entry", "", false, ["up", "ctrl+p"];
     MenuDown => Menu, "down", "down", "Next entry", "", false, ["down", "ctrl+n"];
@@ -478,7 +525,8 @@ actions! {
 }
 
 impl Action {
-    /// Stable id (`b9s.assets.materialize`).
+    /// Stable id (`b9s.resources.describe`; a user command's is the
+    /// keymap's, `b9s.resources.command.<name>`).
     #[must_use]
     pub fn id(self) -> String {
         format!("{}.{}", self.scope().id(), self.name())
@@ -494,11 +542,16 @@ impl Action {
         }
     }
 
-    /// The action with id `id`.
+    /// The built-in action with id `id`.
     #[must_use]
     pub fn from_id(id: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|a| a.id() == id)
     }
+}
+
+/// A user command's id in the registry.
+fn user_id(scope: Scope, name: &str) -> String {
+    format!("{}.command.{name}", scope.id())
 }
 
 /// What input resolved to.
@@ -518,6 +571,8 @@ pub struct Keymap {
     registry: KeymapRegistry,
     pending: Vec<KeyStroke>,
     pending_scopes: Vec<Scope>,
+    /// Your commands, by index (in name order).
+    user: Vec<UserEntry>,
 }
 
 impl Default for Keymap {
@@ -534,6 +589,42 @@ impl Keymap {
     /// * [`KeymapError`] for an unknown scope or action, a malformed key, or
     ///   conflicting bindings
     pub fn new(config: &BTreeMap<String, BTreeMap<String, String>>) -> Result<Self, KeymapError> {
+        Self::with_commands(config, &BTreeMap::new())
+    }
+
+    /// Bindings from `[keys]` over the defaults, with each of your
+    /// `[commands]` registered as an action in its scope (`resources`
+    /// unless it says otherwise). A command's `key` is bound like a `[keys]`
+    /// entry: it takes the key from a built-in default in the same scope.
+    /// `[keys.<scope>]` can bind a command too (`x = "command.<name>"`).
+    ///
+    /// # Errors
+    ///
+    /// * [`KeymapError`] as [`Keymap::new`], and for a command's unknown
+    ///   scope or a key `[keys]` already binds in its scope
+    pub fn with_commands(
+        config: &BTreeMap<String, BTreeMap<String, String>>,
+        commands: &BTreeMap<String, b9s_config::UserCommand>,
+    ) -> Result<Self, KeymapError> {
+        let mut user = Vec::new();
+        for (index, (name, command)) in commands.iter().enumerate() {
+            let scope_name = command.scope.as_deref().unwrap_or("resources");
+            let scope = Scope::from_name(scope_name).ok_or_else(|| {
+                KeymapError(format!("commands.{name}: no such scope `{scope_name}`"))
+            })?;
+            let index =
+                u16::try_from(index).map_err(|_| KeymapError("too many commands".to_owned()))?;
+            let description = if command.description.trim().is_empty() {
+                name.clone()
+            } else {
+                command.description.clone()
+            };
+            user.push(UserEntry {
+                name: name.clone(),
+                description,
+                action: Action::User(UserAction { scope, index }),
+            });
+        }
         let mut overrides: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
         for (scope_name, bindings) in config {
             let scope = Scope::from_name(scope_name)
@@ -548,7 +639,11 @@ impl Keymap {
                     } else {
                         format!("{}.{action}", scope.id())
                     };
-                    if Action::from_id(&id).is_none_or(|a| a.scope() != scope) {
+                    let builtin = Action::from_id(&id).is_some_and(|a| a.scope() == scope);
+                    let mine = user
+                        .iter()
+                        .any(|u| user_id(u.action.scope(), &u.name) == id);
+                    if !builtin && !mine {
                         return Err(KeymapError(format!(
                             "[keys.{scope_name}] {key} = \"{action}\": no such action in {scope_name}"
                         )));
@@ -558,12 +653,37 @@ impl Keymap {
                 table.insert(spelling(key), id);
             }
         }
-        let registry =
-            bcode_keymap::resolve_registry(Action::ALL.iter().map(|a| a.definition()), overrides)?;
+        for (entry, command) in user.iter().zip(commands.values()) {
+            let Some(key) = command.key.as_deref().filter(|k| !k.trim().is_empty()) else {
+                continue;
+            };
+            let scope = entry.action.scope();
+            let table = overrides.entry(scope.id()).or_default();
+            let key = spelling(key);
+            if table.contains_key(&key) {
+                return Err(KeymapError(format!(
+                    "commands.{}: {key} is already bound in [keys.{}]",
+                    entry.name,
+                    scope.name()
+                )));
+            }
+            table.insert(key, user_id(scope, &entry.name));
+        }
+        let definitions = Action::ALL
+            .iter()
+            .map(|a| a.definition())
+            .chain(user.iter().map(|u| KeymapAction {
+                id: user_id(u.action.scope(), &u.name),
+                scope: u.action.scope().id(),
+                description: u.description.clone(),
+                defaults: Vec::new(),
+            }));
+        let registry = bcode_keymap::resolve_registry(definitions, overrides)?;
         Ok(Self {
             registry,
             pending: Vec::new(),
             pending_scopes: Vec::new(),
+            user,
         })
     }
 
@@ -576,7 +696,46 @@ impl Keymap {
             registry,
             pending: Vec::new(),
             pending_scopes: Vec::new(),
+            user: Vec::new(),
         }
+    }
+
+    /// Your commands, in name order.
+    #[must_use]
+    pub fn user_actions(&self) -> &[UserEntry] {
+        &self.user
+    }
+
+    /// One of your commands.
+    #[must_use]
+    pub fn user(&self, action: Action) -> Option<&UserEntry> {
+        match action {
+            Action::User(user) => self.user.get(usize::from(user.index)),
+            _ => None,
+        }
+    }
+
+    /// What an action does (your command's description for yours).
+    #[must_use]
+    pub fn label(&self, action: Action) -> String {
+        self.user(action)
+            .map_or_else(|| action.label().to_owned(), |u| u.description.clone())
+    }
+
+    /// An action's id in the registry.
+    fn id_of(&self, action: Action) -> String {
+        self.user(action)
+            .map_or_else(|| action.id(), |u| user_id(u.action.scope(), &u.name))
+    }
+
+    /// The action (built-in or yours) with registry id `id`.
+    fn action_for(&self, id: &str) -> Option<Action> {
+        Action::from_id(id).or_else(|| {
+            self.user
+                .iter()
+                .find(|u| user_id(u.action.scope(), &u.name) == id)
+                .map(|u| u.action)
+        })
     }
 
     /// Resolve a stroke against `scopes` (most specific first), continuing
@@ -592,7 +751,7 @@ impl Keymap {
         for scope in scopes {
             match self.registry.resolve_sequence(&scope.id(), &self.pending) {
                 SequenceMatch::Complete(id) => {
-                    let action = Action::from_id(id);
+                    let action = self.action_for(id);
                     self.pending.clear();
                     return action.map_or(Resolved::Unbound, Resolved::Action);
                 }
@@ -630,7 +789,7 @@ impl Keymap {
         let mut out = Vec::new();
         for scope in scopes {
             for binding in self.registry.continuations(&scope.id(), prefix) {
-                if let Some(action) = Action::from_id(&binding.action) {
+                if let Some(action) = self.action_for(&binding.action) {
                     let rest: Vec<&str> =
                         binding.key.split_whitespace().skip(prefix.len()).collect();
                     out.push((display_key(&rest.join(" ")), action));
@@ -644,7 +803,7 @@ impl Keymap {
     #[must_use]
     pub fn keys(&self, action: Action) -> Vec<String> {
         self.registry
-            .keys_for_action(&action.scope().id(), &action.id())
+            .keys_for_action(&action.scope().id(), &self.id_of(action))
             .into_iter()
             .map(str::to_owned)
             .collect()
@@ -695,6 +854,16 @@ impl Keymap {
                     keys,
                     action.label()
                 );
+            }
+            for user in self.user.iter().filter(|u| u.action.scope() == scope) {
+                let keys = self.keys(user.action);
+                let keys = if keys.is_empty() {
+                    "(unbound)".to_owned()
+                } else {
+                    keys.join(", ")
+                };
+                let name = format!("command.{}", user.name);
+                let _ = writeln!(out, "  {name:<20} {keys:<24} {}", user.description);
             }
             out.push('\n');
         }
@@ -881,6 +1050,76 @@ mod tests {
         assert!(bad("[nope]\nx = \"describe\"").contains("no such scope"));
         assert!(bad("[resources]\nx = \"fly\"").contains("no such action"));
         assert!(bad("[global]\nx = \"describe\"").contains("no such action"));
+    }
+
+    #[test]
+    fn commands_register_as_actions_and_take_keys_from_defaults() {
+        let commands: BTreeMap<String, b9s_config::UserCommand> = toml::from_str(
+            r#"
+            [top]
+            key = "x"
+            command = ["kubectl", "top", "pod", "{name}"]
+            description = "Top the pod"
+            [events]
+            key = "ctrl+e"
+            scope = "global"
+            command = ["true"]
+            [quiet]
+            command = ["true"]
+            "#,
+        )
+        .unwrap();
+        let config: BTreeMap<String, BTreeMap<String, String>> =
+            toml::from_str("[resources]\n\"alt+q\" = \"command.quiet\"\n").unwrap();
+        let mut keymap = Keymap::with_commands(&config, &commands).unwrap();
+        let users = keymap.user_actions().to_vec();
+        assert_eq!(
+            users.iter().map(|u| u.name.as_str()).collect::<Vec<_>>(),
+            ["events", "quiet", "top"],
+            "name order"
+        );
+        let top = users[2].action;
+        assert_eq!(top.scope(), Scope::Resources);
+        assert_eq!(keymap.label(top), "Top the pod");
+        assert_eq!(
+            keymap.label(users[1].action),
+            "quiet",
+            "the name without a description"
+        );
+        let list = [Scope::Resources, Scope::Navigation, Scope::Global];
+        assert_eq!(keymap.feed(&list, stroke("x")), Resolved::Action(top));
+        assert_eq!(
+            keymap.key(Action::RevealSecret),
+            None,
+            "the command took x from reveal"
+        );
+        assert_eq!(
+            keymap.feed(&list, stroke("ctrl+e")),
+            Resolved::Action(users[0].action)
+        );
+        assert_eq!(users[0].action.scope(), Scope::Global);
+        assert_eq!(
+            keymap.feed(&list, stroke("alt+q")),
+            Resolved::Action(users[1].action),
+            "[keys] binds a command by name"
+        );
+        assert!(keymap.reference().contains("command.top"));
+    }
+
+    #[test]
+    fn command_keys_and_scopes_are_checked() {
+        let commands: BTreeMap<String, b9s_config::UserCommand> =
+            toml::from_str("[a]\nkey = \"x\"\ncommand = [\"true\"]\n").unwrap();
+        let config: BTreeMap<String, BTreeMap<String, String>> =
+            toml::from_str("[resources]\nx = \"describe\"\n").unwrap();
+        let error = Keymap::with_commands(&config, &commands).unwrap_err().0;
+        assert!(error.contains("already bound"), "{error}");
+        let commands: BTreeMap<String, b9s_config::UserCommand> =
+            toml::from_str("[a]\nscope = \"nowhere\"\ncommand = [\"true\"]\n").unwrap();
+        let error = Keymap::with_commands(&BTreeMap::new(), &commands)
+            .unwrap_err()
+            .0;
+        assert!(error.contains("no such scope"), "{error}");
     }
 
     #[test]

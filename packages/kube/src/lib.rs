@@ -60,7 +60,7 @@ pub use exec::{
     AttachOptions, ExecEvent, ExecInput, ExecOptions, ExecOutput, ExecSession, ExitStatus,
 };
 pub use kubeconfig::{Kubeconfig, KubeconfigError, ResolvedContext};
-pub use logs::{LogLine, LogOptions, LogStream, MergedLogs, merge_logs};
+pub use logs::{LogLine, LogOptions, LogStream, MergedEvent, MergedLogs, merge_logs};
 pub use portforward::{
     PortForward, PortForwardHandle, PortForwardStats, TargetKind, TargetPort, resolve_target,
 };

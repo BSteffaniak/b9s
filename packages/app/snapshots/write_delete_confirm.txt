@@ -1,5 +1,5 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
- 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
 ╭ ▦ Namespaces · 4 ──────╮╭ ◇ deployments · shop · 3 · N ago  ────────┤ ▾ ⤢ ├╮╭ ≡ web ─────────────────────────────────╮
 │   all namespaces       ││ NAME    READY    AGE                             ││ d Describe  Y YAML  E Events           │

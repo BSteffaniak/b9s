@@ -216,6 +216,18 @@ impl App {
                 A::PaneMaximize,
                 A::PaneClose,
             ],
+            Place::Pane(Focus::List) if self.tab == crate::state::Screen::Overview => &[
+                A::ProblemOpen,
+                A::ProblemGraph,
+                A::Copy,
+                A::Filter,
+                A::Refresh,
+                A::Namespace,
+                A::Palette,
+            ],
+            Place::Pane(_) if self.tab == crate::state::Screen::Overview => {
+                &[A::Refresh, A::Namespace, A::Context, A::Palette]
+            }
             Place::Pane(_) if self.tab == crate::state::Screen::PortForwards => &[
                 A::ForwardOpen,
                 A::ForwardCopyUrl,
@@ -268,14 +280,37 @@ impl App {
                 A::Help,
             ],
         };
-        actions
+        let mut items: Vec<ContextItem> = actions
             .iter()
             .filter(|a| **a == A::Palette || a.available(self))
             .map(|a| ContextItem {
                 label: a.label().to_owned(),
                 action: *a,
             })
-            .collect()
+            .collect();
+        // Your commands for what is selected (the kinds they apply to).
+        let objects = matches!(place, Place::GraphNode)
+            || (matches!(place, Place::Pane(Focus::List))
+                && matches!(
+                    self.tab,
+                    crate::state::Screen::Resources | crate::state::Screen::Overview
+                ));
+        if objects {
+            let at = items
+                .iter()
+                .position(|i| i.action == A::Copy || i.action == A::Edit)
+                .unwrap_or(items.len());
+            let mine: Vec<ContextItem> = self
+                .user_commands_here()
+                .into_iter()
+                .map(|action| ContextItem {
+                    label: format!("▸ {}", self.keymap.label(action)),
+                    action,
+                })
+                .collect();
+            items.splice(at..at, mine);
+        }
+        items
     }
 
     /// Run the highlighted entry.

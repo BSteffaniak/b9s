@@ -126,4 +126,8 @@ pub enum Msg {
         /// The file's text, or why not.
         result: Result<String, String>,
     },
+    /// One of your commands ended.
+    CommandFinished(Box<crate::usercmd::Finished>),
+    /// Metrics were polled.
+    Metrics(Box<crate::metrics::MetricsUpdate>),
 }

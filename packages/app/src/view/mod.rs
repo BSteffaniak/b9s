@@ -12,6 +12,7 @@ mod forwards;
 mod graph;
 mod logs;
 pub mod modals;
+mod overview;
 mod panes;
 pub mod pointer;
 mod screens;

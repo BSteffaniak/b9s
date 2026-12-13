@@ -59,6 +59,8 @@ pub enum AppAction {
     },
     /// Open an object again in the editor, as the server has it now.
     Reopen(Target),
+    /// Run one of your commands (`[commands]`).
+    Command(Box<crate::usercmd::CommandRun>),
 }
 
 /// How much a confirmation asks.
@@ -119,6 +121,8 @@ impl AppAction {
         match self {
             // A shell can run anything in the container.
             Self::Session(_) | Self::Write(_) => true,
+            // A command that does not ask is declared safe.
+            Self::Command(run) => run.asks,
             Self::Forward(_) | Self::Reveal { .. } | Self::CopySecret { .. } | Self::Reopen(_) => {
                 false
             }
@@ -129,10 +133,12 @@ impl AppAction {
     #[must_use]
     pub const fn confirmation(&self, protected: bool) -> Confirmation {
         match (self, protected) {
+            (Self::Command(run), false) if run.asks => Confirmation::YesNo,
+            (Self::Command(_), false) => Confirmation::None,
             (Self::Write(_), false) | (Self::CopySecret { .. } | Self::Reopen(_), _) => {
                 Confirmation::YesNo
             }
-            (Self::Write(_) | Self::Session(_), true) => Confirmation::Typed,
+            (Self::Write(_) | Self::Session(_) | Self::Command(_), true) => Confirmation::Typed,
             (Self::Forward(_) | Self::Reveal { .. }, true) => Confirmation::YesNo,
             (Self::Session(_) | Self::Forward(_) | Self::Reveal { .. }, false) => {
                 Confirmation::None
@@ -218,7 +224,21 @@ fn write_lines(write: &Write) -> Vec<PreviewLine> {
 /// # Errors
 ///
 /// Why it cannot run (read-only, not connected).
+#[allow(clippy::too_many_lines)] // one description per kind of action
 pub fn preview(app: &App, action: &AppAction) -> Result<Preview, String> {
+    // Your commands need no connection; read-only refuses those that ask.
+    if let AppAction::Command(run) = action {
+        if run.asks && app.read_only() {
+            return Err(format!(
+                "{} is read-only: only commands with `confirm = false` run",
+                app.context_label()
+            ));
+        }
+        return Ok(Preview {
+            title: format!("Run {}", run.description),
+            lines: app.command_preview(run),
+        });
+    }
     if action.writes()
         && let Some(why) = refusal(app)
     {
@@ -299,6 +319,10 @@ pub fn preview(app: &App, action: &AppAction) -> Result<Preview, String> {
                     "The decoded values go to the system clipboard (other programs can read it).",
                 ),
             ],
+        },
+        AppAction::Command(run) => Preview {
+            title: format!("Run {}", run.description),
+            lines: app.command_preview(run),
         },
         AppAction::Reopen(target) => Preview {
             title: format!("{} changed on the server", target.label()),
@@ -439,6 +463,7 @@ impl App {
             AppAction::Reveal { key, name } => self.reveal(key, &name),
             AppAction::CopySecret { name } => self.copy_secret(&name),
             AppAction::Reopen(target) => self.start_edit(target),
+            AppAction::Command(run) => self.start_command(*run),
         }
     }
 }

@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
+──────────────────────────────────────────────────━━━━━━━━━━━━━─────────────────────────────────────────────────────────
+╭ ◎ Cluster · staging · shop ────────────────────────────────────╮╭ ⚠ Problems · 4 · N ago  ────────────────────┤ ▾ ⤢ ├╮
+│ Server v1.31.2 · 1 workload · shop                             ││ ✗ pod/web-7d9f-fghij  CrashLoopBackOff  ↻7         │
+│ Nodes  2 nodes · 1 ready · 1 not ready · 1 cordoned            ││ ✗ pod/api-5c4b-xyz12  ImagePullBackOff             │
+│                                                                ││ ✗ node/node-2         NotReady                     │
+│ PODS 4 pods ────────────────────────────────────────────────── ││ ! deployment/web      1/2 available                │
+│   running   ███████████████████████░░░░░░░░░░░░░░░░░░░░░░░ 2   ││                                                    │
+│   pending   ███████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ 1   ││ RECENT WARNINGS 1 ──────────────────────────────── │
+│   failed    ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ 0   ││   2m pod/web-7d9f-fghij BackOff ×12 Back-off resta │
+│   succeeded ███████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ 1   ││                                                    │
+│                                                                ││                                                    │
+│ USAGE every 15s · req: pods in shop ────────────────────────── ││                                                    │
+│   cpu █████▌░░░░░  53% req ██▌░░░░░░░░  18% ▁▁▂▂▂▂▃▃▃▄▄▄       ││                                                    │
+│   mem ████▌░░░░░░  37% req █▌░░░░░░░░░   9% ▃▃▃▃▃▃▃▃▃▃▃▃       ││                                                    │
+│                                                                ││                                                    │
+│ ● node-1 · worker · 2 pods                                     ││                                                    │
+│   cpu █████████▌░  90% req ██▌░░░░░░░░  25% ▁▂▂▃▃▄▄▅▅▆▆▇       ││                                                    │
+│   mem ████▌░░░░░░  37% req █▌░░░░░░░░░  12% ▃▃▃▃▃▃▃▃▃▃▃▃       ││                                                    │
+│                                                                ││                                                    │
+│ ● node-2 · not ready · cordoned · worker · 1 pod               ││                                                    │
+│   cpu █▌░░░░░░░░░  17% req █▌░░░░░░░░░  12% ▁▁▁▁▁▁▁▁▁▂▂▂       ││                                                    │
+│   mem ████▌░░░░░░  37% req ▌░░░░░░░░░░   6% ▃▃▃▃▃▃▃▃▃▃▃▃       ││                                                    │
+│                                                                ││                                                    │
+│                                                                ││                                                    │
+│                                                                ││                                                    │
+│                                                                ││                                                    │
+│                                                                ││                                                    │
+│                                                                ││                                                    │
+│                                                                ││                                                    │
+│                                                                ││                                                    │
+│                                                                ││                                                    │
+╰────────────────────────────────────────────────────────────────╯╰────────────────────────────────────────────────────╯
+ staging · shop                                                                                 [ back (1)  theme vault
+  enter  show   V  graph   /  filter   tab  focus   N  namespace   C  context   :  commands   ?  help

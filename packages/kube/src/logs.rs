@@ -284,11 +284,22 @@ impl LineReader {
     }
 }
 
+/// What [`MergedLogs::next_event`] reports.
+#[derive(Debug)]
+pub enum MergedEvent {
+    /// A line (or an error) from the stream with this label.
+    Line(String, LogItem),
+    /// The stream with this label ended (its container stopped or restarted); the others
+    /// go on. [`MergedLogs::add`] can open it again under the same label.
+    Ended(String),
+}
+
 /// Several log streams interleaved, ordered by line timestamp as well as the streams allow
 /// (see [`merge_logs`]). Dropping it stops every stream.
 #[derive(Debug)]
 pub struct MergedLogs {
     labels: Vec<String>,
+    sender: UnboundedSender<(usize, Option<LogItem>)>,
     receiver: UnboundedReceiver<(usize, Option<LogItem>)>,
     tasks: Vec<switchy_async::task::JoinHandle<()>>,
     held: Vec<Held>,
@@ -337,6 +348,7 @@ pub fn merge_logs_with_window(streams: Vec<(String, LogStream)>, window: Duratio
         last_timestamp: vec![None; labels.len()],
         open: labels.len(),
         labels,
+        sender,
         receiver,
         tasks,
         held: Vec::new(),
@@ -363,13 +375,39 @@ impl MergedLogs {
     /// The next `(label, line)`; `None` once every stream has ended.
     pub async fn next(&mut self) -> Option<(String, LogItem)> {
         loop {
+            match self.next_event().await? {
+                MergedEvent::Line(label, item) => return Some((label, item)),
+                MergedEvent::Ended(_) => {}
+            }
+        }
+    }
+
+    /// Add a stream under `label` (a source opened again after it ended; its lines merge
+    /// with the others').
+    pub fn add(&mut self, label: String, stream: LogStream) {
+        let index = self.labels.len();
+        self.labels.push(label);
+        self.last_timestamp.push(None);
+        self.open += 1;
+        self.tasks.push(switchy_async::task::spawn(pump(
+            index,
+            stream,
+            self.sender.clone(),
+        )));
+    }
+
+    /// The next line, or a stream's end; `None` once every stream has ended. Held lines of
+    /// an ended stream still come out in order around its end.
+    pub async fn next_event(&mut self) -> Option<MergedEvent> {
+        loop {
             let oldest = self.held.iter().map(|h| h.arrived).min();
             let received = match oldest {
                 Some(arrived) => {
                     let due = arrived + self.window;
                     let now = Instant::now();
                     if self.open == 0 || now >= due {
-                        return Some(self.release());
+                        let (label, item) = self.release();
+                        return Some(MergedEvent::Line(label, item));
                     }
                     match switchy_async::time::timeout(due - now, self.receiver.recv()).await {
                         Ok(received) => received,
@@ -384,8 +422,13 @@ impl MergedLogs {
                 continue;
             };
             match item {
-                None => self.open = self.open.saturating_sub(1),
-                Some(Err(error)) => return Some((self.labels[stream].clone(), Err(error))),
+                None => {
+                    self.open = self.open.saturating_sub(1);
+                    return Some(MergedEvent::Ended(self.labels[stream].clone()));
+                }
+                Some(Err(error)) => {
+                    return Some(MergedEvent::Line(self.labels[stream].clone(), Err(error)));
+                }
                 Some(Ok(line)) => {
                     let timestamp = line
                         .timestamp

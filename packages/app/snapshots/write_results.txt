@@ -1,5 +1,5 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
- 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━╭  Delete 3 objects: 1 of 3 failed  ───────────────────────────────────────────────────────────────────────────╮────
 ╭ ▦ │ ✗ shop/deployment/api: forbidden: 403 Refused deployments "api" is forbidden: User cannot delete             │───╮
 │   │                                                                                                              │   │

@@ -9,6 +9,7 @@ use bmux_tui::event::{Event, MouseButton, MouseEventKind};
 use bmux_tui_runtime::Update;
 
 use crate::msg::Msg;
+use crate::overview::Problem;
 use crate::state::{App, Focus, Modal, Screen};
 
 /// Ticks per second (the tick timer fires every 125 ms).
@@ -42,7 +43,7 @@ impl App {
         let loaded = *loaded;
         let config = loaded.config;
         let mut notes = Vec::new();
-        match crate::keymap::Keymap::new(&config.keys) {
+        match crate::keymap::Keymap::with_commands(&config.keys, &config.commands) {
             Ok(keymap) => self.keymap = keymap,
             Err(e) => notes.push(format!("key bindings: {e}")),
         }
@@ -128,6 +129,8 @@ impl App {
                 result,
             } => self.on_write_fetched(purpose, *target, result),
             Msg::Edited { session, result } => self.on_edited(*session, result),
+            Msg::CommandFinished(finished) => self.command_finished(&finished),
+            Msg::Metrics(update) => self.on_metrics(*update),
         }
     }
 
@@ -293,6 +296,10 @@ impl App {
                 self.events.scroll = 0;
                 Update::redraw()
             }
+            Screen::Overview => {
+                self.refilter_overview(keep);
+                Update::redraw()
+            }
             Screen::PortForwards => {
                 self.list_mut().rows.selected = 0;
                 Update::redraw()
@@ -304,6 +311,7 @@ impl App {
         self.resources.list.filter_editing = false;
         self.events.list.filter_editing = false;
         self.port_forwards.filter_editing = false;
+        self.overview.list.filter_editing = false;
         if let Some(view) = self.logs.as_mut() {
             view.searching = false;
         }
@@ -373,6 +381,14 @@ impl App {
                 }
             }
             (Screen::Resources, Focus::Shell) => {}
+            (Screen::Overview, Focus::Detail) => {
+                let scroll = &mut self.overview.scroll;
+                *scroll = scroll.saturating_add_signed(delta.clamp(-100_000, 100_000));
+            }
+            (Screen::Overview, _) => {
+                let len = self.overview.visible.len();
+                self.overview.list.rows.move_by(delta, len, rows);
+            }
             (Screen::PortForwards, _) => {
                 let len = self.visible_forwards().len();
                 self.port_forwards.rows.move_by(delta, len, rows);
@@ -462,6 +478,7 @@ impl App {
                     e.str_at("/involvedObject/name").unwrap_or_default()
                 )
             }),
+            Screen::Overview => self.selected_problem().map(Problem::label),
             Screen::PortForwards => None,
         };
         row.or_else(|| self.context_name.clone())

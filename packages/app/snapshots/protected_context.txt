@@ -1,5 +1,5 @@
  ◆ b9s   prod · protected  ns all namespaces                                             ○ not connected   ☰ commands
- 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
 ╭ Namespaces ────────────╮╭ ◇ pods · all namespaces ──────────────────┤ ▾ ⤢ ├╮╭ ≡ Detail ──────────────────────────────╮
 │                        ││                                                  ││                                        │

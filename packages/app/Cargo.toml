@@ -24,9 +24,12 @@ bmux_keyboard = { workspace = true }
 bmux_syntax_render = { workspace = true }
 bmux_tui = { workspace = true, features = ["terminal-io"] }
 bmux_tui_components = { workspace = true, features = [
+    "bar-chart",
     "empty-state",
     "panel-window",
     "plane",
+    "progress-bar",
+    "sparkline",
     "terminal-view",
     "uniform-list",
 ] }

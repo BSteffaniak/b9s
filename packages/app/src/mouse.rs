@@ -333,6 +333,7 @@ impl App {
             (ListKind::Choice, Some(Modal::Choice(menu))) => menu.rows.selected,
             (ListKind::ForwardPorts, Some(Modal::Forward(dialog))) => dialog.rows.selected,
             (ListKind::Forwards, _) => self.port_forwards.rows.selected,
+            (ListKind::Problems, _) => self.overview.list.rows.selected,
             _ => 0,
         }
     }
@@ -370,6 +371,16 @@ impl App {
                 self.port_forwards.rows.select(index, len, rows);
                 if activate {
                     return self.run_action(Action::ForwardOpen);
+                }
+                return Update::redraw();
+            }
+            ListKind::Problems => {
+                self.focus = crate::state::Focus::List;
+                let len = self.overview.visible.len();
+                let rows = self.viewport_rows;
+                self.overview.list.rows.select(index, len, rows);
+                if activate {
+                    return self.open_problem(false);
                 }
                 return Update::redraw();
             }

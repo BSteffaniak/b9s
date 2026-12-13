@@ -1,5 +1,5 @@
  ◆ b9s   staging  ns shop                                                                ○ not connected   ☰ commands
- 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━╭  Commands  ──────────────────────────────────────────────────────────────────────────────────────╮──────────
 ╭ Namespac│ › ▏a kind (po, deploy), ctx, ns, or a command…                                                   │─────────╮
 │         │                                                                                                  │         │
@@ -10,13 +10,13 @@
 │         │ › Quit b9s                                                                           global  q ┃ │         │
 │         │ › Go to Events                                                                       global  2 ┃ │         │
 │         │ › Go to Port forwards                                                                global  3 ┃ │         │
+│         │ › Go to Overview: nodes, pods, what is wrong                                         global  4 ┃ │         │
 │         │ › Show every key                                                                     global  ? ┃ │         │
-│         │ › Switch the Kubernetes context                                                      global  C ┃ │         │
+│         │ › Switch the Kubernetes context                                                      global  C │ │         │
 │         │ › Switch the namespace                                                               global  N │ │         │
 │         │ › Choose the appearance                                                              global  T │ │         │
-│         │ › Refresh now (reconnect after an error)                                             global  r │ │         │
-│      Not│ › Copy the selected name (or the marked rows)                                        global  y │ │         │
-│         │ › Focus the next pane                                                              global  tab │ │         │
+│      Not│ › Refresh now (reconnect after an error)                                             global  r │ │         │
+│         │ › Copy the selected name (or the marked rows)                                        global  y │ │         │
 │     Wait╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
 │        context         ││                                                  ││                                        │
 │                        ││                                                  ││                                        │

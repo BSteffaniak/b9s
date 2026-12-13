@@ -15,6 +15,9 @@
 //! is on screen, so a feed off screen stops its watch. The rest of the app
 //! only sees [`FeedUpdate`]s: this module is the whole seam.
 //!
+//! The overview's feed ([`Feed::Overview`]) works the same way over the
+//! kinds it reads, folding them into a summary instead of a graph.
+//!
 //! The graph's feed ([`Feed::Graph`]) runs one reflector per kind it
 //! relates ([`GraphKind`]), lists them as whole objects (Secrets and
 //! `ConfigMaps` as metadata only: their contents never reach the graph),
@@ -46,11 +49,19 @@ pub enum Feed {
     Events,
     /// Every kind the graph relates, combined into one graph.
     Graph,
+    /// The kinds the overview reads, folded into one summary.
+    Overview,
 }
 
 impl Feed {
     /// Every feed.
-    pub const ALL: [Self; 4] = [Self::Table, Self::Namespaces, Self::Events, Self::Graph];
+    pub const ALL: [Self; 5] = [
+        Self::Table,
+        Self::Namespaces,
+        Self::Events,
+        Self::Graph,
+        Self::Overview,
+    ];
 
     /// The feed's subscription key.
     #[must_use]
@@ -60,6 +71,7 @@ impl Feed {
             Self::Namespaces => "feed-namespaces",
             Self::Events => "feed-events",
             Self::Graph => "feed-graph",
+            Self::Overview => "feed-overview",
         })
     }
 
@@ -82,7 +94,8 @@ pub struct FeedSpec {
     pub resource: ApiResource,
     /// The namespace (`None`: every namespace).
     pub namespace: Option<String>,
-    /// The graph's kinds ([`Feed::Graph`] only; `resource` is the first).
+    /// The graph's (or the overview's) kinds ([`Feed::Graph`] and
+    /// [`Feed::Overview`] only; `resource` is the first).
     pub graph: Vec<GraphKind>,
 }
 
@@ -94,6 +107,9 @@ pub struct GraphKind {
     /// List metadata only (Secrets and `ConfigMaps`: the graph needs their
     /// names and labels, never their contents).
     pub metadata_only: bool,
+    /// Only objects matching this field selector (the overview's Warning
+    /// events).
+    pub field_selector: Option<String>,
 }
 
 impl GraphKind {
@@ -106,6 +122,7 @@ impl GraphKind {
         Self {
             resource,
             metadata_only,
+            field_selector: None,
         }
     }
 }
@@ -127,6 +144,9 @@ impl FeedSpec {
                 "|{}/{}",
                 kind.resource.group, kind.resource.plural
             );
+            if let Some(selector) = &kind.field_selector {
+                let _ = write!(identity, "?{selector}");
+            }
         }
         identity
     }
@@ -154,6 +174,8 @@ pub enum Snapshot {
     Objects(Vec<Object>),
     /// The graph of every kind listed.
     Graph(GraphSnapshot),
+    /// The overview's summary.
+    Overview(Arc<crate::overview::Summary>),
 }
 
 /// What the graph's feed delivers.
@@ -248,7 +270,7 @@ impl FeedSpec {
 /// become [`FeedUpdate`]s.
 #[must_use]
 pub fn subscribe(spec: FeedSpec) -> Subscription<Msg> {
-    if spec.feed == Feed::Graph {
+    if matches!(spec.feed, Feed::Graph | Feed::Overview) {
         return subscribe_graph(spec);
     }
     Subscription::new(spec.feed.key(), move |sender| async move {
@@ -269,6 +291,7 @@ fn graph_params(kind: &GraphKind, namespace: Option<&String>) -> ReflectorParams
     params.namespace = namespace.filter(|_| kind.resource.namespaced).cloned();
     params.as_table = false;
     params.metadata_only = kind.metadata_only;
+    params.field_selector.clone_from(&kind.field_selector);
     params.interval = INTERVAL;
     params
 }
@@ -310,12 +333,42 @@ fn graph_update(
         (None, false) => FeedStatus::Live,
     };
     FeedUpdate {
-        feed: Feed::Graph,
+        feed: spec.feed,
         identity: spec.identity(),
         status,
         snapshot: snapshot.map(Snapshot::Graph),
         at: Timestamp::now(),
     }
+}
+
+/// Every listed kind's objects, and the kinds hidden (the overview).
+fn kinds_objects(
+    spec: &FeedSpec,
+    updates: &BTreeMap<usize, ReflectorUpdate>,
+) -> (Vec<(ApiResource, Vec<Object>)>, Vec<HiddenKind>) {
+    let mut kinds = Vec::new();
+    let mut hidden = Vec::new();
+    for (i, kind) in spec.graph.iter().enumerate() {
+        let Some(update) = updates.get(&i) else {
+            continue;
+        };
+        if let Some(reason) = hidden_reason(&update.status) {
+            hidden.push(HiddenKind {
+                plural: kind.resource.plural.clone(),
+                reason: reason.to_owned(),
+            });
+            continue;
+        }
+        kinds.push((
+            kind.resource.clone(),
+            update
+                .rows
+                .iter()
+                .filter_map(|r| r.object.clone())
+                .collect(),
+        ));
+    }
+    (kinds, hidden)
 }
 
 /// Every object listed so far, and the kinds hidden.
@@ -341,8 +394,9 @@ fn graph_objects(
     (objects, hidden)
 }
 
-/// The graph's feed: a reflector per kind, their snapshots combined into
-/// one [`ResourceGraph`] (built on a blocking task) at most every
+/// The graph's (or the overview's) feed: a reflector per kind, their
+/// snapshots combined into one [`ResourceGraph`] (or overview
+/// [`crate::overview::Summary`]), built on a blocking task at most every
 /// [`GRAPH_INTERVAL`]. Kinds the server forbids or does not serve are
 /// stopped and reported as hidden.
 fn subscribe_graph(spec: FeedSpec) -> Subscription<Msg> {
@@ -387,17 +441,29 @@ fn subscribe_graph(spec: FeedSpec) -> Subscription<Msg> {
                     *handle = None;
                 }
             }
-            let (objects, hidden) = graph_objects(&spec, &updates);
-            let Ok(graph) =
-                switchy_async::task::spawn_blocking(move || ResourceGraph::new(objects)).await
-            else {
-                return;
-            };
-            let snapshot = GraphSnapshot {
-                graph: Arc::new(graph),
-                hidden,
-            };
-            let update = graph_update(&spec, &updates, Some(snapshot));
+            let mut update = graph_update(&spec, &updates, None);
+            if spec.feed == Feed::Overview {
+                let (kinds, hidden) = kinds_objects(&spec, &updates);
+                let Ok(summary) = switchy_async::task::spawn_blocking(move || {
+                    crate::overview::summarize(&kinds, hidden)
+                })
+                .await
+                else {
+                    return;
+                };
+                update.snapshot = Some(Snapshot::Overview(Arc::new(summary)));
+            } else {
+                let (objects, hidden) = graph_objects(&spec, &updates);
+                let Ok(graph) =
+                    switchy_async::task::spawn_blocking(move || ResourceGraph::new(objects)).await
+                else {
+                    return;
+                };
+                update.snapshot = Some(Snapshot::Graph(GraphSnapshot {
+                    graph: Arc::new(graph),
+                    hidden,
+                }));
+            }
             if sender.send(Msg::Feed(Box::new(update))).await.is_err() {
                 return;
             }
@@ -405,8 +471,8 @@ fn subscribe_graph(spec: FeedSpec) -> Subscription<Msg> {
     })
 }
 
-/// Run the graph's reflectors until each has listed (or failed) and report
-/// the graph then (the live preview).
+/// Run the graph's (or the overview's) reflectors until each has listed
+/// (or failed) and report the graph (or summary) then (the live preview).
 pub async fn first_graph(spec: &FeedSpec) -> FeedUpdate {
     let mut updates = BTreeMap::new();
     for (i, kind) in spec.graph.iter().enumerate() {
@@ -423,6 +489,14 @@ pub async fn first_graph(spec: &FeedSpec) -> FeedUpdate {
                 break;
             }
         }
+    }
+    if spec.feed == Feed::Overview {
+        let (kinds, hidden) = kinds_objects(spec, &updates);
+        let mut update = graph_update(spec, &updates, None);
+        update.snapshot = Some(Snapshot::Overview(Arc::new(crate::overview::summarize(
+            &kinds, hidden,
+        ))));
+        return update;
     }
     let (objects, hidden) = graph_objects(spec, &updates);
     let snapshot = GraphSnapshot {

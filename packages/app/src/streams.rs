@@ -324,27 +324,129 @@ pub enum LogEvent {
         /// Why.
         error: String,
     },
+    /// One source ended while following and was opened again (its
+    /// container restarted): the others went on.
+    SourceRestarted {
+        /// Its index.
+        source: usize,
+    },
     /// Every stream ended (a container stopped, or no follow).
     Ended,
     /// Nothing could be streamed.
     Failed(String),
 }
 
+/// The longest a source that keeps ending waits before it is opened again.
+const SOURCE_RETRY_MAX: Duration = Duration::from_secs(30);
+
+/// Sources that ended while following, waiting to be opened again.
+#[derive(Debug, Default)]
+struct Reopening {
+    /// When each source is opened again, by index.
+    due: std::collections::BTreeMap<usize, Instant>,
+    /// Ends in a row without a line in between, by index (the backoff).
+    attempts: Vec<u32>,
+    /// Each source's last line, where a reopened stream goes on from.
+    last: Vec<Option<b9s_kube::models::Timestamp>>,
+}
+
+impl Reopening {
+    fn new(sources: usize) -> Self {
+        Self {
+            due: std::collections::BTreeMap::new(),
+            attempts: vec![0; sources],
+            last: vec![None; sources],
+        }
+    }
+
+    /// Source `i` ended: open it again after a backoff.
+    fn ended(&mut self, i: usize) {
+        let attempts = self.attempts.get(i).copied().unwrap_or(0);
+        let delay =
+            (crate::logs::RECONNECT * 2u32.saturating_pow(attempts.min(5))).min(SOURCE_RETRY_MAX);
+        if let Some(a) = self.attempts.get_mut(i) {
+            *a += 1;
+        }
+        self.due.insert(i, Instant::now() + delay);
+    }
+
+    /// Source `i` sent a line.
+    fn line(&mut self, i: usize, line: &LogLine) {
+        if let Some(a) = self.attempts.get_mut(i) {
+            *a = 0;
+        }
+        if let (Some(slot), Some(t)) = (self.last.get_mut(i), line.timestamp) {
+            *slot = Some(t);
+        }
+    }
+
+    /// The sources due now.
+    fn take_due(&mut self) -> Vec<usize> {
+        let now = Instant::now();
+        let due: Vec<usize> = self
+            .due
+            .iter()
+            .filter(|(_, at)| **at <= now)
+            .map(|(i, _)| *i)
+            .collect();
+        for i in &due {
+            self.due.remove(i);
+        }
+        due
+    }
+
+    /// Time until the next source is due.
+    fn next_in(&self) -> Option<Duration> {
+        self.due
+            .values()
+            .min()
+            .map(|at| at.saturating_duration_since(Instant::now()))
+    }
+
+    /// The options to open source `i` again with: from its last line (or
+    /// a few seconds back), never the tail again.
+    fn options(&self, i: usize, base: &LogOptions) -> LogOptions {
+        let now = b9s_kube::models::Timestamp::now().unix_seconds();
+        let since = self
+            .last
+            .get(i)
+            .copied()
+            .flatten()
+            .map_or(5, |t| (now - t.unix_seconds() + 1).max(1));
+        LogOptions {
+            since_seconds: Some(since),
+            tail_lines: None,
+            ..base.clone()
+        }
+    }
+}
+
 /// Stream `plan` until the subscription is cancelled or replaced.
+///
+/// While following, a source whose stream ends (its container restarted,
+/// or the connection broke) is opened again on its own, from its last
+/// line, with a backoff while it keeps ending; the other sources go on.
+/// The whole stream ends ([`LogEvent::Ended`]) only when every source has
+/// ended and none can be opened again (the app then looks for the pods
+/// again).
 #[must_use]
+#[allow(clippy::too_many_lines)] // one loop: lines, ends, reopening, batching
 pub fn logs(stream: u64, client: Client, plan: LogPlan) -> Subscription<Msg> {
     Subscription::new(SubscriptionKey::new(LOGS), move |sender| async move {
         let send = |event: LogEvent| {
             let sender = sender.clone();
             async move { sender.send(Msg::Logs { stream, event }).await.is_ok() }
         };
+        let source_options = |i: usize| LogOptions {
+            container: plan.sources[i].container.clone(),
+            ..plan.options.clone()
+        };
         let mut opened = Vec::new();
         for (i, source) in plan.sources.iter().enumerate() {
-            let options = LogOptions {
-                container: source.container.clone(),
-                ..plan.options.clone()
-            };
-            match client.logs(&source.namespace, &source.pod, &options).await {
+            match client
+                .logs(&source.namespace, &source.pod, &source_options(i))
+                .await
+            {
                 Ok(s) => opened.push((i.to_string(), s)),
                 Err(e) => {
                     if !send(LogEvent::SourceError {
@@ -365,24 +467,62 @@ pub fn logs(stream: u64, client: Client, plan: LogPlan) -> Subscription<Msg> {
         if !send(LogEvent::Opened).await {
             return;
         }
+        let reopen = plan.options.follow && !plan.options.previous;
+        let mut reopening = Reopening::new(plan.sources.len());
         let mut merged = b9s_kube::merge_logs(opened);
         let mut batch: Vec<(usize, LogLine)> = Vec::new();
         let mut since = Instant::now();
         loop {
-            let next = if batch.is_empty() {
-                merged.next().await
-            } else {
-                let left = LOG_FLUSH.saturating_sub(since.elapsed());
-                if let Ok(next) = switchy_async::time::timeout(left, merged.next()).await {
-                    next
-                } else {
-                    if !send(LogEvent::Lines(std::mem::take(&mut batch))).await {
-                        return;
+            for i in reopening.take_due() {
+                let source = &plan.sources[i];
+                let options = reopening.options(i, &source_options(i));
+                match client.logs(&source.namespace, &source.pod, &options).await {
+                    Ok(s) => {
+                        merged.add(i.to_string(), s);
+                        if !send(LogEvent::SourceRestarted { source: i }).await {
+                            return;
+                        }
                     }
-                    continue;
+                    Err(e) => {
+                        let error = LogEvent::SourceError {
+                            source: i,
+                            error: e.to_string(),
+                        };
+                        if !send(error).await {
+                            return;
+                        }
+                    }
+                }
+            }
+            let flush = (!batch.is_empty()).then(|| LOG_FLUSH.saturating_sub(since.elapsed()));
+            let wait = match (flush, reopening.next_in()) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+            let next = match wait {
+                None => merged.next_event().await,
+                Some(left) => {
+                    if let Ok(next) = switchy_async::time::timeout(left, merged.next_event()).await
+                    {
+                        next
+                    } else {
+                        if since.elapsed() >= LOG_FLUSH
+                            && !batch.is_empty()
+                            && !send(LogEvent::Lines(std::mem::take(&mut batch))).await
+                        {
+                            return;
+                        }
+                        continue;
+                    }
                 }
             };
             match next {
+                // Every stream ended; one may yet be opened again.
+                None if reopening.next_in().is_some() => {
+                    if let Some(left) = reopening.next_in() {
+                        switchy_async::time::sleep(left).await;
+                    }
+                }
                 None => {
                     if !batch.is_empty() && !send(LogEvent::Lines(batch)).await {
                         return;
@@ -390,18 +530,25 @@ pub fn logs(stream: u64, client: Client, plan: LogPlan) -> Subscription<Msg> {
                     let _ = send(LogEvent::Ended).await;
                     return;
                 }
-                Some((label, Ok(line))) => {
+                Some(b9s_kube::MergedEvent::Ended(label)) => {
+                    if reopen && let Ok(i) = label.parse::<usize>() {
+                        reopening.ended(i);
+                    }
+                }
+                Some(b9s_kube::MergedEvent::Line(label, Ok(line))) => {
                     if batch.is_empty() {
                         since = Instant::now();
                     }
-                    batch.push((label.parse().unwrap_or(0), line));
+                    let i = label.parse().unwrap_or(0);
+                    reopening.line(i, &line);
+                    batch.push((i, line));
                     if batch.len() >= LOG_BATCH
                         && !send(LogEvent::Lines(std::mem::take(&mut batch))).await
                     {
                         return;
                     }
                 }
-                Some((label, Err(e))) => {
+                Some(b9s_kube::MergedEvent::Line(label, Err(e))) => {
                     let error = LogEvent::SourceError {
                         source: label.parse().unwrap_or(0),
                         error: e.to_string(),
@@ -830,5 +977,48 @@ mod tests {
             Some(TargetKind::StatefulSet)
         );
         assert_eq!(forward_kind(&r("example.com", "Deployment")), None);
+    }
+}
+
+#[cfg(test)]
+mod reopening_tests {
+    use super::*;
+
+    #[test]
+    fn an_ended_source_reopens_after_a_growing_backoff_from_its_last_line() {
+        let mut reopening = Reopening::new(2);
+        assert!(reopening.next_in().is_none());
+        reopening.ended(1);
+        let first = reopening.next_in().unwrap();
+        assert!(first <= crate::logs::RECONNECT, "{first:?}");
+        assert!(reopening.take_due().is_empty(), "not yet");
+        // Ending again without a line in between waits longer.
+        reopening.ended(1);
+        assert!(reopening.next_in().unwrap() > crate::logs::RECONNECT);
+        // A line resets the backoff and is where it goes on from.
+        let at = b9s_kube::models::Timestamp::now();
+        let line = LogLine {
+            text: "x".to_owned(),
+            timestamp: Some(at),
+            truncated: false,
+        };
+        reopening.line(1, &line);
+        assert_eq!(reopening.attempts[1], 0);
+        let options = reopening.options(
+            1,
+            &LogOptions {
+                tail_lines: Some(100),
+                follow: true,
+                ..LogOptions::default()
+            },
+        );
+        assert!(options.since_seconds.is_some_and(|s| (1..=3).contains(&s)));
+        assert_eq!(options.tail_lines, None, "never the tail again");
+        assert!(options.follow);
+        // Never seen a line: a few seconds back.
+        assert_eq!(
+            reopening.options(0, &LogOptions::default()).since_seconds,
+            Some(5)
+        );
     }
 }

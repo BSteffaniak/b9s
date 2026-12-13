@@ -1,16 +1,16 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
- 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━╭  Commands  ──────────────────────────────────────────────────────────────────────────────────────╮──────────
 ╭ ▦ Namesp│ › dep▏                                                                                           │─────────╮
 │   all na│                                                                                                  │         │
 │   defaul│ › deployments                                                        Deployment · deploy · apps  │         │
 │   kube-s│ › Force-delete: grace period 0, without waiting for it to stop                    resources  ^K  │         │
 │   paymen│ › Layout: show or hide panes                                                       global  ^W r  │         │
-│ ● shop  │ › Forward a local port to the pod, service or workload                             resources  f  │         │
+│ ● shop  │ › Go to Overview: nodes, pods, what is wrong                                          global  4  │         │
+│         │ › Forward a local port to the pod, service or workload                             resources  f  │         │
 │         │ › Switch between the table and the graph                                           resources  V  │         │
 │         │ › Set a container's image (kubectl set image)                                      resources  i  │         │
 │         │ › Evict the pod (its disruption budgets allowing)                              resources  alt+e  │         │
-│         │                                                                                                  │         │
 │         │                                                                                                  │         │
 │         │                                                                                                  │         │
 │         │                                                                                                  │         │

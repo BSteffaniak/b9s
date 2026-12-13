@@ -65,8 +65,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub use b9s_config_models::{
-    ColorMode, Config, ContextSettings, DeclaredFilters, FilterScreen, GlyphMode, SavedFilter,
-    UiConfig, filters, glob_matches, is_pattern,
+    ColorMode, CommandMode, Config, ContextSettings, DeclaredFilters, FilterScreen, GlyphMode,
+    ProtectedPolicy, SavedFilter, UiConfig, UserCommand, commands, filters, glob_matches,
+    is_pattern,
 };
 pub use bmux_config_composition::{AppDirs, Platform};
 use bmux_config_composition::{
@@ -646,6 +647,7 @@ pub fn load_with(options: &LoadOptions) -> Result<Loaded, ConfigError> {
             detail: describe(&failure.detail),
         })?;
     validate(&config)?;
+    warnings.extend(command_warnings(&config));
     let origins = origins(&resolved.document, &sources, &inherited);
     Ok(Loaded {
         config,
@@ -756,6 +758,19 @@ fn describe(detail: &DecodeDetail) -> String {
     }
 }
 
+/// What is wrong with the user commands (shown as warnings: the rest of
+/// the configuration still loads, and a broken command is not offered).
+#[must_use]
+pub fn command_warnings(config: &Config) -> Vec<String> {
+    let mut out = Vec::new();
+    for (name, command) in &config.commands {
+        for problem in command.problems() {
+            out.push(format!("commands.{name}: {problem}"));
+        }
+    }
+    out
+}
+
 fn validate(config: &Config) -> Result<(), ConfigError> {
     if let Some(problem) = config.filters.invalid_labels().first() {
         return Err(ConfigError::Invalid(format!("saved filter {problem}")));
@@ -814,6 +829,25 @@ pub const fn starter_config() -> &'static str {
 # Extra names for kinds in the palette (short names like `po` always work).
 # [aliases]
 # dp = "deployments"
+
+# [ui]
+# metrics_secs = 15   # how often CPU and memory are sampled
+# cpu_warn = 70       # tint CPU use at or above this % (of request, limit, allocatable)
+# mem_warn = 90       # the same for memory
+
+# Your own commands (k9s's plugins), in the palette, help and right-click
+# menus. Variables: {context} {namespace} {name} {kind} {group} {version}
+# {resource} {uid} {labels.<key>} {selection} (an argument that is exactly
+# {selection} becomes one argument per marked row). The command gets
+# KUBECONFIG, B9S_CONTEXT and B9S_NAMESPACE. Not read from project files.
+# [commands.top-pod]
+# key = "ctrl+t"                 # optional, in the resources scope
+# kinds = ["pods"]               # "*" (the default): every kind
+# description = "kubectl top for the pod"
+# command = ["kubectl", "top", "pod", "{name}", "-n", "{namespace}", "--context", "{context}"]
+# mode = "background"            # or "foreground" (the default): b9s steps aside
+# confirm = false                # the default asks first; false also runs read-only
+# protected = "typed"            # or "deny" in protected contexts
 
 # Every key is rebindable: `b9s config keys` lists the scopes, actions and
 # defaults. A key bound to an action replaces its defaults; "" unbinds.

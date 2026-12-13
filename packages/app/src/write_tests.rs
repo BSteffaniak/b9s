@@ -808,6 +808,15 @@ fn scale_prompts_prefilled_previews_and_follows_the_rollout() {
     assert!(fake.calls().contains(&"scale shop/web 5".to_owned()));
     let (&id, following) = app.writes.follows.iter().next().expect("followed");
     assert_eq!(following.spec.label(), "deployment/web");
+    // The header counts what is followed.
+    let header = crate::tests::screen(&mut app, 140, 36);
+    assert!(
+        header
+            .lines()
+            .next()
+            .is_some_and(|l| l.contains("⟳ 1 rollout")),
+        "{header}"
+    );
     // Rolling, then done, while the terminal is in the background.
     let rolling = |updated: u64, available: u64| {
         let mut o = deployment("web", 5, &[("web", "example.com/web:1.2")]);

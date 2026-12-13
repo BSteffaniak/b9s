@@ -1,0 +1,38 @@
+# The resource table's performance baseline (packages/app/tests/table_perf.rs):
+# 5000 pods (every namespace) arriving as one snapshot, a frame at 200x60
+# (and one more with nothing changed), typing a 20-key filter, sorting
+# twice, and a frame of the sorted table.
+#
+# [output] and [work.<profile>] are deterministic: what is shown must match
+# exactly, and allocations may grow at most 10%. [timing.<profile>] is wall
+# time in milliseconds on the machine that wrote it (an Apple silicon
+# laptop); a time fails only beyond 10x its baseline and 500 ms over.
+# Rewrite with B9S_UPDATE_PERF=1 after an intended change.
+
+[output]
+frame_all_painted_cells    = 3226
+frame_sorted_painted_cells = 3370
+rows                       = 5000
+rows_after_escape          = 5000
+rows_filtered              = 260
+
+[work.debug]
+filter_typing_allocations = 67157
+filter_typing_bytes       = 5187308
+frame_all_allocations     = 6047
+frame_all_bytes           = 359343
+frame_sorted_allocations  = 6039
+frame_sorted_bytes        = 359208
+frame_steady_allocations  = 4038
+frame_steady_bytes        = 340222
+snapshot_allocations      = 31
+snapshot_bytes            = 48808
+sort_allocations          = 15308
+sort_bytes                = 1020786
+
+[timing.debug]
+filter_typing = 96.07
+frame_all     = 4.4
+frame_sorted  = 4.2
+snapshot      = 0.11
+sort          = 41.53

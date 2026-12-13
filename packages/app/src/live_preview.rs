@@ -87,6 +87,7 @@ fn live_preview() {
     println!("── Describe ──");
     println!("{}", crate::render_to_text(&mut app, W, H).join("\n"));
 
+    preview_overview(&mut app, &runtime, &client);
     if std::env::var_os("B9S_PREVIEW_LOGS").is_some() {
         preview_logs(&mut app, &runtime, &client);
     }
@@ -106,6 +107,41 @@ fn live_preview() {
     let _ = crate::render_to_text(&mut app, W, H);
     println!("── Graph ──");
     println!("{}", crate::render_to_text(&mut app, W, H).join("\n"));
+}
+
+/// The overview: its kinds listed once, node metrics read once (both
+/// read-only), then back to the resources.
+fn preview_overview(
+    app: &mut App,
+    runtime: &switchy_async::runtime::Runtime,
+    client: &b9s_kube::Client,
+) {
+    let _ = app.run_action(crate::keymap::Action::TabOverview);
+    let Some(spec) = app
+        .wanted_feeds()
+        .into_iter()
+        .find(|s| s.feed == Feed::Overview)
+    else {
+        println!("(nothing to summarize)");
+        return;
+    };
+    let update = runtime.block_on(crate::source::first_graph(&spec));
+    let _ = app.on_message(Msg::Feed(Box::new(update)));
+    if let Some(identity) = app.metrics_feed.clone() {
+        let nodes = runtime
+            .block_on(client.node_metrics())
+            .map_err(|e| e.to_string());
+        let _ = app.on_message(Msg::Metrics(Box::new(crate::metrics::MetricsUpdate {
+            identity,
+            pods: Ok(None),
+            nodes,
+            asked_pods: false,
+            asked_nodes: true,
+        })));
+    }
+    println!("── Overview ──");
+    println!("{}", crate::render_to_text(app, W, H).join("\n"));
+    let _ = app.run_action(crate::keymap::Action::TabResources);
 }
 
 /// The logs of the first running pod, read once (no follow).

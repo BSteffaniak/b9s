@@ -90,6 +90,7 @@ impl App {
             (Screen::Resources, Focus::Logs) => vec![Scope::Logs],
             (Screen::Resources, Focus::Shell) => vec![Scope::Shell],
             (Screen::PortForwards, _) => vec![Scope::PortForwards],
+            (Screen::Overview, Focus::List) => vec![Scope::Overview],
             _ => Vec::new(),
         };
         scopes.extend([Scope::Navigation, Scope::Global]);
@@ -235,6 +236,11 @@ impl App {
             Action::TabResources => self.open_target(Target::Screen(Screen::Resources)),
             Action::TabEvents => self.open_target(Target::Screen(Screen::Events)),
             Action::TabPortForwards => self.open_target(Target::Screen(Screen::PortForwards)),
+            Action::TabOverview => self.open_target(Target::Screen(Screen::Overview)),
+            Action::ProblemOpen => self.open_problem(false),
+            Action::ProblemGraph => self.open_problem(true),
+            Action::CommandOutput => self.show_command_output(),
+            Action::User(_) => self.run_user_command(action),
             Action::Palette => self.open_palette(),
             Action::Help => {
                 // Open at what is on screen.

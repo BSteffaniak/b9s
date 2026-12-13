@@ -98,11 +98,12 @@ state dir (`~/.local/state/b9s`).
 ## UX
 
 **Header.** Context (protected contexts stand out), namespace, cluster
-version, reachability.
+version, reachability, and what b9s keeps going: followed rollouts and
+port-forwards.
 
 **Palette.** `:` is k9s's command bar and bdag's palette in one: `:po`,
 `:deploy`, any kind by name, short name or alias, `:ctx`, `:ns`, actions by
-name, a named resource, user commands.
+name, saved filters, your commands.
 
 **Tables.** A namespace sidebar, the filter box with terms (`name:*api*`,
 `label:app=web`, `status:crashloop`, `node:x`, `restarts:>3`, `age:<1h`,
@@ -127,9 +128,52 @@ read as a selection; empty, it shows the table's kind and everything
 connected to it (`+kind:<kind>+`). `ctrl+g` then `o`/`s`/`r`/`u` toggles an
 edge kind, `ctrl+g n` the Nodes layer.
 
-**Writes.** Delete, scale, rollout restart, edit (in `$EDITOR`), set image,
-label and annotate, trigger a CronJob, cordon/uncordon/drain, reveal a
-Secret. Each shows what it will do and asks first.
+**Writes.** Delete (and force-delete), scale, rollout restart, edit (in
+`$EDITOR`, round-tripped as YAML and replaced at the version read, a
+conflict offering to reopen), set image, label and annotate, trigger a
+CronJob, cordon/uncordon/drain, evict, reveal a Secret (60 s, this Secret
+only). Every write is preview → confirm → execute through
+`b9s_app::actions`: b9s asks the server for a dry run (`dryRun=All`) and the
+confirmation shows its answer (`replicas 3 → 5`, the pods a delete cascades
+to, a drain's plan and what blocks it, an edit's diff); a refusal blocks
+confirming, and destructive writes add a warning. A confirmation's options
+change in place (a delete's propagation and grace period, force, a drain's
+emptyDir data) and ask for a new dry run. On marked rows one confirmation
+lists every object and the writes run concurrently, each reported. In a
+protected context the context's name must be typed (a shell too, since
+anything can run in it); `--read-only` or a context's `read_only` refuses
+writes and shells with a toast saying why. Rollouts and jobs a write starts
+are followed until they finish (counted in the header), with a desktop
+notification when the terminal is in the background.
+
+**Overview.** Tab `4` (the first three keep their keys): the context and
+namespace at a glance from one feed of reflectors (nodes, pods,
+deployments, statefulsets, daemonsets, jobs, claims, Warning events by
+field selector), folded into a summary off the UI thread: server version,
+nodes ready, cordoned and not ready, pods by phase, cluster and per-node
+CPU and memory (used beside requested, of allocatable) with sparklines, the
+problems worst first (workloads not fully available, crash-looping or
+image-pulling pods with restarts, failed jobs, pending claims, nodes not
+ready) as a list that jumps to the object's table (`enter`) or graph (`V`),
+and the latest Warning events. Forbidden kinds are left out and named.
+
+**Metrics.** `metrics.k8s.io` polled every `[ui] metrics_secs` through one
+keyed subscription, only while the overview or a pods or nodes table shows
+them. Tables add `CPU MEM %CPU/R %CPU/L %MEM/R %MEM/L` (pods) and `CPU MEM
+%CPU %MEM` (nodes) before Age, sortable, tinted at `[ui] cpu_warn` /
+`mem_warn`. Without `metrics-server`, no columns, and the overview says
+"metrics unavailable".
+
+**Your commands.** `[commands.<name>]` (k9s's plugins): an argv with
+variables (`{context} {namespace} {name} {kind} {group} {version}
+{resource} {uid} {labels.<k>} {selection}`), the kinds it applies to, an
+optional key (registered in the keymap as an action, `resources` scope by
+default), `mode` foreground (the terminal is lent, as to `$EDITOR`) or
+background (a toast with how it ended and its first lines), `confirm`
+(default true; false declares it safe, so it also runs read-only) and
+`protected = "typed" | "deny"`. In the palette, help and the right-click
+menus of its kinds; never from project files. A `pane` mode (a terminal
+pane, as shells have) is later.
 
 ## Testing
 
@@ -137,20 +181,24 @@ Secret. Each shows what it will do and asks first.
 - `b9s_kube`: kubeconfig and auth units, and a fake API server for lists,
   watches (including 410s), streams and token expiry.
 - `b9s_app`: headless frames and styled snapshots, as in bdag.
-- `b9s_graph`: layout snapshots; a performance baseline at about 5k pods.
+- `b9s_graph`: layout snapshots; a performance baseline at about 3k
+  objects (`packages/app/tests/graph_perf.rs`).
+- The resource table: a performance baseline of 5000 pods through a
+  snapshot, frames, filter typing and sorting
+  (`packages/app/tests/table_perf.rs`), allocations checked strictly.
 - Live tests are `#[ignore]` and read-only, against a context named in the
   environment.
 
 ## Milestones
 
-1. Scaffold: workspace, flake, CI, the app shell from bdag.
-2. Client foundations: YAML, kubeconfig, auth, TLS, discovery, tables;
+1. ✓ Scaffold: workspace, flake, CI, the app shell from bdag.
+2. ✓ Client foundations: YAML, kubeconfig, auth, TLS, discovery, tables;
    `b9s doctor`, `b9s contexts`, `b9s get`.
-3. Live browser: reflector tables for any kind, `:` jumps, context and
+3. ✓ Live browser: reflector tables for any kind, `:` jumps, context and
    namespace switching, filters, Describe/YAML/Events, session restore.
-4. Graph.
-5. Logs, shell, port-forward.
-6. Writes and protected contexts.
-7. Overview and metrics, user commands, performance baseline.
+4. ✓ Graph.
+5. ✓ Logs, shell, port-forward.
+6. ✓ Writes and protected contexts.
+7. ✓ Overview and metrics, user commands, performance baseline.
 8. Later: the bcode assistant; a shared app shell extracted from bdag and
-   b9s.
+   b9s; your commands in a terminal pane (`mode = "pane"`).
