@@ -2,7 +2,8 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 #![allow(clippy::multiple_crate_versions)]
 
-//! The Kubernetes API client: kubeconfig, auth, discovery, list/watch, logs, exec.
+//! The Kubernetes API client: kubeconfig, auth, discovery, list/watch, logs, exec,
+//! port-forward, metrics and writes.
 //!
 //! Everything is in-house over `switchy_http` and `rustls`:
 //!
@@ -15,6 +16,13 @@
 //! * [`watch`]: streaming watches, one [`models::WatchEvent`] per line
 //! * [`reflector`]: list-then-watch in the background, delivering coalesced snapshots
 //! * [`backoff`]: exponential backoff with jitter
+//! * [`logs`]: container logs streamed line by line, and several pods' merged
+//! * [`exec`]: exec and attach sessions over the channel WebSocket ([`channel`])
+//! * [`portforward`]: local listeners forwarding to pod ports, and Service/workload resolution
+//! * [`metrics`]: `metrics.k8s.io` pod and node usage
+//! * [`mod@write`]: delete, patch, replace, create, scale, evict, cordon, rollout restart,
+//!   set image, `CronJob` trigger and drain, each with server-side dry run
+//! * [`builtin`]: the built-in resources those helpers address
 //!
 //! ```no_run
 //! # async fn demo() -> Result<(), b9s_kube::Error> {
@@ -29,19 +37,38 @@
 
 pub mod auth;
 pub mod backoff;
+pub mod builtin;
+pub mod channel;
 pub mod client;
 pub mod discovery;
 pub mod error;
+pub mod exec;
 pub mod kubeconfig;
+pub mod logs;
+pub mod metrics;
+pub mod portforward;
 pub mod reflector;
 pub mod tls;
 pub mod watch;
+pub mod write;
 
 pub use b9s_kube_models as models;
+pub use channel::ChannelProtocol;
 pub use client::Client;
 pub use error::{ApiError, Error};
+pub use exec::{
+    AttachOptions, ExecEvent, ExecInput, ExecOptions, ExecOutput, ExecSession, ExitStatus,
+};
 pub use kubeconfig::{Kubeconfig, KubeconfigError, ResolvedContext};
+pub use logs::{LogLine, LogOptions, LogStream, MergedLogs, merge_logs};
+pub use portforward::{
+    PortForward, PortForwardHandle, PortForwardStats, TargetKind, TargetPort, resolve_target,
+};
 pub use reflector::{
     Reflector, ReflectorHandle, ReflectorParams, ReflectorStatus, ReflectorUpdate,
 };
 pub use watch::WatchStream;
+pub use write::{
+    DeleteOptions, DrainOptions, DrainPlan, DrainPod, DrainReport, DrainSkip, PatchKind,
+    Propagation,
+};

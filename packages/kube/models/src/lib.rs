@@ -11,9 +11,11 @@
 //! * [`WatchEvent`]: one event of a watch stream
 //! * [`quantity`]: CPU and memory quantities
 //! * [`time`]: RFC 3339 timestamps and kubectl-style ages
+//! * [`metrics`]: `metrics.k8s.io` pod and node usage
 //! * [`base64`]: the standard alphabet, as kubeconfigs and Secrets embed it
 
 pub mod base64;
+pub mod metrics;
 pub mod object;
 pub mod quantity;
 pub mod resource;
@@ -23,6 +25,7 @@ pub mod time;
 pub mod version;
 pub mod watch;
 
+pub use metrics::{ContainerMetrics, NodeMetrics, PodMetrics};
 pub use object::{Object, OwnerReference};
 pub use quantity::Quantity;
 pub use resource::{ApiResource, GroupVersionKind};

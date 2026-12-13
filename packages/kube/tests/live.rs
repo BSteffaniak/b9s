@@ -6,12 +6,16 @@
 //!
 //! Loads the real kubeconfig, then prints the server version, how many resources discovery
 //! found, and the first rows of the pod table across all namespaces; `live_reflector` runs a
-//! pod reflector across all namespaces for ten seconds and prints its updates. Only GET
-//! requests (lists and watches).
+//! pod reflector across all namespaces for ten seconds and prints its updates; `live_logs`
+//! follows one running pod's log for five seconds and prints line counts and lengths (never
+//! the lines); `live_metrics` prints node and pod metrics counts. Only GET requests (lists,
+//! watches, logs, metrics): no exec, port-forward or write runs against a real cluster.
 
 use std::time::{Duration, Instant};
 
-use b9s_kube::{Client, Kubeconfig, Reflector, ReflectorParams, ReflectorStatus};
+use b9s_kube::{
+    Client, Kubeconfig, LogOptions, Reflector, ReflectorParams, ReflectorStatus, builtin,
+};
 
 #[test]
 #[ignore = "talks to a real cluster; set B9S_LIVE_CONTEXT"]
@@ -147,5 +151,131 @@ fn live_reflector() {
         );
         assert!(last.synced, "never listed");
         drop(reflector);
+    });
+}
+
+/// A client for `B9S_LIVE_CONTEXT`, refusing contexts that look like production.
+fn live_client() -> Option<Client> {
+    let Ok(context) = std::env::var("B9S_LIVE_CONTEXT") else {
+        eprintln!("B9S_LIVE_CONTEXT is not set; skipping");
+        return None;
+    };
+    assert!(
+        !context.to_ascii_lowercase().contains("prod"),
+        "refusing to run live tests against `{context}`"
+    );
+    let config = Kubeconfig::load().expect("load kubeconfig");
+    let client = Client::from_kubeconfig(&config, &context).expect("client");
+    println!("context: {} ({})", client.context(), client.server());
+    Some(client)
+}
+
+#[test]
+#[ignore = "talks to a real cluster; set B9S_LIVE_CONTEXT"]
+fn live_logs() {
+    let Some(client) = live_client() else {
+        return;
+    };
+    let runtime = switchy_async::Builder::new().build().expect("runtime");
+    runtime.block_on(async {
+        let running = client
+            .list(&builtin::pods(), None, None, Some("status.phase=Running"))
+            .await
+            .expect("list running pods");
+        let Some(pod) = running
+            .iter()
+            .find(|p| p.namespace() == Some("default"))
+            .or_else(|| running.first())
+        else {
+            println!("no running pod; nothing to follow");
+            return;
+        };
+        let namespace = pod.namespace().unwrap_or("default").to_owned();
+        let container = pod
+            .str_at("/spec/containers/0/name")
+            .map(str::to_owned);
+        println!(
+            "following pod {}/{} container {} ({} running pods)",
+            namespace,
+            pod.name(),
+            container.as_deref().unwrap_or("-"),
+            running.len()
+        );
+        let options = LogOptions {
+            container,
+            follow: true,
+            timestamps: true,
+            tail_lines: Some(5),
+            ..LogOptions::default()
+        };
+        let started = Instant::now();
+        let mut stream = client
+            .logs(&namespace, pod.name(), &options)
+            .await
+            .expect("open log");
+        println!("opened in {:?}", started.elapsed());
+        let (mut lines, mut bytes, mut stamped, mut longest, mut truncated) = (0, 0, 0, 0, 0);
+        let deadline = Duration::from_secs(5);
+        while let Some(remaining) = deadline.checked_sub(started.elapsed()) {
+            match switchy_async::time::timeout(remaining, stream.next()).await {
+                Ok(Some(Ok(line))) => {
+                    lines += 1;
+                    bytes += line.text.len();
+                    longest = longest.max(line.text.len());
+                    stamped += usize::from(line.timestamp.is_some());
+                    truncated += usize::from(line.truncated);
+                }
+                Ok(Some(Err(e))) => {
+                    println!("stream error: {e}");
+                    break;
+                }
+                Ok(None) => {
+                    println!("stream ended");
+                    break;
+                }
+                Err(_) => break,
+            }
+        }
+        println!(
+            "after {:?}: {lines} lines, {bytes} bytes, longest {longest}, {stamped} with timestamps, {truncated} truncated",
+            started.elapsed()
+        );
+    });
+}
+
+#[test]
+#[ignore = "talks to a real cluster; set B9S_LIVE_CONTEXT"]
+fn live_metrics() {
+    let Some(client) = live_client() else {
+        return;
+    };
+    let runtime = switchy_async::Builder::new().build().expect("runtime");
+    runtime.block_on(async {
+        let started = Instant::now();
+        match client.node_metrics().await.expect("node metrics") {
+            None => println!("node metrics not available"),
+            Some(nodes) => {
+                let cpu: i128 = nodes.iter().map(|n| n.cpu.nanos()).sum();
+                let memory: i128 = nodes.iter().map(|n| n.memory.nanos()).sum();
+                println!(
+                    "{} nodes in {:?}: total cpu {}m, memory {}Mi, {} with timestamps",
+                    nodes.len(),
+                    started.elapsed(),
+                    cpu / 1_000_000,
+                    memory / 1_000_000_000 / (1 << 20),
+                    nodes.iter().filter(|n| n.timestamp.is_some()).count()
+                );
+            }
+        }
+        let started = Instant::now();
+        match client.pod_metrics(None).await.expect("pod metrics") {
+            None => println!("pod metrics not available"),
+            Some(pods) => println!(
+                "{} pods, {} containers in {:?}",
+                pods.len(),
+                pods.iter().map(|p| p.containers.len()).sum::<usize>(),
+                started.elapsed()
+            ),
+        }
     });
 }

@@ -73,9 +73,43 @@ pub enum Error {
     /// 410: a resource version or continue token expired.
     #[error("gone: {0}")]
     Gone(Box<ApiError>),
+    /// 429: the server throttled the request (API priority and fairness), or refused an
+    /// eviction for another reason it reports as 429.
+    #[error("too many requests: {0}")]
+    TooManyRequests(Box<ApiError>),
+    /// 429 from an eviction: a `PodDisruptionBudget` does not allow it now. Retry later.
+    #[error("eviction blocked by a disruption budget: {0}")]
+    DisruptionBudget(Box<ApiError>),
     /// Any other error status.
     #[error("api error: {0}")]
     Api(Box<ApiError>),
+    /// A WebSocket (exec, attach, port-forward) could not be opened or failed.
+    #[error("{path}: websocket: {message}")]
+    WebSocket {
+        /// The request path.
+        path: String,
+        /// What went wrong.
+        message: String,
+    },
+    /// The session or stream has ended (its connection closed).
+    #[error("session closed")]
+    Closed,
+    /// The negotiated protocol cannot do what was asked (closing stdin needs
+    /// `v5.channel.k8s.io`).
+    #[error("unsupported: {0}")]
+    Unsupported(String),
+    /// The request cannot be built from what was given (a missing container, a port the
+    /// service does not expose, no ready pod).
+    #[error("{0}")]
+    Invalid(String),
+    /// A local socket failed (port-forward's listener).
+    #[error("{context}: {source}")]
+    Io {
+        /// What was being done.
+        context: String,
+        /// The cause.
+        source: std::io::Error,
+    },
     /// The response body is not what the endpoint returns.
     #[error("decoding {path}: {message}")]
     Decode {
@@ -112,6 +146,7 @@ impl Error {
             404 => Self::NotFound(api),
             409 => Self::Conflict(api),
             410 => Self::Gone(api),
+            429 => Self::TooManyRequests(api),
             _ => Self::Api(api),
         }
     }
@@ -125,6 +160,8 @@ impl Error {
             | Self::NotFound(e)
             | Self::Conflict(e)
             | Self::Gone(e)
+            | Self::TooManyRequests(e)
+            | Self::DisruptionBudget(e)
             | Self::Api(e) => Some(e),
             _ => None,
         }
@@ -134,6 +171,12 @@ impl Error {
     #[must_use]
     pub fn status_code(&self) -> Option<u16> {
         self.api().map(|e| e.code)
+    }
+
+    /// Whether this is a 409 (the object changed since it was read, or already exists).
+    #[must_use]
+    pub const fn is_conflict(&self) -> bool {
+        matches!(self, Self::Conflict(_))
     }
 
     /// Whether this is a 404.
@@ -163,6 +206,11 @@ mod tests {
             Error::from_status(409, "/x", b""),
             Error::Conflict(_)
         ));
+        assert!(matches!(
+            Error::from_status(429, "/x", b""),
+            Error::TooManyRequests(_)
+        ));
+        assert!(Error::from_status(409, "/x", b"").is_conflict());
         assert!(matches!(
             Error::from_status(401, "/x", b""),
             Error::Unauthorized(_)

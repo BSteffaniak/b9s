@@ -742,3 +742,77 @@ fn reflector_stops_when_dropped() {
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(updates.all().len(), delivered);
 }
+
+#[test]
+fn reflector_lists_and_watches_secrets_as_metadata_only() {
+    let secrets = ApiResource {
+        version: "v1".into(),
+        kind: "Secret".into(),
+        plural: "secrets".into(),
+        namespaced: true,
+        ..ApiResource::default()
+    };
+    let partial = |name: &str, rv: &str| {
+        json!({"kind": "PartialObjectMetadata", "apiVersion": "meta.k8s.io/v1",
+               "metadata": {"name": name, "namespace": "shop", "resourceVersion": rv,
+                            "labels": {"app": "web"}}})
+    };
+    let server = FakeServer::start(move |request| {
+        if request.is_watch() {
+            // A server that ignores the Accept header and sends data anyway.
+            let mut leaky = partial("web-tls", "6");
+            leaky["data"] = json!({"tls.key": "c2VjcmV0"});
+            Reply::Stream(vec![
+                Piece::Data(format!(
+                    "{}\n",
+                    json!({"type": "ADDED", "object": leaky})
+                )),
+                Piece::Sleep(5_000),
+            ])
+        } else {
+            Reply::Json(
+                200,
+                json!({"kind": "PartialObjectMetadataList", "apiVersion": "meta.k8s.io/v1",
+                       "metadata": {"resourceVersion": "5"},
+                       "items": [partial("web-config", "4")]}),
+            )
+        }
+    });
+    let client = server.client();
+    let mut params = ReflectorParams::new(secrets);
+    params.namespace = Some("shop".to_owned());
+    params.as_table = false;
+    params.metadata_only = true;
+    let updates = Updates::default();
+    block_on(async {
+        let handle = Reflector::spawn_with_callback(client, params, updates.sink());
+        updates
+            .wait_for("both secrets", |all| {
+                all.last().is_some_and(|u| names(u).len() == 2)
+            })
+            .await;
+        drop(handle);
+    });
+    let last = updates.all().pop().unwrap();
+    assert_eq!(names(&last), ["web-config", "web-tls"]);
+    for row in last.rows.iter() {
+        let object = row.object.as_ref().unwrap();
+        assert_eq!(object.kind(), Some("Secret"));
+        assert_eq!(object.api_version(), Some("v1"));
+        assert_eq!(object.labels().get("app").map(String::as_str), Some("web"));
+        assert!(object.pointer("/data").is_none(), "{object:?}");
+    }
+    let requests = server.requests();
+    let list = requests.iter().find(|r| !r.is_watch()).unwrap();
+    assert_eq!(
+        list.header("accept"),
+        Some("application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1")
+    );
+    let watch = requests.iter().find(|r| r.is_watch()).unwrap();
+    assert_eq!(
+        watch.header("accept"),
+        Some("application/json;as=PartialObjectMetadata;g=meta.k8s.io;v=v1")
+    );
+    assert!(!watch.path.contains("includeObject"));
+    assert!(watch.path.contains("resourceVersion=5"));
+}

@@ -47,8 +47,10 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// line) into [`crate::models::WatchEvent`]s; an `ERROR` event with code 410 maps to
 /// [`Error::Gone`]. The same `send_get` path handles credentials and the 401 retry before
 /// the stream starts. [`crate::Reflector`] builds list-then-watch on it. Logs
-/// (`/log?follow=true`) can reuse the line reader; exec and port-forward will use
-/// `Response::upgrade` with the `v5.channel.k8s.io` WebSocket subprotocol (`switchy_http::ws`).
+/// ([`Client::logs`]) stream the same way without a deadline when following. Exec, attach
+/// and port-forward ([`crate::channel`]) send the WebSocket handshake through the same path
+/// and take the connection over with `Response::upgrade`. Writes ([`mod@crate::write`]) send
+/// JSON bodies with `dryRun=All` for previews.
 #[derive(Debug, Clone)]
 pub struct Client {
     inner: Arc<Inner>,
@@ -237,17 +239,43 @@ impl Client {
         accept: &str,
         timeout: Option<Duration>,
     ) -> Result<switchy_http::native::Response, Error> {
+        self.send(&Call {
+            accept,
+            timeout,
+            ..Call::get(path)
+        })
+        .await
+    }
+
+    /// Send `call` and return the response once its head says success (2xx, or 101 for an
+    /// upgrade); the body is left to the caller. Retries once after a 401 when the
+    /// credentials can be refreshed (the server did nothing with the rejected request).
+    pub(crate) async fn send(
+        &self,
+        call: &Call<'_>,
+    ) -> Result<switchy_http::native::Response, Error> {
+        let path = call.path;
+        let method = call.method;
         let mut retried = false;
         loop {
             let credentials = self.inner.auth.credentials().await?;
             let http = self.http_for(credentials.identity.as_ref())?;
             let url = format!("{}{path}", self.inner.server);
-            let mut request = http.get(&url).header("Accept", accept);
-            if let Some(timeout) = timeout {
+            let mut request = http.request(method, &url).header("Accept", call.accept);
+            if let Some(timeout) = call.timeout {
                 request = request.timeout(timeout);
             }
             if let Some(authorization) = &credentials.authorization {
                 request = request.header("Authorization", authorization);
+            }
+            for (name, value) in call.headers {
+                request = request.header(name, value);
+            }
+            if let Some(body) = call.body {
+                if let Some(content_type) = call.content_type {
+                    request = request.header("Content-Type", content_type);
+                }
+                request = request.body(body.to_vec());
             }
             let transport = |source| Error::Transport {
                 path: path.to_owned(),
@@ -255,19 +283,50 @@ impl Client {
             };
             let response = request.send().await.map_err(transport)?;
             let status = response.status();
-            if (200..300).contains(&status) {
+            if (200..300).contains(&status) || (call.upgrade && status == 101) {
                 return Ok(response);
             }
             let body = response.bytes_limited(MAX_BODY).await.map_err(transport)?;
-            log::trace!("GET {path} -> {status} ({} bytes)", body.len());
+            log::trace!("{method} {path} -> {status} ({} bytes)", body.len());
             if status == 401 && !retried && self.inner.auth.is_refreshable() {
-                log::debug!("GET {path}: 401; refreshing credentials and retrying");
+                log::debug!("{method} {path}: 401; refreshing credentials and retrying");
                 self.inner.auth.invalidate().await;
                 retried = true;
                 continue;
             }
             return Err(Error::from_status(status, path, &body));
         }
+    }
+
+    /// Send `call` and decode the response body as JSON.
+    pub(crate) async fn send_json(&self, call: &Call<'_>) -> Result<Value, Error> {
+        let response = self.send(call).await?;
+        let status = response.status();
+        let body = response
+            .bytes_limited(MAX_BODY)
+            .await
+            .map_err(|source| Error::Transport {
+                path: call.path.to_owned(),
+                source,
+            })?;
+        log::trace!(
+            "{} {} -> {status} ({} bytes)",
+            call.method,
+            call.path,
+            body.len()
+        );
+        if body.trim_ascii().is_empty() {
+            return Ok(Value::Null);
+        }
+        serde_json::from_slice(&body).map_err(|e| Error::Decode {
+            path: call.path.to_owned(),
+            message: e.to_string(),
+        })
+    }
+
+    /// The per-request deadline of this client.
+    pub(crate) const fn timeout(&self) -> Duration {
+        self.timeout
     }
 
     async fn request_json<T: DeserializeOwned>(
@@ -403,6 +462,37 @@ impl Client {
         label_selector: Option<&str>,
         field_selector: Option<&str>,
     ) -> Result<(Vec<Object>, String), Error> {
+        self.list_objects(resource, namespace, label_selector, field_selector, false)
+            .await
+    }
+
+    /// As [`Self::list_with_version`], asking for metadata only
+    /// (`PartialObjectMetadataList`): each item keeps `apiVersion`, `kind` (the
+    /// resource's) and `metadata`, and nothing else is kept even if the server sends it,
+    /// so a Secret's data never reaches memory past the response.
+    ///
+    /// # Errors
+    ///
+    /// * As [`Self::list`]
+    pub async fn list_metadata_with_version(
+        &self,
+        resource: &ApiResource,
+        namespace: Option<&str>,
+        label_selector: Option<&str>,
+        field_selector: Option<&str>,
+    ) -> Result<(Vec<Object>, String), Error> {
+        self.list_objects(resource, namespace, label_selector, field_selector, true)
+            .await
+    }
+
+    async fn list_objects(
+        &self,
+        resource: &ApiResource,
+        namespace: Option<&str>,
+        label_selector: Option<&str>,
+        field_selector: Option<&str>,
+        metadata_only: bool,
+    ) -> Result<(Vec<Object>, String), Error> {
         let api_version = resource.api_version();
         let mut objects = Vec::new();
         let mut token: Option<String> = None;
@@ -414,7 +504,12 @@ impl Client {
                 field_selector,
                 token.as_deref(),
             );
-            let mut page = self.get_json(&path).await?;
+            let mut page: Value = if metadata_only {
+                self.request_json(&path, crate::watch::METADATA_LIST_ACCEPT)
+                    .await?
+            } else {
+                self.get_json(&path).await?
+            };
             let items = match page.get_mut("items").map(Value::take) {
                 Some(Value::Array(items)) => items,
                 Some(Value::Null) | None => Vec::new(),
@@ -427,7 +522,11 @@ impl Client {
             };
             objects.extend(items.into_iter().map(|item| {
                 let mut object = Object(item);
-                object.fill_type(&api_version, &resource.kind);
+                if metadata_only {
+                    crate::watch::keep_metadata(&mut object, &api_version, &resource.kind);
+                } else {
+                    object.fill_type(&api_version, &resource.kind);
+                }
                 object
             }));
             token = continue_token(&page);
@@ -538,6 +637,38 @@ impl Client {
         );
         object.fill_type(&resource.api_version(), &resource.kind);
         Ok(object)
+    }
+}
+
+/// One request for [`Client::send`].
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Call<'a> {
+    pub(crate) method: &'a str,
+    /// The path with its query.
+    pub(crate) path: &'a str,
+    pub(crate) accept: &'a str,
+    pub(crate) content_type: Option<&'a str>,
+    pub(crate) body: Option<&'a [u8]>,
+    pub(crate) headers: &'a [(&'a str, &'a str)],
+    /// The deadline for the whole exchange (`None`: none).
+    pub(crate) timeout: Option<Duration>,
+    /// Whether 101 Switching Protocols is the expected answer.
+    pub(crate) upgrade: bool,
+}
+
+impl<'a> Call<'a> {
+    /// A JSON GET of `path` with the default deadline left to the caller.
+    pub(crate) const fn get(path: &'a str) -> Self {
+        Self {
+            method: "GET",
+            path,
+            accept: "application/json",
+            content_type: None,
+            body: None,
+            headers: &[],
+            timeout: None,
+            upgrade: false,
+        }
     }
 }
 

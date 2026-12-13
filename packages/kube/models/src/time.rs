@@ -69,6 +69,36 @@ impl Timestamp {
     pub fn age(self) -> String {
         self.age_at(Self::now())
     }
+
+    /// RFC 3339 in UTC with seconds precision (`2024-01-02T03:04:05Z`), as the API server
+    /// writes timestamps and `kubectl rollout restart` writes `restartedAt`.
+    #[must_use]
+    pub fn to_rfc3339(self) -> String {
+        self.to_string()
+    }
+
+    /// RFC 3339 in UTC with nanoseconds (`2024-01-02T03:04:05.123456789Z`), as container log
+    /// timestamps are written.
+    #[must_use]
+    pub fn to_rfc3339_nanos(self) -> String {
+        let seconds = self.to_string();
+        let stem = seconds.strip_suffix('Z').unwrap_or(&seconds);
+        format!("{stem}.{:09}Z", self.nanos)
+    }
+
+    /// Parse an RFC 3339 timestamp at the start of `line`, up to the first space, returning
+    /// it and the rest after that space (as `kubectl logs --timestamps` lines are written).
+    #[must_use]
+    pub fn parse_prefix(line: &str) -> Option<(Self, &str)> {
+        let (head, rest) = line.split_once(' ').unwrap_or((line, ""));
+        parse(head).map(|ts| (ts, rest))
+    }
+}
+
+/// The current time as RFC 3339 in UTC, seconds precision (`2024-01-02T03:04:05Z`).
+#[must_use]
+pub fn now_rfc3339() -> String {
+    Timestamp::now().to_rfc3339()
 }
 
 impl From<SystemTime> for Timestamp {
@@ -328,6 +358,25 @@ mod tests {
             ts("2000-02-29T12:00:00Z").to_string(),
             "2000-02-29T12:00:00Z"
         );
+    }
+
+    #[test]
+    fn formats_rfc3339() {
+        let t = ts("2024-01-02T03:04:05.000123456Z");
+        assert_eq!(t.to_rfc3339(), "2024-01-02T03:04:05Z");
+        assert_eq!(t.to_rfc3339_nanos(), "2024-01-02T03:04:05.000123456Z");
+        let now = now_rfc3339();
+        assert_eq!(now.len(), 20);
+        assert!(Timestamp::parse(&now).is_ok());
+        let (prefix, rest) = Timestamp::parse_prefix("2024-01-02T03:04:05.5Z hello world").unwrap();
+        assert_eq!(prefix.unix_seconds(), 1_704_164_645);
+        assert_eq!(prefix.subsec_nanos(), 500_000_000);
+        assert_eq!(rest, "hello world");
+        assert_eq!(
+            Timestamp::parse_prefix("2024-01-02T03:04:05Z").unwrap().1,
+            ""
+        );
+        assert!(Timestamp::parse_prefix("hello world").is_none());
     }
 
     #[test]

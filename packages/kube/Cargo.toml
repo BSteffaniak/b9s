@@ -17,13 +17,24 @@ log = { workspace = true }
 rustls = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-switchy_async = { workspace = true, features = ["sync", "time"] }
+switchy_async = { workspace = true, features = [
+    "io",
+    "macros",
+    "net",
+    "sync",
+    "time",
+    "util",
+] }
 switchy_http = { workspace = true, features = [
     "json",
     "native",
     "net-switchy",
 ] }
 thiserror = { workspace = true }
+
+[dev-dependencies]
+# The fake API server of the exec, port-forward and write tests (WebSocket upgrades).
+switchy_http = { workspace = true, features = ["json", "server"] }
 
 [features]
 default = []

@@ -51,6 +51,10 @@ pub struct ReflectorParams {
     /// Keep server-side Table rows (the columns kubectl prints, each row with its whole
     /// object); otherwise Name and Created At rows built here from plain objects.
     pub as_table: bool,
+    /// List and watch metadata only (`PartialObjectMetadata`): each row's object keeps
+    /// `apiVersion`, `kind` and `metadata`, nothing else (no Secret data). Wins over
+    /// `as_table` (rows are Name and Created At).
+    pub metadata_only: bool,
     /// The least time between two row updates.
     pub interval: Duration,
 }
@@ -65,6 +69,7 @@ impl ReflectorParams {
             label_selector: None,
             field_selector: None,
             as_table: true,
+            metadata_only: false,
             interval: DEFAULT_INTERVAL,
         }
     }
@@ -287,7 +292,7 @@ impl Task {
     async fn list(&self) -> Result<Table, Error> {
         let params = &self.params;
         let namespace = params.namespace.as_deref();
-        if params.as_table {
+        if params.as_table && !params.metadata_only {
             self.client
                 .list_table_with_objects(
                     &params.resource,
@@ -297,15 +302,20 @@ impl Task {
                 )
                 .await
         } else {
-            let (objects, version) = self
-                .client
-                .list_with_version(
-                    &params.resource,
-                    namespace,
-                    self.label_selector(),
-                    self.field_selector(),
-                )
-                .await?;
+            let (resource, labels, fields) = (
+                &params.resource,
+                self.label_selector(),
+                self.field_selector(),
+            );
+            let (objects, version) = if params.metadata_only {
+                self.client
+                    .list_metadata_with_version(resource, namespace, labels, fields)
+                    .await?
+            } else {
+                self.client
+                    .list_with_version(resource, namespace, labels, fields)
+                    .await?
+            };
             Ok(Table {
                 column_definitions: Table::fallback_columns(),
                 rows: objects.into_iter().map(TableRow::fallback).collect(),
@@ -316,17 +326,26 @@ impl Task {
 
     /// Watch from the current version until the watch ends.
     async fn watch(&mut self) -> Result<WatchEnd, Error> {
-        let mut stream = self
-            .client
-            .watch(
-                &self.params.resource,
-                self.params.namespace.as_deref(),
-                self.label_selector(),
-                self.field_selector(),
-                Some(self.publisher.resource_version.as_str()).filter(|v| !v.is_empty()),
-                self.params.as_table,
-            )
-            .await?;
+        let params = &self.params;
+        let version = Some(self.publisher.resource_version.as_str()).filter(|v| !v.is_empty());
+        let (resource, namespace) = (&params.resource, params.namespace.as_deref());
+        let (labels, fields) = (self.label_selector(), self.field_selector());
+        let mut stream = if params.metadata_only {
+            self.client
+                .watch_metadata(resource, namespace, labels, fields, version)
+                .await?
+        } else {
+            self.client
+                .watch(
+                    resource,
+                    namespace,
+                    labels,
+                    fields,
+                    version,
+                    params.as_table,
+                )
+                .await?
+        };
         let connected = Instant::now();
         self.backoff.healthy(connected);
         if !matches!(self.publisher.status, ReflectorStatus::Live) {
