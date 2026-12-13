@@ -371,17 +371,20 @@ pub enum Modal {
     /// Editing a saved filter.
     FilterEditor(Box<crate::favorites_ui::Editor>),
     /// Confirm an action (typed for protected contexts).
-    Confirm(crate::actions::Confirm),
+    Confirm(Box<crate::actions::Confirm>),
     /// Choose one of several (a container, how far back).
     Choice(crate::logs::Choice),
     /// The port-forward dialog.
     Forward(Box<crate::forwards::ForwardDialog>),
-    /// A line of text to enter (where to save the logs).
+    /// A line of text to enter (where to save the logs, how many
+    /// replicas, an image, labels).
     Prompt {
         /// Title.
         title: String,
         /// The text.
         field: TextField,
+        /// What submitting does.
+        purpose: crate::write_ui::PromptFor,
     },
     /// A scrollable text.
     Text {
@@ -604,6 +607,14 @@ pub struct App {
     pub forwards: crate::forwards::Forwards,
     /// The last stream, session or forward id handed out.
     pub streams: u64,
+    /// Lends the terminal to an editor (set once the TUI runs).
+    pub terminal: Arc<OnceLock<Arc<crate::program::TerminalControl>>>,
+    /// The requests writes make, when not the client's (tests' fakes).
+    pub api: Option<Arc<dyn crate::writes::KubeApi>>,
+    /// The editor command, when not `$KUBE_EDITOR`/`$EDITOR`/`vi` (tests).
+    pub editor: Option<String>,
+    /// What writes left running: followed rollouts, a revealed Secret.
+    pub writes: crate::write_ui::Writes,
 }
 
 impl App {
@@ -670,6 +681,10 @@ impl App {
             shell: None,
             forwards: crate::forwards::Forwards::default(),
             streams: 0,
+            terminal: Arc::new(OnceLock::new()),
+            api: None,
+            editor: None,
+            writes: crate::write_ui::Writes::default(),
         };
         match crate::keymap::Keymap::new(&app.config.keys) {
             Ok(keymap) => app.keymap = keymap,

@@ -22,7 +22,7 @@ use crate::msg::Msg;
 use crate::state::{App, DetailTab, Focus, Modal, PaletteTarget, Screen, Target};
 
 /// `~/…` with the home directory.
-fn expand_home(path: &str) -> std::path::PathBuf {
+pub fn expand_home(path: &str) -> std::path::PathBuf {
     match (path.strip_prefix("~/"), std::env::var_os("HOME")) {
         (Some(rest), Some(home)) => std::path::PathBuf::from(home).join(rest),
         _ => std::path::PathBuf::from(path),
@@ -51,8 +51,10 @@ impl App {
     pub fn scopes(&self) -> Vec<Scope> {
         let mut scopes = vec![Scope::Always];
         match &self.modal {
-            Some(Modal::Confirm(confirm)) if confirm.typed.is_some() => scopes.push(Scope::Input),
-            Some(Modal::Confirm(_)) => scopes.push(Scope::Confirm),
+            Some(Modal::Confirm(confirm)) if confirm.typed.is_some() => {
+                scopes.extend([Scope::ConfirmOptions, Scope::Input]);
+            }
+            Some(Modal::Confirm(_)) => scopes.extend([Scope::Confirm, Scope::ConfirmOptions]),
             Some(Modal::Choice(_)) => scopes.extend([Scope::ListMenu, Scope::Menu]),
             Some(Modal::Forward(_)) => scopes.extend([Scope::Dialog, Scope::Menu, Scope::Input]),
             Some(Modal::Prompt { .. }) => scopes.push(Scope::Input),
@@ -253,6 +255,13 @@ impl App {
             Action::Refresh => self.refresh(),
             Action::HistoryBack => self.go_back(),
             Action::HistoryForward => self.go_forward(),
+            Action::Copy
+                if self.focus == Focus::Detail
+                    && self.tab == Screen::Resources
+                    && self.secret_revealed() =>
+            {
+                self.request_copy_secret()
+            }
             Action::Copy => self.yank(),
             Action::NextPane => self.cycle_focus(true),
             Action::PreviousPane => self.cycle_focus(false),
@@ -308,6 +317,20 @@ impl App {
             Action::Shell => self.open_session(crate::streams::SessionKind::Exec),
             Action::Attach => self.open_session(crate::streams::SessionKind::Attach),
             Action::PortForward => self.open_forward(),
+            Action::Delete
+            | Action::Kill
+            | Action::Edit
+            | Action::Scale
+            | Action::RolloutRestart
+            | Action::SetImage
+            | Action::Label
+            | Action::Annotate
+            | Action::TriggerCronJob
+            | Action::Cordon
+            | Action::Uncordon
+            | Action::Drain
+            | Action::Evict
+            | Action::RevealSecret => self.write_action(action),
 
             // Logs, shells, port-forwards
             Action::LogsFollow
@@ -337,6 +360,42 @@ impl App {
             }
             Action::ConfirmYes => self.confirm_action(),
             Action::ConfirmNo => self.cancel_action(),
+            Action::ConfirmScrollUp
+            | Action::ConfirmScrollDown
+            | Action::ConfirmPageUp
+            | Action::ConfirmPageDown => self.scroll_confirm(action),
+            Action::ConfirmPropagation => self.change_write(|kind| match kind {
+                crate::writes::WriteKind::Delete(choice) => {
+                    *choice = choice.next_propagation();
+                    true
+                }
+                _ => false,
+            }),
+            Action::ConfirmGrace => self.change_write(|kind| match kind {
+                crate::writes::WriteKind::Delete(choice) if !choice.force => {
+                    *choice = choice.next_grace();
+                    true
+                }
+                _ => false,
+            }),
+            Action::ConfirmForce => self.change_write(|kind| match kind {
+                crate::writes::WriteKind::Delete(choice) => {
+                    choice.force = !choice.force;
+                    true
+                }
+                crate::writes::WriteKind::Drain(options) => {
+                    options.force = !options.force;
+                    true
+                }
+                _ => false,
+            }),
+            Action::ConfirmEmptyDir => self.change_write(|kind| match kind {
+                crate::writes::WriteKind::Drain(options) => {
+                    options.delete_empty_dir_data = !options.delete_empty_dir_data;
+                    true
+                }
+                _ => false,
+            }),
 
             // Graph
             Action::GraphLeft => self.graph_move(Heading::Left),
@@ -454,14 +513,7 @@ impl App {
             Some(Modal::FilterEditor(_)) => return self.editor_save(),
             Some(Modal::Confirm(_)) => return self.confirm_action(),
             Some(Modal::Forward(_)) => return self.submit_forward(),
-            Some(Modal::Prompt { field, .. }) => {
-                let path = field.value().trim().to_owned();
-                self.modal = None;
-                if path.is_empty() {
-                    return Update::redraw();
-                }
-                return self.save_logs(Some(expand_home(&path)));
-            }
+            Some(Modal::Prompt { .. }) => return self.submit_prompt(),
             Some(_) => return Update::none(),
             None => {}
         }
@@ -659,6 +711,23 @@ impl App {
         } else {
             self.choose(choice)
         }
+    }
+
+    /// Scroll a confirmation's list.
+    fn scroll_confirm(&mut self, action: Action) -> Update<Msg> {
+        let Some(Modal::Confirm(confirm)) = self.modal.as_mut() else {
+            return Update::none();
+        };
+        let delta = match action {
+            Action::ConfirmScrollUp => -1,
+            Action::ConfirmScrollDown => 1,
+            Action::ConfirmPageUp => -10,
+            _ => 10,
+        };
+        // The view clamps it to what is drawn.
+        let len = crate::view::modals::confirm_len(confirm);
+        crate::update::step_cursor(&mut confirm.scroll, delta, len);
+        Update::redraw()
     }
 
     /// Help and other scrollable text.

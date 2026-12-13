@@ -88,7 +88,7 @@ pub fn normalize(frame: &str) -> String {
         + "\n"
 }
 
-fn check(name: &str, app: &mut App) {
+pub fn check(name: &str, app: &mut App) {
     let frame = normalize(&screen(app, W, H));
     let file = path(name);
     if std::env::var_os("B9S_UPDATE_SNAPSHOTS").is_some() {

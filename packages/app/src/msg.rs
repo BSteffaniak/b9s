@@ -89,4 +89,41 @@ pub enum Msg {
         /// Its listener, or why not.
         result: Result<crate::streams::Started, String>,
     },
+    /// A write's dry run finished (for confirmation `id`).
+    Checked {
+        /// The confirmation it is for.
+        id: u64,
+        /// What the server answered.
+        checked: crate::writes::Checked,
+    },
+    /// A write finished.
+    Written {
+        /// What was written.
+        write: Box<crate::writes::Write>,
+        /// How each target went.
+        outcomes: Vec<crate::writes::Outcome>,
+    },
+    /// A followed workload (or Job) as it is now (`None`: gone).
+    Followed {
+        /// The follow.
+        id: u64,
+        /// The object.
+        object: Option<Box<Object>>,
+    },
+    /// An object a write needs arrived whole.
+    WriteFetched {
+        /// What it was fetched for.
+        purpose: crate::write_ui::WriteFetch,
+        /// What was asked for.
+        target: Box<crate::writes::Target>,
+        /// It, or why not.
+        result: Result<Box<Object>, String>,
+    },
+    /// The editor closed.
+    Edited {
+        /// The edit.
+        session: Box<crate::write_ui::EditSession>,
+        /// The file's text, or why not.
+        result: Result<String, String>,
+    },
 }

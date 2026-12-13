@@ -1,0 +1,36 @@
+ ◆ b9s   prod · protected  ns shop                                                             ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ deployments · shop · 3 · N ago  ────────┤ ▾ ⤢ ├╮╭ ≡ web ─────────────────────────────────╮
+│   all namespaces       ││ NAME    READY    AGE                             ││ d Describe  Y YAML  E Events           │
+│   default              ││ api     1/1      3d                              ││                                        │
+│   kube-system          ││ cart    1/1      3d                              ││ ⠋ Loading…                             │
+│   payments             ││ web     1/1      3d                              ││                                        │
+│ ● shop                 ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│           ╭  Delete deployment/web  ─────────────────────────────────────────────────────────────────────╮           │
+│           │ context: prod  (PROTECTED)                                                                   │▐          │
+│           │ propagation: Background · grace period: the object's own                                     │▐          │
+│           │ This cannot be undone.                                                                       │▐          │
+│           │ The server's dry run:                                                                        │▐          │
+│           │ 0 pods owned: deleted with it (in the background)                                            │▐          │
+│           │                                                                                              │▐          │
+│           │ type prod to confirm                                                                         │▐          │
+│           │ › ▏                                                                                          │▐          │
+│           │                                                                                              │▐          │
+│           │  enter  confirm   esc  cancel   alt+p  propagation   alt+g  grace   alt+f  force             │▐          │
+│           ╰──────────────────────────────────────────────────────────────────────────────────────────────╯▐          │
+│            ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀          │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+ prod · shop                                                                                                theme vault
+

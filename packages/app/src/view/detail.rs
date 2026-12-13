@@ -230,7 +230,12 @@ pub fn resource(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, _focused: b
             return state_line(app, cx, body, &loading, Tone::Muted);
         }
         (DetailTab::Describe, Loadable::Ready(object)) => {
-            describe_lines(&theme, &describe::describe(object, app.now()), width)
+            let reveal = app.secret_revealed();
+            describe_lines(
+                &theme,
+                &describe::describe_with(object, app.now(), reveal),
+                width,
+            )
         }
         (DetailTab::Yaml, Loadable::Ready(_)) => {
             let scroll = detail.scroll.min(detail.yaml.len().saturating_sub(height));

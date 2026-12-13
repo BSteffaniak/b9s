@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ nodes · 2 · N ago  ─────────────────────┤ ▾ ⤢ ├╮╭ ≡ node-1 ──────────────────────────────╮
+│   all namespaces       ││ NAME    READY    AGE                             ││ d Describe  Y YAML  E Events           │
+│   default              ││ node-1  1/1      3d                              ││                                        │
+│   kube-system          ││ node-2  1/1      3d                              ││ ⠋ Loading…                             │
+│   payments             ││                                                  ││                                        │
+│ ● shop                 ││                                                  ││                                        │
+│           ╭  Drain node/node-1  ─────────────────────────────────────────────────────────────────────────╮           │
+│           │ context: staging                                                                             │▐          │
+│           │ force: off · delete emptyDir data: off                                                       │▐          │
+│           │ This cannot be undone.                                                                       │▐          │
+│           │ The server's dry run:                                                                        │▐          │
+│           │ node/node-1                                                                                  │▐          │
+│           │ cordon the node, then evict:                                                                 │▐          │
+│           │   evict shop/web-7d9f-abcde                                                                  │▐          │
+│           │ left alone:                                                                                  │▐          │
+│           │   kube-system/fluentd-x2  (DaemonSet)                                                        │▐          │
+│           │ blocking the drain:                                                                          │▐          │
+│           │   shop/cache-0: uses emptyDir; needs delete-emptydir-data                                    │▐          │
+│           │   shop/debug: not managed by a controller; needs force                                       │▐          │
+│           │ Cannot confirm: 2 pods block the drain on node-1                                             │▐          │
+│           │                                                                                              │▐          │
+│           │  y  confirm   n  cancel   alt+f  force   alt+e  emptyDir                                     │▐          │
+│           ╰──────────────────────────────────────────────────────────────────────────────────────────────╯▐          │
+│            ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀          │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+ staging · shop                                                                                             theme vault
+

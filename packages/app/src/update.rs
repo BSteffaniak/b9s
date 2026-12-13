@@ -119,6 +119,15 @@ impl App {
                 result,
             } => self.on_fetched(purpose, *target, result),
             Msg::ForwardStarted { id, result } => self.forward_started(id, result),
+            Msg::Checked { id, checked } => self.on_checked(id, checked),
+            Msg::Written { write, outcomes } => self.on_written(&write, outcomes),
+            Msg::Followed { id, object } => self.on_followed(id, object.map(|o| *o)),
+            Msg::WriteFetched {
+                purpose,
+                target,
+                result,
+            } => self.on_write_fetched(purpose, *target, result),
+            Msg::Edited { session, result } => self.on_edited(*session, result),
         }
     }
 
@@ -162,6 +171,7 @@ impl App {
             } else {
                 Update::none()
             };
+        let update = update.merge(self.writes_tick());
         // In the background: keep animations going only.
         if !self.terminal_focused {
             return update;

@@ -23,6 +23,9 @@ impl Action {
         if let Some(available) = self.stream_available(app) {
             return available;
         }
+        if let Some(available) = self.write_available(app) {
+            return available;
+        }
         let resources = app.tab == Screen::Resources;
         let graph = app.graph_active();
         let laid_out = graph && app.resources.graph.layout.is_some();
@@ -105,6 +108,47 @@ impl Action {
             // apply; movement, menus and editing are not palette commands.
             _ => false,
         }
+    }
+
+    /// Whether a write (or revealing a Secret) does something right now
+    /// (`None`: not one of those). Writes are hidden when read-only; their
+    /// keys still say why.
+    fn write_available(self, app: &App) -> Option<bool> {
+        let connected = app.cluster.live() && app.tab == Screen::Resources;
+        match self {
+            Self::RevealSecret => {
+                return Some(
+                    connected
+                        && app
+                            .detail_target()
+                            .is_some_and(|t| crate::writes::is(&t.resource, "", "Secret")),
+                );
+            }
+            Self::Delete
+            | Self::Kill
+            | Self::Edit
+            | Self::Scale
+            | Self::RolloutRestart
+            | Self::SetImage
+            | Self::Label
+            | Self::Annotate
+            | Self::TriggerCronJob
+            | Self::Cordon
+            | Self::Uncordon
+            | Self::Drain
+            | Self::Evict => {}
+            _ => return None,
+        }
+        if !connected || app.read_only() {
+            return Some(false);
+        }
+        let targets = app.write_targets();
+        let applies = |t: &crate::writes::Target| crate::write_ui::applies(self, t);
+        Some(if self == Self::Edit {
+            targets.len() == 1 && targets.iter().all(applies)
+        } else {
+            targets.iter().any(applies)
+        })
     }
 
     /// Whether a logs, shell or port-forward action does something right

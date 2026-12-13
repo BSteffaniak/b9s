@@ -533,6 +533,13 @@ pub enum ChoicePurpose {
         /// The containers, by row.
         containers: Vec<String>,
     },
+    /// The container whose image to set, by row (with its image).
+    ImageContainer {
+        /// What to set it on.
+        targets: Vec<crate::writes::Target>,
+        /// The containers and their images, by row.
+        containers: Vec<(String, String)>,
+    },
 }
 
 /// A menu of choices (containers, presets).
@@ -861,6 +868,13 @@ impl App {
                 let container = containers.get(index).cloned();
                 self.request_session(kind, namespace, pod, container)
             }
+            ChoicePurpose::ImageContainer {
+                targets,
+                containers,
+            } => match containers.get(index).cloned() {
+                Some((container, image)) => self.prompt_image(targets, container, &image),
+                None => Update::redraw(),
+            },
         }
     }
 
@@ -995,6 +1009,7 @@ impl App {
         self.modal = Some(Modal::Prompt {
             title: "Save the logs to".to_owned(),
             field: TextField::new("a file path").with_value(&path),
+            purpose: crate::write_ui::PromptFor::SaveLogs,
         });
         Update::redraw()
     }

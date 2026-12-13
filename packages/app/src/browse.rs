@@ -126,27 +126,87 @@ fn newest_first(events: &mut [Object]) {
 /// What a Secret's values show as until revealed.
 pub const MASK: &str = "••••";
 
-/// An object as YAML lines, without `metadata.managedFields`; a Secret's
-/// `data` and `stringData` values masked ([`MASK`]).
+/// Whether `object` is a core Secret.
+fn is_secret(object: &Object) -> bool {
+    object.kind() == Some("Secret") && object.api_version() == Some("v1")
+}
+
+/// A Secret's value, decoded: its text, or `<binary, N bytes>`.
 #[must_use]
-pub fn yaml_lines(object: &Object) -> Vec<String> {
+pub fn secret_value(encoded: &str) -> String {
+    let Ok(bytes) = b9s_kube::models::base64::decode(encoded.trim()) else {
+        return "<not base64>".to_owned();
+    };
+    let len = bytes.len();
+    String::from_utf8(bytes)
+        .ok()
+        .filter(|text| {
+            !text
+                .chars()
+                .any(|c| c.is_control() && c != '\n' && c != '\t')
+        })
+        .unwrap_or_else(|| format!("<binary, {len} bytes>"))
+}
+
+/// A Secret's values, decoded (`data`, then `stringData`), by key.
+#[must_use]
+pub fn secret_values(object: &Object) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (field, encoded) in [("/data", true), ("/stringData", false)] {
+        if let Some(map) = object.pointer(field).and_then(|m| m.as_object()) {
+            for (k, v) in map {
+                let raw = v.as_str().unwrap_or_default();
+                out.push((
+                    k.clone(),
+                    if encoded {
+                        secret_value(raw)
+                    } else {
+                        raw.to_owned()
+                    },
+                ));
+            }
+        }
+    }
+    out
+}
+
+/// An object as YAML lines, without `metadata.managedFields`; a Secret's
+/// `data` and `stringData` values masked ([`MASK`]), or decoded when
+/// `reveal`.
+#[must_use]
+pub fn yaml_lines_with(object: &Object, reveal: bool) -> Vec<String> {
     let mut value = object.value().clone();
     if let Some(meta) = value.get_mut("metadata").and_then(|m| m.as_object_mut()) {
         meta.remove("managedFields");
     }
-    if object.kind() == Some("Secret") && object.api_version() == Some("v1") {
+    let secret = is_secret(object);
+    if secret {
         for field in ["data", "stringData"] {
             if let Some(map) = value.get_mut(field).and_then(|m| m.as_object_mut()) {
                 for v in map.values_mut() {
-                    *v = serde_json::Value::String(MASK.to_owned());
+                    let shown = if !reveal {
+                        MASK.to_owned()
+                    } else if field == "data" {
+                        secret_value(v.as_str().unwrap_or_default())
+                    } else {
+                        v.as_str().unwrap_or_default().to_owned()
+                    };
+                    *v = serde_json::Value::String(shown);
                 }
             }
         }
     }
-    b9s_yaml::to_string(&value)
+    let mut lines: Vec<String> = b9s_yaml::to_string(&value)
         .lines()
         .map(str::to_owned)
-        .collect()
+        .collect();
+    if secret && reveal {
+        lines.insert(
+            0,
+            "# revealed: data decoded (hidden again after 60 s)".to_owned(),
+        );
+    }
+    lines
 }
 
 /// Compare two cells: numbers as numbers, the rest as text.
@@ -910,6 +970,7 @@ impl App {
         if self.resources.detail.key.as_deref() == Some(target.key.as_str()) {
             return Update::none();
         }
+        self.hide_secret();
         let detail = &mut self.resources.detail;
         detail.key = Some(target.key.clone());
         detail.object = Loadable::Loading;
@@ -984,7 +1045,7 @@ impl App {
         }
         self.resources.detail.object = match result {
             Ok(object) => {
-                self.resources.detail.yaml = yaml_lines(&object);
+                self.resources.detail.yaml = yaml_lines_with(&object, self.secret_revealed());
                 Loadable::Ready(*object)
             }
             Err(e) => Loadable::Failed(e),

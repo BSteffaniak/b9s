@@ -3,7 +3,7 @@
 //! Adapted from bdag's `view/modals.rs`: help (generated from the keymap),
 //! scrollable text, the command palette, the layout menu and context menus.
 
-use b9s_theme::color;
+use b9s_theme::{Tone, color};
 use bmux_tui::geometry::Rect;
 use bmux_tui::paint::PaintCx;
 use bmux_tui::style::{Modifier, Style};
@@ -11,10 +11,12 @@ use bmux_tui::text::{Line, Span};
 use bmux_tui_components::uniform_list::UniformList;
 
 use super::strong;
+use crate::actions::{AppAction, Check, Confirm};
 use crate::keymap::{Action, Keymap, Scope, display_key};
 use crate::state::{App, ListKind, ListRegion, Modal};
 use crate::ui;
 use crate::view::pointer;
+use crate::writes::{LineTone, PreviewLine, WriteKind};
 
 /// Help notes for what is not a key binding (the mouse, configuration),
 /// shown at the top of their scope's section.
@@ -75,6 +77,50 @@ pub fn help_lines(keymap: &Keymap) -> Vec<HelpLine> {
     lines
 }
 
+/// What a confirmation lists: its lines, then the dry run (the targets
+/// while it is on its way).
+#[must_use]
+pub fn confirm_body(confirm: &Confirm, tick: u64) -> Vec<PreviewLine> {
+    let mut body = confirm.lines.clone();
+    match &confirm.check {
+        Check::None => {}
+        Check::Pending => {
+            if let AppAction::Write(write) = &confirm.action {
+                if write.targets.len() > 1 {
+                    body.push(PreviewLine::new(
+                        LineTone::Heading,
+                        format!("{} objects:", write.targets.len()),
+                    ));
+                }
+                for target in &write.targets {
+                    body.push(PreviewLine::text(format!("  • {}", target.long_label())));
+                }
+            }
+            body.push(PreviewLine::new(
+                LineTone::Muted,
+                format!("{} Asking the server (dry run)…", ui::spinner(tick)),
+            ));
+        }
+        Check::Done(checked) => {
+            body.push(PreviewLine::new(LineTone::Muted, "The server's dry run:"));
+            body.extend(checked.lines.iter().cloned());
+            if let Some(why) = &checked.blocked {
+                body.push(PreviewLine::new(
+                    LineTone::Error,
+                    format!("Cannot confirm: {why}"),
+                ));
+            }
+        }
+    }
+    body
+}
+
+/// Lines a confirmation lists (for scrolling).
+#[must_use]
+pub fn confirm_len(confirm: &Confirm) -> usize {
+    confirm_body(confirm, 0).len()
+}
+
 /// A footer row: action hints and, at the right, a note.
 struct Footer {
     area: Rect,
@@ -96,6 +142,7 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         _ => {}
     }
     let theme = app.theme;
+    let tick = app.tick;
     let overlay = color(theme.overlay);
     let help = help_lines(&app.keymap);
     let mut footer: Option<Footer> = None;
@@ -113,25 +160,32 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         | Modal::Forward(_) => {}
         Modal::Confirm(confirm) => {
             let protected = confirm.typed.is_some();
-            let h = u16::try_from(confirm.lines.len() + 5 + usize::from(protected) * 2)
-                .unwrap_or(12)
-                .min(stage.height);
-            let area = ui::center(stage, 72.min(stage.width.saturating_sub(4)), h);
+            let body = confirm_body(confirm, tick);
+            let extra = 4 + usize::from(protected) * 3;
+            let h = u16::try_from(body.len() + extra)
+                .unwrap_or(u16::MAX)
+                .min(stage.height.saturating_sub(2))
+                .max(7);
+            let area = ui::center(stage, 96.min(stage.width.saturating_sub(4)), h);
             ui::shadow(cx, area, &theme);
             let title = format!(" {} ", confirm.title);
             app.regions.borrow_mut().modal = Some(area);
             let inner = frame(cx, area, &theme, &title);
+            let rows = usize::from(inner.height).saturating_sub(extra - 2);
+            confirm.scroll = confirm.scroll.min(body.len().saturating_sub(rows));
             let mut y = inner.y;
-            for line in &confirm.lines {
-                let style = if line.contains("PROTECTED") {
-                    theme
-                        .tone_text(b9s_theme::Tone::Error)
-                        .bg(overlay)
-                        .add_modifier(Modifier::BOLD)
-                } else {
-                    theme.text().bg(overlay)
-                };
-                ui::put_str(cx, inner.x, y, inner.width, line, style);
+            for line in body.iter().skip(confirm.scroll).take(rows) {
+                let style = match line.tone {
+                    LineTone::Text => theme.text(),
+                    LineTone::Muted => theme.muted(),
+                    LineTone::Heading => strong(&theme),
+                    LineTone::Warning => theme.tone_text(Tone::Warning),
+                    LineTone::Error => theme.tone_text(Tone::Error).add_modifier(Modifier::BOLD),
+                    LineTone::Added => theme.tone_text(Tone::Success),
+                    LineTone::Removed => theme.tone_text(Tone::Error),
+                }
+                .bg(overlay);
+                ui::put_str(cx, inner.x, y, inner.width, &line.text, style);
                 y += 1;
             }
             y += 1;
@@ -142,7 +196,7 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
                     y,
                     inner.width,
                     &typed.placeholder,
-                    theme.tone_text(b9s_theme::Tone::Warning).bg(overlay),
+                    theme.tone_text(Tone::Warning).bg(overlay),
                 );
                 y += 1;
                 let (mut spans, bar) = ui::field_spans(
@@ -159,21 +213,51 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
                     inner.width.saturating_sub(2),
                     bar,
                 );
-                y += 2;
             }
             let (yes, no) = if protected {
                 (Action::InputSubmit, Action::InputCancel)
             } else {
                 (Action::ConfirmYes, Action::ConfirmNo)
             };
-            let by = y.min(inner.bottom().saturating_sub(1));
+            let mut actions = vec![(yes, "confirm"), (no, "cancel")];
+            if let AppAction::Write(write) = &confirm.action {
+                match &write.kind {
+                    WriteKind::Delete(choice) => {
+                        actions.push((Action::ConfirmPropagation, "propagation"));
+                        if !choice.force {
+                            actions.push((Action::ConfirmGrace, "grace"));
+                        }
+                        actions.push((Action::ConfirmForce, "force"));
+                    }
+                    WriteKind::Drain(_) => {
+                        actions.push((Action::ConfirmForce, "force"));
+                        actions.push((Action::ConfirmEmptyDir, "emptyDir"));
+                    }
+                    _ => {}
+                }
+            }
+            let note = if body.len() > rows {
+                format!(
+                    "{}–{} of {} ",
+                    confirm.scroll + 1,
+                    (confirm.scroll + rows).min(body.len()),
+                    body.len()
+                )
+            } else {
+                String::new()
+            };
             footer = Some(Footer {
-                area: Rect::new(inner.x.saturating_sub(1), by, inner.width, 1),
-                actions: vec![(yes, "confirm"), (no, "cancel")],
-                note: String::new(),
+                area: Rect::new(
+                    inner.x.saturating_sub(1),
+                    inner.bottom().saturating_sub(1),
+                    inner.width,
+                    1,
+                ),
+                actions,
+                note,
             });
         }
-        Modal::Prompt { title, field } => {
+        Modal::Prompt { title, field, .. } => {
             let area = ui::center(stage, 84.min(stage.width.saturating_sub(4)), 5);
             ui::shadow(cx, area, &theme);
             app.regions.borrow_mut().modal = Some(area);

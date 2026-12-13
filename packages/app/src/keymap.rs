@@ -51,6 +51,21 @@
 //!   gives the keyboard back to b9s; `alt+[` and `alt+]` switch sessions.
 //! * On the port-forwards screen: `x` stops, `R` restarts, `y` copies the
 //!   URL, `o` opens it in the browser.
+//! * Writes (each previews the server's dry run and asks first; see
+//!   `actions`), on the marked rows or graph marks when there are any:
+//!   `ctrl+d` (or `delete`) deletes and `ctrl+k` kills (force, grace 0), as
+//!   in k9s; `e` edits in `$EDITOR`; `alt+s` scales (k9s's `s` is the shell
+//!   here, `S` the mark range); `R` restarts a rollout; `i` sets an image;
+//!   `alt+l` labels and `alt+a` annotates; `t` runs a `CronJob` now (in the
+//!   graph `t` traces, so it comes from the palette or the right-click menu
+//!   there); `c` cordons and `u` uncordons a Node, `alt+d` drains it;
+//!   `alt+e` evicts a pod; `x` reveals a Secret (k9s's decode). The
+//!   resources scope wins over moving around, so `ctrl+d` deletes on a
+//!   table instead of moving half a page (`pgdn` still pages; elsewhere
+//!   `ctrl+d` still moves half a page). In a confirmation, `alt+p` cycles a
+//!   delete's propagation, `alt+g` its grace period, `alt+f` toggles force
+//!   (a delete's or a drain's), `alt+e` a drain's emptyDir data, and the
+//!   arrows and page keys scroll a long list.
 //! * `r` refreshes now, and retries after an error.
 //! * `V` switches between the table and the graph. In the graph, as in
 //!   bdag: `hjkl` move to the nearest object, `HJKL` pan, `+`/`-` zoom,
@@ -91,6 +106,8 @@ pub enum Scope {
     ListMenu,
     /// Yes/no confirmations.
     Confirm,
+    /// Every confirmation (typed ones too): a write's options, scrolling.
+    ConfirmOptions,
     /// Dialogs with several fields (the port-forward dialog).
     Dialog,
     /// Scrollable text (help, descriptions).
@@ -111,7 +128,7 @@ pub enum Scope {
 
 impl Scope {
     /// Every scope, in help order.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Global,
         Self::Navigation,
         Self::Resources,
@@ -122,6 +139,7 @@ impl Scope {
         Self::Menu,
         Self::ListMenu,
         Self::Confirm,
+        Self::ConfirmOptions,
         Self::Dialog,
         Self::Pager,
         Self::Appearance,
@@ -146,6 +164,7 @@ impl Scope {
             Self::Menu => "menu",
             Self::ListMenu => "list-menu",
             Self::Confirm => "confirm",
+            Self::ConfirmOptions => "confirm-options",
             Self::Dialog => "dialog",
             Self::Pager => "pager",
             Self::Appearance => "appearance",
@@ -171,6 +190,7 @@ impl Scope {
             Self::Menu => "Menus and pickers",
             Self::ListMenu => "Menus without a text box",
             Self::Confirm => "Confirmations",
+            Self::ConfirmOptions => "Confirmation options (typed confirmations too)",
             Self::Dialog => "Dialogs",
             Self::Pager => "Scrollable text",
             Self::Appearance => "Appearance picker",
@@ -322,6 +342,20 @@ actions! {
     Shell => Resources, "shell", "shell", "Open a shell in the pod (kubectl exec -it)", "exec terminal bash sh console", true, ["s"];
     Attach => Resources, "attach", "attach", "Attach to the pod's main process (kubectl attach -it)", "console tty stdin", true, ["a"];
     PortForward => Resources, "port-forward", "forward", "Forward a local port to the pod, service or workload", "pf tunnel kubectl port-forward", true, ["f"];
+    Delete => Resources, "delete", "delete", "Delete the resource (or the marked ones)", "remove rm destroy kubectl delete", true, ["ctrl+d", "delete"];
+    Kill => Resources, "kill", "kill", "Force-delete: grace period 0, without waiting for it to stop", "force delete kill now", true, ["ctrl+k"];
+    Edit => Resources, "edit", "edit", "Edit the resource in $EDITOR (kubectl edit)", "change modify vim yaml kubectl edit", true, ["e"];
+    Scale => Resources, "scale", "scale", "Scale the workload (replicas)", "replicas size kubectl scale", true, ["alt+s"];
+    RolloutRestart => Resources, "restart", "restart", "Restart the workload's pods (kubectl rollout restart)", "rollout redeploy bounce", true, ["shift+r"];
+    SetImage => Resources, "set-image", "set image", "Set a container's image (kubectl set image)", "image tag version deploy", true, ["i"];
+    Label => Resources, "label", "label", "Add or remove labels (key=value, key-)", "labels tag kubectl label", true, ["alt+l"];
+    Annotate => Resources, "annotate", "annotate", "Add or remove annotations (key=value, key-)", "annotations note kubectl annotate", true, ["alt+a"];
+    TriggerCronJob => Resources, "trigger", "trigger", "Run the `CronJob` now (kubectl create job --from=cronjob)", "cronjob run job now", true, ["t"];
+    Cordon => Resources, "cordon", "cordon", "Cordon the node (unschedulable)", "node unschedulable kubectl cordon", true, ["c"];
+    Uncordon => Resources, "uncordon", "uncordon", "Uncordon the node (schedulable again)", "node schedulable kubectl uncordon", true, ["u"];
+    Drain => Resources, "drain", "drain", "Drain the node: cordon it and evict its pods", "node evict maintenance kubectl drain", true, ["alt+d"];
+    Evict => Resources, "evict", "evict", "Evict the pod (its disruption budgets allowing)", "pod eviction pdb", true, ["alt+e"];
+    RevealSecret => Resources, "reveal", "reveal", "Show the Secret's values for 60 s (this Secret only)", "decode secret base64 show unmask", true, ["x"];
 
     // Graph
     GraphLeft => Graph, "left", "move", "Move to the nearest object to the left", "", false, ["h", "left"];
@@ -391,6 +425,14 @@ actions! {
     // Confirmations
     ConfirmYes => Confirm, "yes", "confirm", "Confirm", "", false, ["y", "enter"];
     ConfirmNo => Confirm, "no", "cancel", "Cancel", "", false, ["n", "escape", "q"];
+    ConfirmScrollUp => ConfirmOptions, "up", "scroll", "Scroll the list up", "", false, ["up"];
+    ConfirmScrollDown => ConfirmOptions, "down", "scroll", "Scroll the list down", "", false, ["down"];
+    ConfirmPageUp => ConfirmOptions, "page-up", "page up", "Scroll the list up a page", "", false, ["pageup"];
+    ConfirmPageDown => ConfirmOptions, "page-down", "page down", "Scroll the list down a page", "", false, ["pagedown"];
+    ConfirmPropagation => ConfirmOptions, "propagation", "propagation", "A delete's propagation: Background, Foreground, Orphan", "", false, ["alt+p"];
+    ConfirmGrace => ConfirmOptions, "grace", "grace", "A delete's grace period: the object's own, 1 s, 10 s, 30 s, 120 s", "", false, ["alt+g"];
+    ConfirmForce => ConfirmOptions, "force", "force", "Force: a delete with grace period 0, or a drain of unmanaged pods", "", false, ["alt+f"];
+    ConfirmEmptyDir => ConfirmOptions, "empty-dir", "emptyDir", "A drain: evict pods with emptyDir volumes (their data is lost)", "", false, ["alt+e"];
     DialogNextField => Dialog, "next-field", "next field", "The next field", "", false, ["tab"];
     DialogPreviousField => Dialog, "previous-field", "previous field", "The previous field", "", false, ["shift+tab"];
 

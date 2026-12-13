@@ -137,6 +137,13 @@ pub fn status_tone(text: &str) -> Option<Tone> {
 /// Describe `object` as of `now`.
 #[must_use]
 pub fn describe(object: &Object, now: Timestamp) -> Vec<Line> {
+    describe_with(object, now, false)
+}
+
+/// Describe `object` as of `now`; a Secret's values decoded when `reveal`
+/// (else their sizes only, as kubectl shows them).
+#[must_use]
+pub fn describe_with(object: &Object, now: Timestamp, reveal: bool) -> Vec<Line> {
     let mut d = Describer {
         lines: Vec::new(),
         now,
@@ -151,6 +158,7 @@ pub fn describe(object: &Object, now: Timestamp) -> Vec<Line> {
         "Job" => d.job(v),
         "CronJob" => d.cronjob(v),
         "Event" => d.event(v),
+        "Secret" => d.secret(object, reveal),
         _ => d.conditions(v),
     }
     d.lines
@@ -193,6 +201,43 @@ struct Describer {
 }
 
 impl Describer {
+    /// A Secret's type and data: sizes, or the values when revealed.
+    fn secret(&mut self, object: &Object, reveal: bool) {
+        self.opt(0, "Type", text(object.value(), "/type"));
+        self.section(if reveal { "Data (revealed)" } else { "Data" });
+        if reveal {
+            let values = crate::browse::secret_values(object);
+            if values.is_empty() {
+                self.item(1, "(none)", Some(Tone::Muted));
+            }
+            for (key, value) in values {
+                self.field(1, &key, value);
+            }
+            return;
+        }
+        let mut any = false;
+        for (field, encoded) in [("/data", true), ("/stringData", false)] {
+            for (key, raw) in object
+                .pointer(field)
+                .and_then(Value::as_object)
+                .into_iter()
+                .flatten()
+            {
+                let raw = raw.as_str().unwrap_or_default();
+                let size = if encoded {
+                    b9s_kube::models::base64::decode(raw.trim()).map_or(0, |b| b.len())
+                } else {
+                    raw.len()
+                };
+                self.field(1, key, format!("{size} bytes"));
+                any = true;
+            }
+        }
+        if !any {
+            self.item(1, "(none)", Some(Tone::Muted));
+        }
+    }
+
     fn section(&mut self, title: &str) {
         self.lines.push(Line::Section(title.to_owned()));
     }

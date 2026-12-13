@@ -670,7 +670,7 @@ fn protected_contexts_need_the_name_typed_for_a_shell() {
         panic!("a confirmation");
     };
     assert!(confirm.typed.is_some());
-    assert!(confirm.lines.iter().any(|l| l.contains("PROTECTED")));
+    assert!(confirm.lines.iter().any(|l| l.text.contains("PROTECTED")));
     assert!(app.shell.is_none());
     let text = screen(&mut app, W, H);
     assert!(text.contains("type prod to confirm"), "{text}");

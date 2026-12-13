@@ -59,7 +59,19 @@ fn resource(
         singular: kind.to_ascii_lowercase(),
         short_names: short.iter().map(|s| (*s).to_owned()).collect(),
         namespaced,
-        verbs: vec!["get".to_owned(), "list".to_owned(), "watch".to_owned()],
+        verbs: [
+            "get",
+            "list",
+            "watch",
+            "create",
+            "update",
+            "patch",
+            "delete",
+            "deletecollection",
+        ]
+        .iter()
+        .map(|v| (*v).to_owned())
+        .collect(),
         categories: Vec::new(),
     }
 }

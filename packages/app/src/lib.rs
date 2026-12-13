@@ -33,6 +33,9 @@
 //!   port-forwards (their dialog and screen).
 //! * [`actions`]: preview → confirm → execute for what acts on the
 //!   cluster (typed confirmation in protected contexts).
+//! * [`writes`], [`write_ui`]: writes: the requests behind them (the seam
+//!   to the cluster, a trait tests fake), their dry runs and results, the
+//!   editor round trip, following rollouts, revealing Secrets.
 //! * `view`: pure rendering onto a bmux `PaintCx`.
 //! * `program`: the runtime loop, terminal guard, input, tick.
 
@@ -73,6 +76,8 @@ mod tasks;
 pub mod ui;
 mod update;
 mod view;
+pub mod write_ui;
+pub mod writes;
 
 pub use program::{TuiError, run};
 pub use state::{App, Launch};
@@ -111,3 +116,5 @@ mod snapshots;
 mod stream_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod write_tests;

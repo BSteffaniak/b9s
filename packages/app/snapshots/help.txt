@@ -15,22 +15,22 @@
 │           │  s            Open a shell in the pod (kubectl exec -it)                                     │           │
 │           │  a            Attach to the pod's main process (kubectl attach -it)                          │           │
 │           │  f            Forward a local port to the pod, service or workload                           │           │
-│      Nothi│                                                                                              │           │
-│           │ Graph ────────────────────────────────────────────────────────────────────────────────────── │           │
-│     Waitin│  h  ←         Move to the nearest object to the left                                         │t          │
-│        con│  l  →         Move to the nearest object to the right                                        │           │
-│           │  k  ↑         Move to the nearest object above                                               │           │
-│           │  j  ↓         Move to the nearest object below                                               │           │
-│           │  H  shift+l…  Pan left                                                                       │           │
-│           │  L  shift+r…  Pan right                                                                      │           │
-│           │  K  shift+u…  Pan up                                                                         │           │
-│           │  J  shift+d…  Pan down                                                                       │           │
-│           │  +  =         Zoom in                                                                        │           │
-│           │  -  _         Zoom out                                                                       │           │
-│           │  0            Fit the whole graph                                                            │           │
-│           │  .            Focus the selection (again for full detail); with none, fit the marked objects │           │
-│           │  F            Fit the selection's lineage                                                    │           │
-│           │   j  scroll   ^D  page   q  close                                                     80/189 │           │
+│      Nothi│  ^D  delete   Delete the resource (or the marked ones)                                       │           │
+│           │  ^K           Force-delete: grace period 0, without waiting for it to stop                   │           │
+│     Waitin│  e            Edit the resource in $EDITOR (kubectl edit)                                    │t          │
+│        con│  alt+s        Scale the workload (replicas)                                                  │           │
+│           │  R            Restart the workload's pods (kubectl rollout restart)                          │           │
+│           │  i            Set a container's image (kubectl set image)                                    │           │
+│           │  alt+l        Add or remove labels (key=value, key-)                                         │           │
+│           │  alt+a        Add or remove annotations (key=value, key-)                                    │           │
+│           │  t            Run the `CronJob` now (kubectl create job --from=cronjob)                      │           │
+│           │  c            Cordon the node (unschedulable)                                                │           │
+│           │  u            Uncordon the node (schedulable again)                                          │           │
+│           │  alt+d        Drain the node: cordon it and evict its pods                                   │           │
+│           │  alt+e        Evict the pod (its disruption budgets allowing)                                │           │
+│           │  x            Show the Secret's values for 60 s (this Secret only)                           │           │
+│           │                                                                                              │           │
+│           │   j  scroll   ^D  page   q  close                                                     80/213 │           │
 ╰───────────╰──────────────────────────────────────────────────────────────────────────────────────────────╯───────────╯
  staging · shop                                                                                             theme vault
 

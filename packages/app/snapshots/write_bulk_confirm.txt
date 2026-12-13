@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ deployments · shop · 3 · ✓ 3 marked · 0s┤ ▾ ⤢ ├╮╭ ≡ web ─────────────────────────────────╮
+│   all namespaces       ││   NAME    READY    AGE                           ││ d Describe  Y YAML  E Events           │
+│   default              ││ ✓ api     1/1      3d                            ││                                        │
+│   kube-system          ││ ✓ cart    1/1      3d                            ││ ⠋ Loading…                             │
+│   payments             ││ ✓ web     1/1      3d                            ││                                        │
+│ ● shop                 ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│           ╭  Delete 3 objects  ──────────────────────────────────────────────────────────────────────────╮           │
+│           │ context: staging                                                                             │▐          │
+│           │ propagation: Background · grace period: the object's own                                     │▐          │
+│           │ This cannot be undone.                                                                       │▐          │
+│           │ The server's dry run:                                                                        │▐          │
+│           │ shop/deployment/api                                                                          │▐          │
+│           │   0 pods owned: deleted with it (in the background)                                          │▐          │
+│           │ shop/deployment/cart                                                                         │▐          │
+│           │   0 pods owned: deleted with it (in the background)                                          │▐          │
+│           │ shop/deployment/web                                                                          │▐          │
+│           │   0 pods owned: deleted with it (in the background)                                          │▐          │
+│           │                                                                                              │▐          │
+│           │  y  confirm   n  cancel   alt+p  propagation   alt+g  grace   alt+f  force                   │▐          │
+│           ╰──────────────────────────────────────────────────────────────────────────────────────────────╯▐          │
+│            ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀          │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+ staging · shop                                                                                             theme vault
+

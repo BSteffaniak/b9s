@@ -4,23 +4,37 @@
 //! [`preview`] checks an [`AppAction`] against what the app knows (the
 //! read-only flag, the context's settings) and describes it; then
 //! [`App::request_action`] either runs it at once or opens a
-//! [`Modal::Confirm`] that lists what will happen. How much a confirmation
-//! asks is the action's [`Confirmation`] in the context: protected contexts
-//! need their name typed for anything that can change the cluster (shells
-//! today, the writes of the next milestone), a plain yes/no for what only
-//! reads (port-forwards). `--read-only` (or a context's `read_only`)
-//! refuses shells and writes outright.
+//! [`Modal::Confirm`] that lists what will happen.
 //!
-//! Nothing here talks to the network: executing an action returns the
-//! runtime work ([`App::execute`]).
+//! How much a confirmation asks ([`AppAction::confirmation`]):
+//!
+//! | action | unprotected context | protected context |
+//! |---|---|---|
+//! | writes (delete, scale, restart, edit, set image, label, annotate, trigger, cordon, drain, evict) | yes/no, after the server's dry run | the context's name typed |
+//! | a shell or attach (anything can run in it) | runs at once | the context's name typed |
+//! | a port-forward, revealing a Secret | runs at once | yes/no |
+//! | copying a revealed Secret, reopening a conflicting edit | yes/no | yes/no |
+//!
+//! Every write asks, even in an unprotected context: what it does is only
+//! known once the server has answered its dry run (`dryRun=All`), and the
+//! confirmation shows that answer: `replicas 3 → 5`, the pods a delete
+//! cascades to, a drain's plan, an edit's diff. A refusal in the dry run is
+//! shown and blocks confirming. Destructive writes (delete, drain, evict,
+//! and force above all) add a warning. `--read-only` (or a context's
+//! `read_only`) refuses writes and shells outright, with a toast that says
+//! why.
+//!
+//! Nothing here talks to the network: the dry run and the write are
+//! runtime commands over [`crate::writes`].
 
 use b9s_theme::Tone;
-use bmux_tui_runtime::Update;
+use bmux_tui_runtime::{Command, Update};
 
 use crate::field::TextField;
 use crate::msg::Msg;
 use crate::state::{App, Modal};
 use crate::streams::{ExecPlan, ForwardPlan, SessionKind};
+use crate::writes::{LineTone, PreviewLine, Target, Write, WriteKind};
 
 /// Something b9s does to the cluster when asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +43,22 @@ pub enum AppAction {
     Session(ExecPlan),
     /// Forward a local port.
     Forward(ForwardPlan),
+    /// Change the cluster.
+    Write(Write),
+    /// Show a Secret's values in the detail for a while.
+    Reveal {
+        /// The detail's key for the Secret.
+        key: String,
+        /// `secret/web-tls`.
+        name: String,
+    },
+    /// Copy a revealed Secret's values to the clipboard.
+    CopySecret {
+        /// `secret/web-tls`.
+        name: String,
+    },
+    /// Open an object again in the editor, as the server has it now.
+    Reopen(Target),
 }
 
 /// How much a confirmation asks.
@@ -48,20 +78,37 @@ pub struct Preview {
     /// Title (`Open a shell in web-7d9f-abcde`).
     pub title: String,
     /// Details, one per line.
-    pub lines: Vec<String>,
+    pub lines: Vec<PreviewLine>,
+}
+
+/// Where a write's dry run is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Check {
+    /// Nothing to check (not a write).
+    None,
+    /// Asked; waiting for the server.
+    Pending,
+    /// The server answered.
+    Done(crate::writes::Checked),
 }
 
 /// An open confirmation.
 #[derive(Debug)]
 pub struct Confirm {
+    /// Which confirmation (dry runs for older ones are dropped).
+    pub id: u64,
     /// The action.
     pub action: AppAction,
     /// Title.
     pub title: String,
     /// What will happen.
-    pub lines: Vec<String>,
+    pub lines: Vec<PreviewLine>,
+    /// The server's dry run.
+    pub check: Check,
     /// The context's name, typed (protected contexts).
     pub typed: Option<TextField>,
+    /// Lines scrolled (long lists).
+    pub scroll: usize,
 }
 
 impl AppAction {
@@ -71,20 +118,99 @@ impl AppAction {
     pub const fn writes(&self) -> bool {
         match self {
             // A shell can run anything in the container.
-            Self::Session(_) => true,
-            Self::Forward(_) => false,
+            Self::Session(_) | Self::Write(_) => true,
+            Self::Forward(_) | Self::Reveal { .. } | Self::CopySecret { .. } | Self::Reopen(_) => {
+                false
+            }
         }
     }
 
     /// How much confirming it asks in a context.
     #[must_use]
     pub const fn confirmation(&self, protected: bool) -> Confirmation {
-        match (protected, self.writes()) {
-            (false, _) => Confirmation::None,
-            (true, true) => Confirmation::Typed,
-            (true, false) => Confirmation::YesNo,
+        match (self, protected) {
+            (Self::Write(_), false) | (Self::CopySecret { .. } | Self::Reopen(_), _) => {
+                Confirmation::YesNo
+            }
+            (Self::Write(_) | Self::Session(_), true) => Confirmation::Typed,
+            (Self::Forward(_) | Self::Reveal { .. }, true) => Confirmation::YesNo,
+            (Self::Session(_) | Self::Forward(_) | Self::Reveal { .. }, false) => {
+                Confirmation::None
+            }
         }
     }
+}
+
+/// Why writes are refused here, if they are.
+#[must_use]
+pub fn refusal(app: &App) -> Option<String> {
+    if app.read_only() {
+        let why = if app.read_only_flag {
+            "--read-only"
+        } else {
+            "its read_only setting"
+        };
+        return Some(format!(
+            "{} is read-only ({why}): nothing is changed",
+            app.context_label()
+        ));
+    }
+    if app.cluster.client.is_none() && app.api.is_none() {
+        return Some("not connected".to_owned());
+    }
+    None
+}
+
+/// The lines a write's confirmation starts with: what it is, and warnings.
+fn write_lines(write: &Write) -> Vec<PreviewLine> {
+    let mut lines = Vec::new();
+    match &write.kind {
+        WriteKind::Delete(choice) => {
+            lines.push(PreviewLine::text(choice.describe()));
+            if choice.force {
+                lines.push(PreviewLine::new(
+                    LineTone::Error,
+                    "FORCE: removed from the API at once, without waiting for its containers to stop; they may keep running on their nodes",
+                ));
+            }
+        }
+        WriteKind::Drain(options) => {
+            let on = |b: bool| if b { "on" } else { "off" };
+            lines.push(PreviewLine::text(format!(
+                "force: {} · delete emptyDir data: {}",
+                on(options.force),
+                on(options.delete_empty_dir_data)
+            )));
+        }
+        WriteKind::Meta {
+            annotations,
+            changes,
+        } => {
+            let field = if *annotations {
+                "annotations"
+            } else {
+                "labels"
+            };
+            lines.push(PreviewLine::text(format!(
+                "{field}: {}",
+                changes
+                    .iter()
+                    .map(|(k, v)| v
+                        .as_ref()
+                        .map_or_else(|| format!("{k}-"), |v| format!("{k}={v}")))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )));
+        }
+        _ => {}
+    }
+    if write.kind.destructive() {
+        lines.push(PreviewLine::new(
+            LineTone::Warning,
+            "This cannot be undone.",
+        ));
+    }
+    lines
 }
 
 /// Check and describe an action.
@@ -93,45 +219,46 @@ impl AppAction {
 ///
 /// Why it cannot run (read-only, not connected).
 pub fn preview(app: &App, action: &AppAction) -> Result<Preview, String> {
-    if action.writes() && app.read_only() {
-        return Err(format!(
-            "{} is read-only (--read-only or its read_only setting)",
-            app.context_label()
-        ));
+    if action.writes()
+        && let Some(why) = refusal(app)
+    {
+        return Err(why);
     }
-    if app.cluster.client.is_none() {
+    if app.cluster.client.is_none() && app.api.is_none() {
         return Err("not connected".to_owned());
     }
-    let context = format!(
-        "context: {}{}",
-        app.context_label(),
-        if app.context.protected {
-            "  (PROTECTED)"
-        } else {
-            ""
-        }
-    );
+    let context = if app.context.protected {
+        PreviewLine::new(
+            LineTone::Error,
+            format!("context: {}  (PROTECTED)", app.context_label()),
+        )
+    } else {
+        PreviewLine::text(format!("context: {}", app.context_label()))
+    };
     Ok(match action {
         AppAction::Session(plan) => {
             let mut lines = vec![
                 context,
-                format!("namespace: {}", plan.namespace),
-                format!(
+                PreviewLine::text(format!("namespace: {}", plan.namespace)),
+                PreviewLine::text(format!(
                     "pod: {}{}",
                     plan.pod,
                     plan.container
                         .as_ref()
                         .map_or_else(String::new, |c| format!("  container: {c}"))
-                ),
+                )),
             ];
             let title = match plan.kind {
                 SessionKind::Exec => {
-                    lines.push(format!("runs: {}", plan.command.join(" ")));
-                    lines.push("Anything typed runs in the container.".to_owned());
+                    lines.push(PreviewLine::text(format!(
+                        "runs: {}",
+                        plan.command.join(" ")
+                    )));
+                    lines.push(PreviewLine::text("Anything typed runs in the container."));
                     format!("Open a shell in {}", plan.pod)
                 }
                 SessionKind::Attach => {
-                    lines.push("Keys go to its main process.".to_owned());
+                    lines.push(PreviewLine::text("Keys go to its main process."));
                     format!("Attach to {}", plan.pod)
                 }
             };
@@ -141,8 +268,44 @@ pub fn preview(app: &App, action: &AppAction) -> Result<Preview, String> {
             title: format!("Forward {}", crate::forwards::forward_label(plan)),
             lines: vec![
                 context,
-                format!("namespace: {}", plan.namespace),
-                format!("listen on: {}", plan.local),
+                PreviewLine::text(format!("namespace: {}", plan.namespace)),
+                PreviewLine::text(format!("listen on: {}", plan.local)),
+            ],
+        },
+        AppAction::Write(write) => {
+            let mut lines = vec![context];
+            lines.extend(write_lines(write));
+            Preview {
+                title: write.title(),
+                lines,
+            }
+        }
+        AppAction::Reveal { name, .. } => Preview {
+            title: format!("Reveal {name}"),
+            lines: vec![
+                context,
+                PreviewLine::text(
+                    "Its values show in the detail for 60 seconds, or until the selection changes.",
+                ),
+                PreviewLine::text("They are not written anywhere."),
+            ],
+        },
+        AppAction::CopySecret { name } => Preview {
+            title: format!("Copy {name}'s values"),
+            lines: vec![
+                context,
+                PreviewLine::new(
+                    LineTone::Warning,
+                    "The decoded values go to the system clipboard (other programs can read it).",
+                ),
+            ],
+        },
+        AppAction::Reopen(target) => Preview {
+            title: format!("{} changed on the server", target.label()),
+            lines: vec![
+                context,
+                PreviewLine::text("It changed since you opened it, so your edit was not applied."),
+                PreviewLine::text("Open it again as the server has it now?"),
             ],
         },
     })
@@ -150,7 +313,7 @@ pub fn preview(app: &App, action: &AppAction) -> Result<Preview, String> {
 
 impl App {
     /// Preview an action, then run it or open its confirmation (or explain
-    /// why not).
+    /// why not). A write's confirmation asks the server for a dry run.
     pub fn request_action(&mut self, action: AppAction) -> Update<Msg> {
         let preview = match preview(self, &action) {
             Ok(preview) => preview,
@@ -167,21 +330,86 @@ impl App {
                 self.context_label()
             ))),
         };
-        self.modal = Some(Modal::Confirm(Confirm {
+        let id = self.next_stream();
+        let (check, update) = match &action {
+            AppAction::Write(write) => (Check::Pending, self.dry_run(id, write.clone())),
+            _ => (Check::None, Update::none()),
+        };
+        self.modal = Some(Modal::Confirm(Box::new(Confirm {
+            id,
             action,
             title: preview.title,
             lines: preview.lines,
+            check,
             typed,
-        }));
-        Update::redraw()
+            scroll: 0,
+        })));
+        update.merge(Update::redraw())
     }
 
-    /// The confirmation's yes: run the action if the typed name matches.
+    /// Ask the server to dry-run `write` for confirmation `id`.
+    fn dry_run(&self, id: u64, write: Write) -> Update<Msg> {
+        let Some(api) = self.write_api() else {
+            return Update::none();
+        };
+        Update::none().with_command(Command::concurrent(async move {
+            let checked = crate::writes::check(api.as_ref(), &write).await;
+            Some(Msg::Checked { id, checked })
+        }))
+    }
+
+    /// A dry run finished.
+    pub fn on_checked(&mut self, id: u64, checked: crate::writes::Checked) -> Update<Msg> {
+        match self.modal.as_mut() {
+            Some(Modal::Confirm(confirm)) if confirm.id == id => {
+                confirm.check = Check::Done(checked);
+                Update::redraw()
+            }
+            _ => Update::none(),
+        }
+    }
+
+    /// Change the open write's options (and ask for a new dry run).
+    pub fn change_write(&mut self, change: impl FnOnce(&mut WriteKind) -> bool) -> Update<Msg> {
+        let id = self.next_stream();
+        let Some(Modal::Confirm(confirm)) = self.modal.as_mut() else {
+            return Update::none();
+        };
+        let AppAction::Write(write) = &mut confirm.action else {
+            return Update::none();
+        };
+        if !change(&mut write.kind) {
+            return Update::none();
+        }
+        let write = write.clone();
+        let mut lines = vec![confirm.lines[0].clone()];
+        lines.extend(write_lines(&write));
+        confirm.lines = lines;
+        confirm.title = write.title();
+        confirm.id = id;
+        confirm.check = Check::Pending;
+        self.dry_run(id, write).merge(Update::redraw())
+    }
+
+    /// The confirmation's yes: run the action if the dry run allows it and
+    /// the typed name matches.
     pub fn confirm_action(&mut self) -> Update<Msg> {
         let context = self.context_label().to_owned();
         let Some(Modal::Confirm(confirm)) = self.modal.as_ref() else {
             return Update::none();
         };
+        match &confirm.check {
+            Check::Pending => {
+                self.toast(Tone::Info, "Waiting for the server's dry run…");
+                return Update::redraw();
+            }
+            Check::Done(checked) if checked.blocked.is_some() => {
+                let why = checked.blocked.clone().unwrap_or_default();
+                self.toast(Tone::Warning, format!("Cannot confirm: {why}"));
+                return Update::redraw();
+            }
+            _ => {}
+        }
         if let Some(typed) = &confirm.typed
             && typed.value().trim() != context
         {
@@ -207,6 +435,10 @@ impl App {
         match action {
             AppAction::Session(plan) => self.start_session(plan),
             AppAction::Forward(plan) => self.start_forward(plan),
+            AppAction::Write(write) => self.start_write(write),
+            AppAction::Reveal { key, name } => self.reveal(key, &name),
+            AppAction::CopySecret { name } => self.copy_secret(&name),
+            AppAction::Reopen(target) => self.start_edit(target),
         }
     }
 }
@@ -235,5 +467,17 @@ mod tests {
             local_auto: true,
         });
         assert_eq!(forward.confirmation(true), Confirmation::YesNo);
+        let write = AppAction::Write(Write {
+            kind: WriteKind::Restart,
+            targets: Vec::new(),
+        });
+        assert_eq!(write.confirmation(false), Confirmation::YesNo);
+        assert_eq!(write.confirmation(true), Confirmation::Typed);
+        let reveal = AppAction::Reveal {
+            key: "k".to_owned(),
+            name: "secret/x".to_owned(),
+        };
+        assert_eq!(reveal.confirmation(false), Confirmation::None);
+        assert_eq!(reveal.confirmation(true), Confirmation::YesNo);
     }
 }
