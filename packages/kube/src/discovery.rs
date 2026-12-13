@@ -138,6 +138,36 @@ pub fn parse_resource_list(doc: &Value) -> Vec<ApiResource> {
         .collect()
 }
 
+/// The resource `name` means, as kubectl resolves it.
+///
+/// `name` is a plural, singular, kind, short name or `plural.group`, after
+/// `aliases` (b9s's `[aliases]`, alias → name) are applied. When several groups define the name, the core
+/// group wins, then the built-in Kubernetes groups, then the rest by group
+/// name, so `events` is `v1/events` and not `events.k8s.io`.
+#[must_use]
+pub fn find<'a>(
+    resources: &'a [ApiResource],
+    name: &str,
+    aliases: &std::collections::BTreeMap<String, String>,
+) -> Option<&'a ApiResource> {
+    let lower = name.trim().to_ascii_lowercase();
+    let name = aliases.get(&lower).map_or(lower.as_str(), String::as_str);
+    resources
+        .iter()
+        .filter(|r| r.matches_name(name))
+        .min_by_key(|r| (group_rank(&r.group), r.group.clone()))
+}
+
+/// Lower is preferred: core, then the groups Kubernetes itself serves.
+fn group_rank(group: &str) -> u8 {
+    match group {
+        "" => 0,
+        "apps" | "batch" | "autoscaling" | "policy" | "networking.k8s.io" => 1,
+        g if g.ends_with(".k8s.io") => 2,
+        _ => 3,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -210,5 +240,36 @@ mod tests {
         assert_eq!(res[0].short_names, ["po"]);
         let apps = json!({"groupVersion": "apps/v1", "resources": [{"name": "deployments", "kind": "Deployment", "namespaced": true}]});
         assert_eq!(parse_resource_list(&apps)[0].api_version(), "apps/v1");
+    }
+
+    #[test]
+    fn find_prefers_core_then_kubernetes_groups_and_applies_aliases() {
+        let resource = |group: &str, plural: &str, kind: &str, short: &[&str]| ApiResource {
+            group: group.to_owned(),
+            version: "v1".to_owned(),
+            kind: kind.to_owned(),
+            plural: plural.to_owned(),
+            singular: String::new(),
+            short_names: short.iter().map(|s| (*s).to_owned()).collect(),
+            namespaced: true,
+            verbs: Vec::new(),
+            categories: Vec::new(),
+        };
+        let resources = vec![
+            resource("events.k8s.io", "events", "Event", &["ev"]),
+            resource("example.com", "events", "Event", &[]),
+            resource("", "events", "Event", &["ev"]),
+            resource("apps", "deployments", "Deployment", &["deploy"]),
+        ];
+        let none = std::collections::BTreeMap::new();
+        assert_eq!(find(&resources, "ev", &none).unwrap().group, "");
+        assert_eq!(
+            find(&resources, "events.example.com", &none).unwrap().group,
+            "example.com"
+        );
+        assert_eq!(find(&resources, "Deploy", &none).unwrap().plural, "deployments");
+        let aliases = [("dp".to_owned(), "deployments".to_owned())].into();
+        assert_eq!(find(&resources, "dp", &aliases).unwrap().plural, "deployments");
+        assert!(find(&resources, "nope", &none).is_none());
     }
 }

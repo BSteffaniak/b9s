@@ -14,6 +14,8 @@ version.workspace    = true
 anyhow        = { workspace = true }
 b9s_app       = { workspace = true }
 b9s_config    = { workspace = true }
+b9s_kube      = { workspace = true }
+b9s_yaml      = { workspace = true }
 clap          = { workspace = true }
 serde_json    = { workspace = true }
 switchy_async = { workspace = true, features = ["rt-multi-thread"] }
@@ -31,5 +33,7 @@ default = []
 fail-on-warnings = [
     "b9s_app/fail-on-warnings",
     "b9s_config/fail-on-warnings",
+    "b9s_kube/fail-on-warnings",
+    "b9s_yaml/fail-on-warnings",
     "switchy_async/fail-on-warnings",
 ]

@@ -1,7 +1,6 @@
 //! Command-line arguments.
 //!
-//! Adapted from bdag's `args.rs`. `doctor`, `contexts` and `get` come with
-//! the Kubernetes client.
+//! Adapted from bdag's `args.rs`.
 
 use std::path::PathBuf;
 
@@ -38,6 +37,17 @@ pub enum Command {
     /// Configuration helpers.
     #[command(subcommand)]
     Config(ConfigCommand),
+    /// List the kubeconfig's contexts (the one b9s opens is marked `*`).
+    Contexts {
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Check each step of reaching the cluster: kubeconfig, sign-in,
+    /// version, discovery.
+    Doctor,
+    /// List or show resources, like `kubectl get`.
+    Get(GetArgs),
     /// Print the version.
     Version,
 }
@@ -54,4 +64,41 @@ pub enum ConfigCommand {
     /// Print every key binding: scopes, actions, and the keys bound to them
     /// (with your `[keys]` table applied).
     Keys,
+}
+
+/// `b9s get …`.
+#[derive(Debug, clap::Args)]
+pub struct GetArgs {
+    /// The resource type: plural, singular, kind, short name, `plural.group`
+    /// or an alias from `[aliases]`.
+    pub resource: String,
+    /// One object's name (else list them).
+    pub name: Option<String>,
+    /// Across every namespace.
+    #[arg(short = 'A', long)]
+    pub all_namespaces: bool,
+    /// Only objects matching this label selector (`app=web,tier!=db`).
+    #[arg(short = 'l', long = "selector")]
+    pub selector: Option<String>,
+    /// Only objects matching this field selector (`status.phase=Running`).
+    #[arg(long)]
+    pub field_selector: Option<String>,
+    /// How to print.
+    #[arg(short, long, value_enum, default_value_t = Output::Table)]
+    pub output: Output,
+}
+
+/// `-o` formats.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Output {
+    /// The server's columns.
+    Table,
+    /// Every column the server offers.
+    Wide,
+    /// JSON.
+    Json,
+    /// YAML.
+    Yaml,
+    /// `kind/name` per object.
+    Name,
 }

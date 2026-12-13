@@ -11,14 +11,14 @@
 mod args;
 mod commands;
 mod crash;
-mod kubeconfig;
+mod kube;
 
 use std::process::ExitCode;
 
 use anyhow::{Context as _, Result};
 use clap::Parser as _;
 
-pub use args::{Cli, Command, ConfigCommand};
+pub use args::{Cli, Command, ConfigCommand, GetArgs, Output};
 
 /// Parse arguments and run. Returns the process exit code.
 pub fn run() -> ExitCode {
@@ -65,6 +65,12 @@ async fn main(cli: Cli) -> Result<()> {
     match &cli.command {
         None => tui(&cli, loaded, options).await,
         Some(Command::Config(command)) => commands::config(&loaded, command),
+        Some(Command::Contexts { json }) => kube::contexts(&cli, &loaded, *json),
+        Some(Command::Doctor) => kube::doctor(&cli, &loaded).await,
+        Some(Command::Get(args)) => {
+            kube::check_selector(args.selector.as_deref())?;
+            kube::get(&cli, &loaded, args).await
+        }
         Some(Command::Version) => Ok(()),
     }
 }
@@ -74,8 +80,15 @@ async fn tui(
     loaded: b9s_config::Loaded,
     options: b9s_config::LoadOptions,
 ) -> Result<()> {
-    // TODO(b9s_kube): the context list and current context from the client.
-    let current = kubeconfig::current_context();
+    // The TUI still opens without a kubeconfig, and says why it can't connect.
+    let mut warnings = loaded.warnings.clone();
+    let current = match kube::kubeconfig() {
+        Ok(config) => config.current_context,
+        Err(e) => {
+            warnings.push(format!("{e:#}"));
+            None
+        }
+    };
     let context = loaded.context_name(cli.context.as_deref(), current.as_deref());
     let appearance = Some(b9s_app::appearance::Appearance::load(
         loaded.config.theme.as_deref(),
@@ -85,7 +98,7 @@ async fn tui(
         context,
         namespace: cli.namespace.clone(),
         read_only: cli.read_only,
-        warnings: loaded.warnings,
+        warnings,
         appearance,
         panes: Some(b9s_app::panes::Panes::load()),
         config_source: Some(options),
