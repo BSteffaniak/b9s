@@ -1,5 +1,13 @@
-//! The shell pane: interactive sessions in a pod (`s` exec, `a` attach),
-//! drawn by bmux's terminal view, inside b9s.
+//! Shells: interactive sessions in a pod (`s` exec, `a` attach), drawn by
+//! bmux's terminal view, inside b9s.
+//!
+//! Sessions live in the detail pane's Shell tab (pods only): the tab shows
+//! the selected pod's session, or says which keys open one. `s` and `a`
+//! switch to the tab and open a session (a running one of the same kind is
+//! focused instead). Sessions keep running while the selection moves on;
+//! selecting the pod again shows them. `alt+o` pops the session out into
+//! its own pane beside the detail (several popped-out sessions are tabs of
+//! that pane); closing that pane ends them.
 //!
 //! A session runs `[ui] shell` (bash where the image has it, else sh) with
 //! a terminal. While a running session has the keyboard, every key goes to
@@ -8,7 +16,7 @@
 //! running; focus the pane again to type), `alt+[` / `alt+]` switch
 //! sessions. The remote terminal is resized to the pane. When a session
 //! ends the pane says how (`exited (code 0)`) and `enter` starts it again,
-//! `esc` closes it. Several sessions are tabs of the one pane.
+//! `esc` closes it. Several sessions of one pod are tabs of the Shell tab.
 //!
 //! Opening a session is refused with `--read-only` (or a read-only
 //! context) and, in a protected context, waits for the context's name to
@@ -66,6 +74,8 @@ pub struct ShellSession {
     pub state: SessionState,
     /// The size the remote terminal was last given.
     pub remote_size: Option<(u16, u16)>,
+    /// Popped out into its own pane (else in the detail's Shell tab).
+    pub popped: bool,
 }
 
 impl ShellSession {
@@ -87,27 +97,32 @@ impl ShellSession {
     }
 }
 
-/// The shell pane.
+/// Every session.
 #[derive(Debug, Default)]
 pub struct ShellPane {
-    /// The sessions, as tabs.
+    /// The sessions, oldest first.
     pub sessions: Vec<ShellSession>,
-    /// The tab shown.
+    /// The session the popped-out pane shows (an index).
     pub active: usize,
+    /// The session the Shell tab shows when its pod has several (an id).
+    pub tab_active: Option<u64>,
+    /// The next session opens popped out (reconnecting a popped-out one).
+    pub pop_next: bool,
     /// The terminal size last drawn (layout write-back), for new sessions.
     pub drawn: Option<(u16, u16)>,
 }
 
 impl ShellPane {
-    /// The session shown.
+    /// The session at `active`.
     #[must_use]
     pub fn current(&self) -> Option<&ShellSession> {
         self.sessions.get(self.active)
     }
 
-    /// The session shown, to change.
-    pub fn current_mut(&mut self) -> Option<&mut ShellSession> {
-        self.sessions.get_mut(self.active)
+    /// The newest session.
+    #[must_use]
+    pub fn newest(&self) -> Option<&ShellSession> {
+        self.sessions.last()
     }
 }
 
@@ -151,6 +166,91 @@ impl App {
         self.stream_targets().into_iter().find(StreamTarget::is_pod)
     }
 
+    /// The pod the detail shows, when it shows one: its namespace and
+    /// name.
+    fn detail_pod(&self) -> Option<(String, String)> {
+        let target = self.detail_target()?;
+        crate::streams::is_pod(&target.resource)
+            .then(|| (target.namespace.unwrap_or_default(), target.name))
+    }
+
+    /// The sessions the detail's Shell tab shows: the selected pod's that
+    /// are not popped out (indices).
+    #[must_use]
+    pub fn tab_sessions(&self) -> Vec<usize> {
+        let (Some(pane), Some((namespace, pod))) = (self.shell.as_ref(), self.detail_pod()) else {
+            return Vec::new();
+        };
+        pane.sessions
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| !s.popped && s.plan.namespace == namespace && s.plan.pod == pod)
+            .map(|(i, _)| i)
+            .collect()
+    }
+
+    /// The sessions popped out into their own pane (indices).
+    #[must_use]
+    pub fn popped_sessions(&self) -> Vec<usize> {
+        self.shell.as_ref().map_or_else(Vec::new, |pane| {
+            pane.sessions
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.popped)
+                .map(|(i, _)| i)
+                .collect()
+        })
+    }
+
+    /// The session the Shell tab shows (an index).
+    #[must_use]
+    pub fn tab_session(&self) -> Option<usize> {
+        let list = self.tab_sessions();
+        let pane = self.shell.as_ref()?;
+        list.iter()
+            .copied()
+            .find(|i| Some(pane.sessions[*i].id) == pane.tab_active)
+            .or_else(|| list.last().copied())
+    }
+
+    /// The session the popped-out pane shows (an index).
+    #[must_use]
+    pub fn popped_session(&self) -> Option<usize> {
+        let list = self.popped_sessions();
+        let pane = self.shell.as_ref()?;
+        if list.contains(&pane.active) {
+            Some(pane.active)
+        } else {
+            list.first().copied()
+        }
+    }
+
+    /// The sessions where the keys are: the popped-out pane's while it has
+    /// the keyboard, else the Shell tab's.
+    #[must_use]
+    pub fn focused_sessions(&self) -> Vec<usize> {
+        if self.focus == Focus::Shell {
+            self.popped_sessions()
+        } else {
+            self.tab_sessions()
+        }
+    }
+
+    /// The session the keys act on.
+    #[must_use]
+    pub fn focused_session(&self) -> Option<usize> {
+        if self.focus == Focus::Shell {
+            self.popped_session()
+        } else {
+            self.tab_session()
+        }
+    }
+
+    fn focused_session_mut(&mut self) -> Option<&mut ShellSession> {
+        let index = self.focused_session()?;
+        self.shell.as_mut()?.sessions.get_mut(index)
+    }
+
     /// Open a shell (`s`) or attach (`a`) on the selected pod.
     pub fn open_session(&mut self, kind: SessionKind) -> Update<Msg> {
         if self.read_only() {
@@ -172,7 +272,27 @@ impl App {
             self.toast(Tone::Info, format!("Select a pod to {}", kind.verb()));
             return Update::redraw();
         };
-        match target.object.clone() {
+        if let Some(pane) = self.shell.as_mut() {
+            pane.pop_next = false;
+        }
+        let update = self.set_detail_tab(crate::state::DetailTab::Shell);
+        // A running session of this kind in the pod: show it.
+        let running = self.shell.as_ref().and_then(|pane| {
+            pane.sessions.iter().find(|s| {
+                !s.popped
+                    && s.running()
+                    && s.plan.kind == kind
+                    && s.plan.namespace == target.namespace
+                    && s.plan.pod == target.name
+            })
+        });
+        if let Some(id) = running.map(|s| s.id) {
+            if let Some(pane) = self.shell.as_mut() {
+                pane.tab_active = Some(id);
+            }
+            return update;
+        }
+        update.merge(match target.object.clone() {
             Some(object) if object.pointer("/spec/containers").is_some() => {
                 self.session_for(kind, &object)
             }
@@ -187,7 +307,7 @@ impl App {
                     crate::streams::Fetch::Session(kind),
                 ))
             }
-        }
+        })
     }
 
     /// The pod is known: pick its container (when it has several), then
@@ -249,19 +369,32 @@ impl App {
             .as_ref()
             .and_then(|s| s.drawn)
             .unwrap_or((80, 24));
-        let session = ShellSession {
+        let pane = self.shell.get_or_insert_with(ShellPane::default);
+        let popped = std::mem::take(&mut pane.pop_next);
+        pane.sessions.push(ShellSession {
             id,
             plan: plan.clone(),
             terminal: TerminalState::new(cols, rows, SCROLLBACK),
             io: None,
             state: SessionState::Connecting,
             remote_size: None,
+            popped,
+        });
+        let update = if popped {
+            pane.active = pane.sessions.len() - 1;
+            self.focus = Focus::Shell;
+            Update::redraw()
+        } else {
+            pane.tab_active = Some(id);
+            let update = if self.tab == crate::state::Screen::Resources {
+                self.set_detail_tab(crate::state::DetailTab::Shell)
+            } else {
+                Update::redraw()
+            };
+            self.focus = Focus::Detail;
+            update
         };
-        let pane = self.shell.get_or_insert_with(ShellPane::default);
-        pane.sessions.push(session);
-        pane.active = pane.sessions.len() - 1;
-        self.focus = Focus::Shell;
-        Update::redraw().with_subscription(crate::streams::exec(id, client, plan))
+        update.with_subscription(crate::streams::exec(id, client, plan))
     }
 
     /// News from a session.
@@ -304,11 +437,10 @@ impl App {
     #[must_use]
     pub fn shell_has_keys(&self) -> bool {
         self.modal.is_none()
-            && self.focus == Focus::Shell
+            && self.keys_focus() == Focus::Shell
             && self
-                .shell
-                .as_ref()
-                .and_then(ShellPane::current)
+                .focused_session()
+                .and_then(|i| self.shell.as_ref()?.sessions.get(i))
                 .is_some_and(ShellSession::running)
     }
 
@@ -319,12 +451,13 @@ impl App {
             Resolved::Action(
                 action @ (Action::ShellRelease
                 | Action::ShellNextSession
-                | Action::ShellPreviousSession),
+                | Action::ShellPreviousSession
+                | Action::ShellPopOut),
             ) => return self.run_action(action),
             Resolved::Pending => return Update::redraw(),
             _ => {}
         }
-        let Some(session) = self.shell.as_mut().and_then(ShellPane::current_mut) else {
+        let Some(session) = self.focused_session_mut() else {
             return Update::none();
         };
         let application_cursor = session.terminal.grid().protocol_state().application_cursor;
@@ -338,7 +471,7 @@ impl App {
 
     /// Paste into the running session.
     pub fn shell_paste(&mut self, text: &str) -> Update<Msg> {
-        let Some(session) = self.shell.as_mut().and_then(ShellPane::current_mut) else {
+        let Some(session) = self.focused_session_mut() else {
             return Update::none();
         };
         let bracketed = session.terminal.grid().protocol_state().bracketed_paste;
@@ -372,13 +505,21 @@ impl App {
         }
     }
 
-    /// Shell scope actions.
+    /// Shell scope actions, on the session the keys act on.
     pub fn shell_action(&mut self, action: Action) -> Update<Msg> {
+        let list = self.focused_sessions();
+        let Some(index) = self.focused_session() else {
+            return Update::none();
+        };
+        let popped = self.focus == Focus::Shell;
         let Some(pane) = self.shell.as_mut() else {
             return Update::none();
         };
-        let n = pane.sessions.len().max(1);
-        match action {
+        let step = |by: usize| {
+            let at = list.iter().position(|i| *i == index).unwrap_or(0);
+            list[(at + by) % list.len().max(1)]
+        };
+        let next = match action {
             Action::ShellRelease => {
                 self.focus = Focus::List;
                 let key = self
@@ -386,49 +527,104 @@ impl App {
                     .key(Action::NextPane)
                     .map_or_default(|k| format!(" ({k} or a click to go back)"));
                 self.toast(Tone::Info, format!("The shell keeps running{key}"));
+                return Update::redraw();
             }
-            Action::ShellNextSession => pane.active = (pane.active + 1) % n,
-            Action::ShellPreviousSession => pane.active = (pane.active + n - 1) % n,
+            Action::ShellNextSession => step(1),
+            Action::ShellPreviousSession => step(list.len().saturating_sub(1)),
             Action::ShellReconnect => {
-                let Some(plan) = pane.current().map(|s| s.plan.clone()) else {
-                    return Update::none();
-                };
-                let close = self.close_session();
+                let plan = pane.sessions[index].plan.clone();
+                let close = self.close_session(index);
+                if let Some(pane) = self.shell.as_mut() {
+                    pane.pop_next = popped;
+                } else if popped {
+                    self.shell = Some(ShellPane {
+                        pop_next: true,
+                        ..ShellPane::default()
+                    });
+                }
                 return close.merge(self.request_action(AppAction::Session(plan)));
             }
-            Action::ShellClose => return self.close_session(),
+            Action::ShellClose => return self.close_session(index),
+            Action::ShellPopOut => return self.pop_session(index),
             _ => return Update::none(),
+        };
+        if popped {
+            pane.active = next;
+        } else {
+            pane.tab_active = Some(pane.sessions[next].id);
         }
         Update::redraw()
     }
 
-    /// Close the session shown (the pane closes with its last one).
-    pub fn close_session(&mut self) -> Update<Msg> {
+    /// Pop session `index` out into its own pane (the detail goes back to
+    /// Describe), or a popped-out one back into the detail's Shell tab.
+    fn pop_session(&mut self, index: usize) -> Update<Msg> {
         let Some(pane) = self.shell.as_mut() else {
             return Update::none();
         };
-        if pane.active >= pane.sessions.len() {
+        let Some(session) = pane.sessions.get_mut(index) else {
+            return Update::none();
+        };
+        session.popped = !session.popped;
+        if session.popped {
+            pane.active = index;
+            self.resources.detail.tab = crate::state::DetailTab::Describe;
+            self.resources.detail.scroll = 0;
+            self.focus = Focus::Shell;
+            return Update::redraw();
+        }
+        pane.tab_active = Some(session.id);
+        let pod = session.plan.pod.clone();
+        let shown = self.tab_session() == Some(index);
+        let update = self.set_detail_tab(crate::state::DetailTab::Shell);
+        if !shown {
+            self.toast(
+                Tone::Info,
+                format!("Back in the Shell tab: select {pod} to see it"),
+            );
+        }
+        update
+    }
+
+    /// End session `index` (it leaves its tab or pane).
+    pub fn close_session(&mut self, index: usize) -> Update<Msg> {
+        let Some(pane) = self.shell.as_mut() else {
+            return Update::none();
+        };
+        if index >= pane.sessions.len() {
             return Update::none();
         }
-        let session = pane.sessions.remove(pane.active);
+        let session = pane.sessions.remove(index);
+        if pane.active > index {
+            pane.active -= 1;
+        }
         pane.active = pane.active.min(pane.sessions.len().saturating_sub(1));
         if let Some(io) = &session.io {
             io.close();
         }
         if pane.sessions.is_empty() {
             self.shell = None;
-            if self.focus == Focus::Shell {
-                self.focus = Focus::List;
-            }
+        }
+        if self.focus == Focus::Shell && self.popped_sessions().is_empty() {
+            self.focus = Focus::List;
         }
         Update::redraw().cancel_subscription(crate::streams::shell_key(session.id))
     }
 
-    /// Close every session (the pane closed, the context changed, b9s quits).
+    /// End the popped-out sessions (their pane closed).
+    pub fn close_popped_sessions(&mut self) -> Update<Msg> {
+        let mut update = Update::redraw();
+        while let Some(index) = self.popped_sessions().first().copied() {
+            update = update.merge(self.close_session(index));
+        }
+        update
+    }
+
+    /// End every session (the context changed, b9s quits).
     pub fn close_shells(&mut self) -> Update<Msg> {
         let mut update = Update::redraw();
         while self.shell.is_some() {
-            update = update.merge(self.close_session());
+            update = update.merge(self.close_session(0));
         }
         update
     }

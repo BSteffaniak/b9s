@@ -113,7 +113,7 @@ window layout, sessions, saved logs) lives in `~/.local/state/b9s`
 
 | Tab | What |
 |---|---|
-| 1 Resources | any kind (CRDs included) as a live table with the server's own columns, a namespace sidebar, and a detail pane (Describe, YAML, Events); `V` turns it into the graph |
+| 1 Resources | any kind (CRDs included) as a live table with the server's own columns, a namespace sidebar, and a detail pane (Describe, YAML, Events, and Logs and Shell where they apply); `V` turns it into the graph |
 | 2 Events | the namespace's events, newest first, with a detail |
 | 3 Port forwards | the forwards started from b9s: traffic, uptime, stop, restart, copy or open the URL |
 | 4 Overview | the context and namespace at a glance: server, nodes (ready, cordoned), pods by phase, CPU and memory, and what is wrong |
@@ -221,19 +221,31 @@ everything), `ctrl+f` finds an object. `ctrl+g` then `o`/`s`/`r`/`u`
 toggles an edge kind and `ctrl+g n` the Nodes layer. Secrets and ConfigMaps
 are listed as metadata only, so their contents never reach the graph.
 
-**Logs, shells, port-forwards.** `l` streams logs in a pane beside the table:
-a pod, a workload's pods merged by timestamp (each line prefixed with its
-pod), or the marked rows. `f` follows (scrolling up pauses), `w` wraps, `t`
-shows times, `p` the previous container, `c` picks the container, `s` how
-far back, `/` searches (`n`/`N`, `m` only matching lines), `ctrl+s` saves
-and `y` copies. When one container restarts, only its stream is opened again
-(from its last line, with a note in the pane); the others go on. `s` opens a
-shell in the pod and `a` attaches, in a terminal pane inside b9s (bash where
-the image has it, else sh; `[ui] shell` changes it): every key goes to it but
-`ctrl+]`, which gives the keyboard back, and `alt+[`/`alt+]` switch sessions.
-`f` forwards a local port to a pod, a Service or a workload (with a dialog
-for the ports); forwards are listed on tab 3 and in the header, and stop
-when b9s quits or the context changes.
+**Logs, shells, port-forwards.** Logs and shells are tabs of the detail
+pane, beside Describe, YAML and Events: Logs for pods and what runs or
+selects pods (deployments, statefulsets, daemonsets, replicasets, jobs,
+services), Shell for pods. `l` shows the Logs tab (opening the detail if it
+was closed) and streams the selection: a pod, a workload's pods merged by
+timestamp (each line prefixed with its pod), or the marked rows. The tab
+follows the selection: once it has stayed on a row for a moment, the tab
+streams that row's logs, so scrolling through a table does not open a
+stream a row; leaving the tab, the screen or closing the detail stops the
+stream. With the tab focused, `f` follows (scrolling up pauses), `w` wraps,
+`t` shows times, `p` the previous container, `c` picks the container, `s`
+how far back, `/` searches (`n`/`N`, `m` only matching lines), `ctrl+s`
+saves and `y` copies. When one container restarts, only its stream is
+opened again (from its last line, with a note); the others go on. `s` opens
+a shell in the pod and `a` attaches, in the Shell tab, a terminal inside b9s
+(bash where the image has it, else sh; `[ui] shell` changes it): every key
+goes to it but `ctrl+]`, which gives the keyboard back, and `alt+[`/`alt+]`
+switch between the pod's sessions. Sessions keep running when the selection
+moves on; the tab shows the selected pod's session, or which keys open one.
+`alt+o` pops the logs or a session out into its own pane beside the detail,
+pinned to what it shows (the detail goes on following the selection);
+`alt+o` there puts it back, and closing that pane ends it. `f` forwards a
+local port to a pod, a Service or a workload (with a dialog for the ports);
+forwards are listed on tab 3 and in the header, and stop when b9s quits or
+the context changes.
 
 **Writes and protected contexts.** Delete (`ctrl+d`, `ctrl+k` to force),
 edit in `$EDITOR` (`e`), scale (`alt+s`), rollout restart (`R`), set image

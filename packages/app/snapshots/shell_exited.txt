@@ -1,13 +1,13 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 4 · N ago  ──────╮╭ ❯ shell web-7d9f-abcde/web · shop · exited ───┤ ▾ ⤢ × ├╮
-│   all namespaces       ││ NAME               STATUS        ││ total 8                                                │
-│   default              ││ api-5c4b-xyz12     Pending       ││ drwxr-xr-x 2 root root 4096 Dec  1 11:00 static        │
-│   kube-system          ││ web-7d9f-abcde     Running       ││ -rwxr-xr-x 1 root root 1024 Dec  1 11:00 server        │
-│   payments             ││ web-7d9f-fghij     CrashLoopBa…  ││ root@web-7d9f-abcde:/app#                              │
-│ ● shop                 ││ worker-6b8c-klmno  Completed     ││                                                        │
-│                        ││                                  ││                                                        │
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 4 · N ago  ──────╮╭ ≡ web-7d9f-abcde · shell web · exited ────────┤ ▾ ⤢ × ├╮
+│   all namespaces       ││ NAME               STATUS        ││ d Describe  Y YAML  E Events  l Logs  s Shell          │
+│   default              ││ api-5c4b-xyz12     Pending       ││                                                        │
+│   kube-system          ││ web-7d9f-abcde     Running       ││ total 8                                                │
+│   payments             ││ web-7d9f-fghij     CrashLoopBa…  ││ drwxr-xr-x 2 root root 4096 Dec  1 11:00 static        │
+│ ● shop                 ││ worker-6b8c-klmno  Completed     ││ -rwxr-xr-x 1 root root 1024 Dec  1 11:00 server        │
+│                        ││                                  ││ root@web-7d9f-abcde:/app#                              │
 │                        ││                                  ││                                                        │
 │                        ││                                  ││                                                        │
 │                        ││                                  ││                                                        │
@@ -33,4 +33,4 @@
 │                        ││                                  ││  exited (code 0) — enter to reconnect, esc to close    │
 ╰────────────────────────╯╰──────────────────────────────────╯╰────────────────────────────────────────────────────────╯
  staging · shop                                                                                             theme vault
-  enter  reconnect   esc  close   tab  focus   ?  help
+  enter  reconnect   esc  close   alt+o  pop out   tab  focus   ?  help

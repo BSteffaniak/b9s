@@ -61,6 +61,8 @@ pub enum Msg {
         /// What happened.
         event: crate::streams::LogEvent,
     },
+    /// The selection settled: the Logs tab follows it.
+    LogsFollow,
     /// Time to open a logs stream that ended again.
     LogsReconnect {
         /// The stream that ended.

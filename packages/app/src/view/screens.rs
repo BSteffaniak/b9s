@@ -82,9 +82,7 @@ fn title(app: &App, pane: PaneId) -> String {
         PaneId::Namespaces if !app.namespaces.is_empty() => {
             format!("▦ Namespaces · {}", app.namespaces.len())
         }
-        PaneId::ResourceDetail => app
-            .detail_target()
-            .map_or_else(|| "≡ Detail".to_owned(), |t| format!("≡ {}", t.title)),
+        PaneId::ResourceDetail => detail_title(app),
         PaneId::Logs => super::logs::title(app),
         PaneId::Shell => super::shell::title(app),
         PaneId::PortForwards => super::forwards::title(app),
@@ -92,6 +90,35 @@ fn title(app: &App, pane: PaneId) -> String {
         PaneId::Problems => super::overview::problems_title(app),
         other => other.name().to_owned(),
     }
+}
+
+/// The detail's title: the object, and on the Logs or Shell tab how its
+/// stream or session is.
+fn detail_title(app: &App) -> String {
+    let Some(target) = app.detail_target() else {
+        return "≡ Detail".to_owned();
+    };
+    let mut parts = vec![format!("≡ {}", target.title)];
+    match app.detail_tab() {
+        crate::state::DetailTab::Logs => {
+            parts.extend(app.logs.as_ref().map_or_default(super::logs::summary));
+        }
+        crate::state::DetailTab::Shell => {
+            if let Some(session) = app
+                .tab_session()
+                .and_then(|i| app.shell.as_ref()?.sessions.get(i))
+            {
+                let mut what = session.plan.kind.verb().to_owned();
+                if let Some(container) = &session.plan.container {
+                    what = format!("{what} {container}");
+                }
+                parts.push(what);
+                parts.push(super::shell::state(session).to_owned());
+            }
+        }
+        _ => {}
+    }
+    parts.join(" · ")
 }
 
 /// Paint one pane.
@@ -152,8 +179,15 @@ pub fn pane(app: &mut App, cx: &mut PaintCx<'_, '_>, frame: PaneFrame) {
             .paint(app, cx, inner, frame.id);
         }
         PaneId::PortForwards => super::forwards::list(app, cx, inner, focused),
-        PaneId::Logs => super::logs::render(app, cx, inner, focused),
-        PaneId::Shell => super::shell::render(app, cx, inner, focused),
+        PaneId::Logs => {
+            super::logs::render(app, cx, inner, focused, crate::logs::LogsSlot::Popped);
+        }
+        PaneId::Shell => {
+            let list = app.popped_sessions();
+            if let Some(shown) = app.popped_session() {
+                super::shell::render(app, cx, inner, focused, (&list, shown));
+            }
+        }
         PaneId::Cluster => super::overview::cluster(app, cx, inner),
         PaneId::Problems => super::overview::problems(app, cx, inner, focused),
     }

@@ -18,7 +18,7 @@ use crate::logs::{LogStatus, RESTARTED};
 use crate::msg::Msg;
 use crate::shell::SessionState;
 use crate::source::{Feed, Snapshot};
-use crate::state::{App, Focus, Launch, Modal, Screen};
+use crate::state::{App, DetailTab, Focus, Launch, Modal, Screen};
 use crate::streams::{ForwardHandle, LogEvent, PodInfo, SessionKind, ShellEvent, ShellIo, Started};
 use crate::tests::{app, ch, ctrl, key, launch, screen};
 
@@ -161,10 +161,14 @@ fn logs_open_on_a_pod_and_stream() {
     let mut app = app("staging");
     on_web_pod(&mut app);
     press(&mut app, &ch('l'));
-    let view = app.logs.as_ref().expect("the logs pane opens at once");
+    let view = app.logs.as_ref().expect("the Logs tab opens at once");
     assert_eq!(view.status, LogStatus::Resolving);
     assert_eq!(view.title, "pod/web-7d9f-abcde");
-    assert_eq!(app.focus, Focus::Logs);
+    // In the detail pane, its Logs tab: the Logs keys.
+    assert_eq!(app.focus, Focus::Detail);
+    assert_eq!(app.resources.detail.tab, DetailTab::Logs);
+    assert_eq!(app.keys_focus(), Focus::Logs);
+    assert_eq!(app.scopes()[1], crate::keymap::Scope::Logs);
     let id = stream(&app);
     let _ = app.on_message(Msg::LogsResolved {
         stream: id,
@@ -176,9 +180,10 @@ fn logs_open_on_a_pod_and_stream() {
     send_lines(&mut app, lines(&["GET / 200", "GET /health 200"]));
     let text = screen(&mut app, W, H);
     assert!(text.contains("GET /health 200"), "{text}");
-    assert!(text.contains("Logs · pod/web-7d9f-abcde"), "{text}");
-    // The detail's place: the detail is not shown while logs are.
-    assert!(!text.contains("≡ web-7d9f-abcde"), "{text}");
+    assert!(text.contains("≡ web-7d9f-abcde · following"), "{text}");
+    // Beside the detail's other tabs; no pane of its own.
+    assert!(text.contains("Describe"), "{text}");
+    assert!(!text.contains("▤ Logs ·"), "{text}");
     // Old stream ids are dropped.
     let _ = app.on_message(Msg::Logs {
         stream: id + 100,
@@ -488,23 +493,226 @@ fn logs_save_to_a_file_and_copy_what_is_shown() {
 }
 
 #[test]
-fn closing_the_logs_pane_stops_its_stream() {
+fn leaving_the_logs_tab_stops_its_stream() {
     let mut app = app("staging");
     on_web_pod(&mut app);
     open_logs(&mut app, vec![pod("web-7d9f-abcde", &["web"])]);
     let id = stream(&app);
     let _ = screen(&mut app, W, H);
+    // Another tab.
+    press(&mut app, &ch('d'));
+    assert!(app.logs.is_none());
+    assert_eq!(app.resources.detail.tab, DetailTab::Describe);
+    let _ = app.on_message(Msg::Logs {
+        stream: id,
+        event: LogEvent::Lines(lines(&["a line too late"])),
+    });
+    assert!(!screen(&mut app, W, H).contains("a line too late"));
+    // Another screen, then back: the tab streams again once settled.
+    open_logs(&mut app, vec![pod("web-7d9f-abcde", &["web"])]);
+    press(&mut app, &ch('2'));
+    assert!(app.logs.is_none());
+    press(&mut app, &ch('1'));
+    assert!(app.logs.is_none(), "not before the selection settles");
+    let _ = app.on_message(Msg::LogsFollow);
+    assert!(app.logs.is_some());
+    // Closing the detail pane.
+    let _ = screen(&mut app, W, H);
+    app.focus = Focus::Detail;
     press(&mut app, &ctrl('w'));
     press(&mut app, &ch('c'));
     assert!(app.logs.is_none());
+    assert!(
+        app.panes
+            .closed
+            .contains(&crate::panes::PaneId::ResourceDetail)
+    );
+    let _ = app.on_message(Msg::LogsFollow);
+    assert!(app.logs.is_none(), "a closed detail does not stream");
+}
+
+fn alt(c: char) -> Event {
+    Event::Key(KeyStroke {
+        key: KeyCode::Char(c),
+        modifiers: Modifiers {
+            alt: true,
+            ..Modifiers::NONE
+        },
+    })
+}
+
+#[test]
+fn logs_and_shell_tabs_appear_only_where_they_apply() {
+    let mut app = app("staging");
+    on_web_pod(&mut app);
+    assert_eq!(app.detail_tabs(), DetailTab::ALL.to_vec(), "a pod: both");
+    let text = screen(&mut app, W, H);
+    assert!(text.contains(" Logs "), "{text}");
+    assert!(text.contains(" Shell "), "{text}");
+    // A deployment has logs (its pods'), but no shell.
+    on_web_deployment(&mut app);
+    assert_eq!(
+        app.detail_tabs(),
+        vec![
+            DetailTab::Describe,
+            DetailTab::Yaml,
+            DetailTab::Events,
+            DetailTab::Logs
+        ]
+    );
+    let text = screen(&mut app, W, H);
+    assert!(text.contains(" Logs "), "{text}");
+    assert!(!text.contains("Shell"), "{text}");
+    // A Shell tab chosen on a pod shows Describe on a deployment.
+    app.resources.detail.tab = DetailTab::Shell;
+    assert_eq!(app.detail_tab(), DetailTab::Describe);
+    // Nodes have neither.
+    let app = app_without_pods();
+    assert!(
+        app.detail_tabs()
+            .iter()
+            .all(|t| !matches!(t, DetailTab::Logs | DetailTab::Shell))
+    );
+}
+
+#[test]
+fn the_logs_tab_follows_the_selection_once_it_settles() {
+    let mut app = app("staging");
+    on_web_pod(&mut app);
+    open_logs(&mut app, vec![pod("web-7d9f-abcde", &["web"])]);
+    send_lines(&mut app, lines(&["from abcde"]));
+    let first = stream(&app);
+    // Back to the table, then down a row (twice: a debounce per move).
+    press(&mut app, &key(KeyCode::Escape));
     assert_eq!(app.focus, Focus::List);
-    assert!(!app.panes.closed.contains(&crate::panes::PaneId::Logs));
+    press(&mut app, &ch('j'));
+    press(&mut app, &ch('j'));
+    press(&mut app, &ch('k'));
+    let view = app.logs.as_ref().unwrap();
+    assert_eq!(view.stream, first, "not before the selection settles");
+    assert_eq!(view.title, "pod/web-7d9f-abcde");
+    // The timer fires: the tab streams the row now selected.
+    let _ = app.on_message(Msg::LogsFollow);
+    let view = app.logs.as_ref().unwrap();
+    assert_ne!(view.stream, first);
+    assert_eq!(view.title, "pod/web-7d9f-fghij");
+    assert_eq!(view.status, LogStatus::Resolving);
+    assert!(view.lines.is_empty());
+    // Following never asks for a container: every one is streamed.
+    let id = stream(&app);
+    let _ = app.on_message(Msg::LogsResolved {
+        stream: id,
+        result: Ok(vec![pod("web-7d9f-fghij", &["web", "proxy"])]),
+    });
+    assert!(app.modal.is_none());
+    assert_eq!(app.logs.as_ref().unwrap().sources, vec!["web", "proxy"]);
+    // The old stream's lines are dropped.
+    let _ = app.on_message(Msg::Logs {
+        stream: first,
+        event: LogEvent::Lines(lines(&["late from abcde"])),
+    });
+    assert!(!screen(&mut app, W, H).contains("late from abcde"));
+    // The same selection again: nothing restarts.
+    let id = stream(&app);
+    let _ = app.on_message(Msg::LogsFollow);
+    assert_eq!(stream(&app), id);
+}
+
+#[test]
+fn l_and_s_switch_the_detail_tab() {
+    let mut app = app("staging");
+    on_web_pod(&mut app);
+    // The detail closed: l opens it at its Logs tab.
+    let _ = screen(&mut app, W, H);
+    app.focus = Focus::Detail;
+    press(&mut app, &ctrl('w'));
+    press(&mut app, &ch('c'));
+    assert!(!app.pane_open(crate::panes::PaneId::ResourceDetail));
+    press(&mut app, &ch('l'));
+    assert!(app.pane_open(crate::panes::PaneId::ResourceDetail));
+    assert_eq!(app.resources.detail.tab, DetailTab::Logs);
+    assert!(app.logs.is_some());
+    // s: the Shell tab (the logs stop) and a session.
+    press(&mut app, &key(KeyCode::Escape));
+    press(&mut app, &ch('s'));
+    assert_eq!(app.resources.detail.tab, DetailTab::Shell);
+    assert!(app.logs.is_none());
+    assert_eq!(app.shell.as_ref().unwrap().sessions.len(), 1);
+}
+
+#[test]
+fn popped_out_logs_stay_on_their_object() {
+    let mut app = app("staging");
+    on_web_pod(&mut app);
+    open_logs(&mut app, vec![pod("web-7d9f-abcde", &["web"])]);
+    send_lines(&mut app, lines(&["pinned line"]));
+    let id = stream(&app);
+    press(&mut app, &alt('o'));
+    assert!(app.logs.is_none());
+    let popped = app.popped_logs.as_ref().expect("popped out");
+    assert_eq!(popped.stream, id, "the same stream goes on");
+    assert_eq!(app.focus, Focus::Logs);
+    assert_eq!(app.resources.detail.tab, DetailTab::Describe);
+    let text = screen(&mut app, W, H);
+    assert!(
+        app.panes
+            .frames
+            .iter()
+            .any(|f| f.id == crate::panes::PaneId::Logs),
+        "{text}"
+    );
+    assert!(
+        app.panes
+            .frames
+            .iter()
+            .any(|f| f.id == crate::panes::PaneId::ResourceDetail),
+        "beside the detail\n{text}"
+    );
+    assert!(text.contains("▤ Logs · pod/web-7d9f-abc"), "{text}");
+    assert!(text.contains("pinned line"), "{text}");
+    // Its lines still arrive; the keys act on it.
     let _ = app.on_message(Msg::Logs {
         stream: id,
-        event: LogEvent::Lines(lines(&["late"])),
+        event: LogEvent::Lines(lines(&["more"])),
     });
-    let text = screen(&mut app, W, H);
-    assert!(text.contains("Describe"), "the detail is back\n{text}");
+    assert_eq!(app.popped_logs.as_ref().unwrap().lines.len(), 2);
+    press(&mut app, &ch('w'));
+    assert!(app.popped_logs.as_ref().unwrap().wrap);
+    // The selection moves: it stays on its object.
+    app.focus = Focus::List;
+    press(&mut app, &ch('j'));
+    let _ = app.on_message(Msg::LogsFollow);
+    assert_eq!(
+        app.popped_logs.as_ref().unwrap().title,
+        "pod/web-7d9f-abcde"
+    );
+    // Closing its pane ends it.
+    app.focus = Focus::Logs;
+    press(&mut app, &ctrl('w'));
+    press(&mut app, &ch('c'));
+    assert!(app.popped_logs.is_none());
+    assert_eq!(app.focus, Focus::List);
+    let _ = screen(&mut app, W, H);
+    assert!(
+        !app.panes
+            .frames
+            .iter()
+            .any(|f| f.id == crate::panes::PaneId::Logs)
+    );
+}
+
+#[test]
+fn popped_out_logs_pop_back_in() {
+    let mut app = app("staging");
+    on_web_pod(&mut app);
+    open_logs(&mut app, vec![pod("web-7d9f-abcde", &["web"])]);
+    let id = stream(&app);
+    press(&mut app, &alt('o'));
+    press(&mut app, &alt('o'));
+    assert!(app.popped_logs.is_none());
+    assert_eq!(stream(&app), id);
+    assert_eq!(app.resources.detail.tab, DetailTab::Logs);
+    assert_eq!(app.keys_focus(), Focus::Logs);
 }
 
 // -- Shells ---------------------------------------------------------------
@@ -514,7 +722,7 @@ pub fn open_shell(app: &mut App) -> Arc<FakeIo> {
     let session = app
         .shell
         .as_ref()
-        .and_then(|s| s.current())
+        .and_then(|s| s.newest())
         .expect("a session")
         .id;
     let io = Arc::new(FakeIo::default());
@@ -526,7 +734,8 @@ pub fn open_shell(app: &mut App) -> Arc<FakeIo> {
 }
 
 pub fn session_id(app: &App) -> u64 {
-    app.shell.as_ref().unwrap().current().unwrap().id
+    let index = app.focused_session().expect("a session shown");
+    app.shell.as_ref().unwrap().sessions[index].id
 }
 
 #[test]
@@ -534,7 +743,10 @@ fn keys_go_to_the_shell_except_the_release_chord() {
     let mut app = app("staging");
     on_web_pod(&mut app);
     let io = open_shell(&mut app);
-    assert_eq!(app.focus, Focus::Shell);
+    // In the detail pane's Shell tab.
+    assert_eq!(app.focus, Focus::Detail);
+    assert_eq!(app.keys_focus(), Focus::Shell);
+    assert!(app.shell_has_keys());
     assert_eq!(
         io.take(),
         vec!["resize 80x24"],
@@ -572,13 +784,14 @@ fn keys_go_to_the_shell_except_the_release_chord() {
     );
     // Now keys are b9s's again; the session keeps running.
     press(&mut app, &ch('j'));
+    press(&mut app, &ch('k'));
     assert_eq!(io.take(), Vec::<String>::new());
     assert_eq!(
         app.shell.as_ref().unwrap().current().unwrap().state,
         SessionState::Running
     );
     // Pasting into a focused session.
-    app.focus = Focus::Shell;
+    app.focus = Focus::Detail;
     press(&mut app, &Event::Paste("echo hi".to_owned()));
     assert_eq!(io.take(), vec!["write echo hi"]);
 }
@@ -605,7 +818,7 @@ fn the_remote_terminal_follows_the_pane_size() {
     assert_ne!((cols, rows), (80, 24));
     // Maximized: bigger.
     press(&mut app, &ctrl(']'));
-    app.focus = Focus::Shell;
+    app.focus = Focus::Detail;
     let _ = app.run_action(crate::keymap::Action::PaneMaximize);
     let _ = screen(&mut app, W, H);
     let _ = app.on_tick();
@@ -660,7 +873,10 @@ fn an_ended_session_says_how_and_reconnects_or_closes() {
     assert!(screen(&mut app, W, H).contains("failed: forbidden"));
     press(&mut app, &key(KeyCode::Escape));
     assert!(app.shell.is_none());
-    assert_eq!(app.focus, Focus::List);
+    // The tab says how to open another.
+    assert_eq!(app.keys_focus(), Focus::Detail);
+    let text = screen(&mut app, W, H);
+    assert!(text.contains("No shell in web-7d9f-abcde"), "{text}");
 }
 
 #[test]
@@ -672,13 +888,24 @@ fn several_sessions_are_tabs() {
     press(&mut app, &ch('a'));
     let pane = app.shell.as_ref().unwrap();
     assert_eq!(pane.sessions.len(), 2);
-    assert_eq!(pane.current().unwrap().plan.kind, SessionKind::Attach);
-    assert_eq!(pane.current().unwrap().plan.command, Vec::<String>::new());
+    let shown = |app: &App| {
+        app.shell.as_ref().unwrap().sessions[app.tab_session().unwrap()]
+            .plan
+            .clone()
+    };
+    assert_eq!(shown(&app).kind, SessionKind::Attach);
+    assert_eq!(shown(&app).command, Vec::<String>::new());
     let text = screen(&mut app, W, H);
     assert!(text.contains("shell web-7d9f-abcde/web"), "{text}");
     assert!(text.contains("attach web-7d9f-abcde/web"), "{text}");
     let _ = app.run_action(crate::keymap::Action::ShellNextSession);
-    assert_eq!(app.shell.as_ref().unwrap().active, 0);
+    assert_eq!(shown(&app).kind, SessionKind::Exec);
+    // s again shows the running shell rather than open another.
+    press(&mut app, &ctrl(']'));
+    let _ = app.run_action(crate::keymap::Action::ShellNextSession);
+    press(&mut app, &ch('s'));
+    assert_eq!(app.shell.as_ref().unwrap().sessions.len(), 2);
+    assert_eq!(shown(&app).kind, SessionKind::Exec);
 }
 
 #[test]
@@ -726,6 +953,88 @@ fn read_only_refuses_shells_and_attach() {
     // Logs and forwards only read.
     assert!(crate::keymap::Action::Logs.available(&app));
     assert!(crate::keymap::Action::PortForward.available(&app));
+}
+
+#[test]
+fn moving_the_selection_keeps_a_shell_session() {
+    let mut app = app("staging");
+    on_web_pod(&mut app);
+    let io = open_shell(&mut app);
+    let id = session_id(&app);
+    press(&mut app, &ctrl(']'));
+    press(&mut app, &ch('j'));
+    let _ = app.on_message(Msg::LogsFollow);
+    assert!(!io.take().contains(&"close".to_owned()));
+    assert_eq!(app.shell.as_ref().unwrap().sessions.len(), 1);
+    // Another pod: the Shell tab says how to open one there.
+    assert_eq!(app.tab_session(), None);
+    let text = screen(&mut app, W, H);
+    assert!(text.contains("No shell in web-7d9f-fghij"), "{text}");
+    assert!(text.contains("s  shell"), "{text}");
+    // The prompt's buttons run the actions.
+    let button = app
+        .regions
+        .borrow()
+        .keys
+        .iter()
+        .any(|(a, _)| *a == crate::keymap::Action::Attach);
+    assert!(button, "an attach button");
+    // Back on the pod: its session again.
+    press(&mut app, &ch('k'));
+    assert_eq!(
+        app.tab_session()
+            .map(|i| app.shell.as_ref().unwrap().sessions[i].id),
+        Some(id)
+    );
+    let text = screen(&mut app, W, H);
+    assert!(!text.contains("No shell in"), "{text}");
+}
+
+#[test]
+fn a_session_pops_out_and_back_in() {
+    let mut app = app("staging");
+    on_web_pod(&mut app);
+    let io = open_shell(&mut app);
+    let id = session_id(&app);
+    // alt+o reaches b9s even while the shell has the keys.
+    press(&mut app, &alt('o'));
+    assert_eq!(
+        io.take().iter().filter(|l| l.starts_with("write")).count(),
+        0
+    );
+    assert!(app.shell.as_ref().unwrap().sessions[0].popped);
+    assert_eq!(app.focus, Focus::Shell);
+    assert!(app.shell_has_keys());
+    let _ = screen(&mut app, W, H);
+    assert!(
+        app.panes
+            .frames
+            .iter()
+            .any(|f| f.id == crate::panes::PaneId::Shell)
+    );
+    // Moving the selection leaves it be.
+    press(&mut app, &ctrl(']'));
+    press(&mut app, &ch('j'));
+    assert_eq!(
+        app.popped_session()
+            .map(|i| app.shell.as_ref().unwrap().sessions[i].id),
+        Some(id)
+    );
+    // Back in.
+    press(&mut app, &ch('k'));
+    app.focus = Focus::Shell;
+    press(&mut app, &alt('o'));
+    assert!(!app.shell.as_ref().unwrap().sessions[0].popped);
+    assert_eq!(app.resources.detail.tab, DetailTab::Shell);
+    assert_eq!(app.keys_focus(), Focus::Shell);
+    // Popped out again, its pane's close ends it.
+    press(&mut app, &alt('o'));
+    press(&mut app, &ctrl(']'));
+    app.focus = Focus::Shell;
+    let _ = screen(&mut app, W, H);
+    let _ = app.run_action(crate::keymap::Action::PaneClose);
+    assert!(app.shell.is_none());
+    assert!(io.take().contains(&"close".to_owned()));
 }
 
 // -- Port-forwards --------------------------------------------------------

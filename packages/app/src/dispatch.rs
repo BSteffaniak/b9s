@@ -81,13 +81,35 @@ impl App {
         scopes
     }
 
+    /// The focus as the keys see it: the detail pane showing logs (or a
+    /// shell session) is [`Focus::Logs`] (or [`Focus::Shell`]), as a
+    /// popped-out pane is.
+    #[must_use]
+    pub fn keys_focus(&self) -> Focus {
+        if self.tab == Screen::Resources && self.focus == Focus::Detail {
+            match self.detail_tab() {
+                DetailTab::Logs if self.logs.is_some() => return Focus::Logs,
+                DetailTab::Shell if self.tab_session().is_some() => return Focus::Shell,
+                _ => {}
+            }
+        }
+        self.focus
+    }
+
     fn screen_scopes(&self) -> Vec<Scope> {
-        let mut scopes = match (self.tab, self.focus) {
+        // The detail's Logs and Shell tabs keep the detail's keys below
+        // their own.
+        let in_detail = self.focus == Focus::Detail;
+        let mut scopes = match (self.tab, self.keys_focus()) {
             (Screen::Resources, Focus::List) if self.graph_active() => {
                 vec![Scope::Graph, Scope::Resources]
             }
             (Screen::Resources, Focus::List | Focus::Detail) => vec![Scope::Resources],
+            (Screen::Resources, Focus::Logs) if in_detail => vec![Scope::Logs, Scope::Resources],
             (Screen::Resources, Focus::Logs) => vec![Scope::Logs],
+            (Screen::Resources, Focus::Shell) if in_detail => {
+                vec![Scope::Shell, Scope::Resources]
+            }
             (Screen::Resources, Focus::Shell) => vec![Scope::Shell],
             (Screen::PortForwards, _) => vec![Scope::PortForwards],
             (Screen::Overview, Focus::List) => vec![Scope::Overview],
@@ -351,8 +373,10 @@ impl App {
             | Action::LogsClear
             | Action::LogsSave
             | Action::LogsSaveAs
-            | Action::LogsCopy => self.logs_action(action),
+            | Action::LogsCopy
+            | Action::LogsPopOut => self.logs_action(action),
             Action::ShellRelease
+            | Action::ShellPopOut
             | Action::ShellNextSession
             | Action::ShellPreviousSession
             | Action::ShellReconnect
@@ -501,7 +525,7 @@ impl App {
     /// Start typing into the current screen's filter (the logs' search
     /// in the logs pane).
     fn start_filter(&mut self) -> Update<Msg> {
-        if self.focus == Focus::Logs && self.logs.is_some() {
+        if self.keys_focus() == Focus::Logs && self.focused_logs().is_some() {
             return self.start_log_search();
         }
         self.list_mut().filter_editing = true;
@@ -553,7 +577,7 @@ impl App {
     }
 
     /// Open what the focused pane has selected: a namespace, or the
-    /// selected row's detail.
+    /// selected row's detail (at the tab it shows).
     fn open_focused(&mut self) -> Update<Msg> {
         match (self.tab, self.focus) {
             (Screen::Resources, Focus::Sidebar) => {
@@ -566,10 +590,7 @@ impl App {
                     self.set_namespace(ns).merge(Update::redraw())
                 })
             }
-            (Screen::Resources, Focus::List) => {
-                let tab = self.resources.detail.tab;
-                self.show_detail(tab)
-            }
+            (Screen::Resources, Focus::List) => self.show_detail(self.detail_tab()),
             (Screen::Events, Focus::List) => {
                 self.focus = Focus::Detail;
                 Update::redraw()

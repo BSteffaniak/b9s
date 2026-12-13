@@ -446,6 +446,57 @@ root@web-7d9f-abcde:/app# ";
 }
 
 #[test]
+fn snapshot_logs_tab_and_popped_out() {
+    let mut app = app("staging");
+    crate::stream_tests::on_web_pod(&mut app);
+    crate::stream_tests::open_logs(
+        &mut app,
+        vec![crate::streams::PodInfo {
+            namespace: "shop".to_owned(),
+            name: "web-7d9f-abcde".to_owned(),
+            containers: vec!["web".to_owned()],
+        }],
+    );
+    let stream = app.logs.as_ref().unwrap().stream;
+    let lines = [
+        "listening on :8080",
+        "GET /api/cart 200 12ms",
+        "GET /health 200",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, t)| {
+        (
+            0,
+            b9s_kube::LogLine {
+                text: (*t).to_owned(),
+                timestamp: Some(b9s_kube::models::Timestamp::from_unix(
+                    1_796_126_400 + i64::try_from(i).unwrap(),
+                )),
+                truncated: false,
+            },
+        )
+    })
+    .collect();
+    let _ = app.on_message(crate::msg::Msg::Logs {
+        stream,
+        event: crate::streams::LogEvent::Lines(lines),
+    });
+    check("logs_tab", &mut app);
+    let _ = app.run_action(crate::keymap::Action::LogsPopOut);
+    check("logs_popped", &mut app);
+}
+
+#[test]
+fn snapshot_shell_tab_without_a_session() {
+    let mut app = app("staging");
+    crate::stream_tests::on_web_pod(&mut app);
+    app.resources.detail.tab = crate::state::DetailTab::Shell;
+    app.focus = crate::state::Focus::Detail;
+    check("shell_tab_prompt", &mut app);
+}
+
+#[test]
 fn snapshot_port_forward_dialog_and_list() {
     use crate::forwards::{ForwardDialog, ForwardState};
     let mut app = app("staging");

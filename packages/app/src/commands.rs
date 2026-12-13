@@ -192,22 +192,20 @@ impl Action {
             | Self::LogsClear
             | Self::LogsSave
             | Self::LogsSaveAs
-            | Self::LogsCopy => app.logs.is_some(),
+            | Self::LogsCopy
+            | Self::LogsPopOut => app.focused_logs().is_some(),
             Self::LogsContainer => app
-                .logs
-                .as_ref()
+                .focused_logs()
                 .is_some_and(|l| l.container_names().len() > 1),
             Self::LogsNextMatch | Self::LogsPreviousMatch => {
-                app.logs.as_ref().is_some_and(|l| !l.search.is_empty())
+                app.focused_logs().is_some_and(|l| !l.search.is_empty())
             }
             Self::LogsOnlyMatching => app
-                .logs
-                .as_ref()
+                .focused_logs()
                 .is_some_and(|l| l.only_matching || !l.search.is_empty()),
-            Self::ShellRelease => app.focus == Focus::Shell,
-            Self::ShellNextSession | Self::ShellPreviousSession => {
-                app.shell.as_ref().is_some_and(|s| s.sessions.len() > 1)
-            }
+            Self::ShellRelease => app.keys_focus() == Focus::Shell,
+            Self::ShellPopOut => app.focused_session().is_some(),
+            Self::ShellNextSession | Self::ShellPreviousSession => app.focused_sessions().len() > 1,
             Self::ForwardStop | Self::ForwardRestart | Self::ForwardCopyUrl | Self::ForwardOpen => {
                 app.has_selected_forward()
             }
@@ -221,8 +219,8 @@ impl Action {
         match self.scope() {
             Scope::Resources => app.tab == Screen::Resources,
             Scope::Graph => app.graph_active(),
-            Scope::Logs => app.focus == Focus::Logs,
-            Scope::Shell => app.focus == Focus::Shell,
+            Scope::Logs => app.keys_focus() == Focus::Logs,
+            Scope::Shell => app.keys_focus() == Focus::Shell,
             Scope::PortForwards => app.tab == Screen::PortForwards,
             Scope::Overview => app.tab == Screen::Overview,
             _ => false,
@@ -235,8 +233,8 @@ impl App {
     #[must_use]
     pub fn help_scope(&self) -> Scope {
         match self.tab {
-            Screen::Resources if self.focus == Focus::Logs => Scope::Logs,
-            Screen::Resources if self.focus == Focus::Shell => Scope::Shell,
+            Screen::Resources if self.keys_focus() == Focus::Logs => Scope::Logs,
+            Screen::Resources if self.keys_focus() == Focus::Shell => Scope::Shell,
             Screen::Resources if self.graph_active() => Scope::Graph,
             Screen::Resources => Scope::Resources,
             Screen::PortForwards => Scope::PortForwards,

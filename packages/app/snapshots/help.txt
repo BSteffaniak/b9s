@@ -30,7 +30,7 @@
 │           │  alt+e        Evict the pod (its disruption budgets allowing)                                │           │
 │           │  x            Show the Secret's values for 60 s (this Secret only)                           │           │
 │           │                                                                                              │           │
-│           │   j  scroll   ^D  page   q  close                                                     82/219 │           │
+│           │   j  scroll   ^D  page   q  close                                                     82/221 │           │
 ╰───────────╰──────────────────────────────────────────────────────────────────────────────────────────────╯───────────╯
  staging · shop                                                                                             theme vault
 

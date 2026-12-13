@@ -110,12 +110,19 @@ name, saved filters, your commands.
 `ns:x`, `!term`, `@saved`) and suggestions from live values, sorting, and
 multi-select.
 
-**Detail.** Describe, YAML, Events, Related, Metrics, and a diff against the
-last-applied configuration.
+**Detail.** Describe, YAML, Events, Logs (pods and what runs or selects
+pods) and Shell (pods) as tabs, shown only where they apply; later Related,
+Metrics, and a diff against the last-applied configuration.
 
-**Logs, shell, port-forwards.** Logs follow, wrap, search and merge a
-workload's pods; shells run in a terminal pane inside b9s; port-forwards are
-listed and stoppable.
+**Logs, shell, port-forwards.** Logs and shells live in the detail's tabs.
+The Logs tab follows the selection, debounced (~300 ms after the last move)
+so scrolling does not open a stream a row, and stops when left; it follows,
+wraps, searches and merges a workload's pods. The Shell tab shows the
+selected pod's sessions (they keep running as the selection moves), or which
+keys open one; opening one stays explicit and goes through the confirmation
+path. `alt+o` pops either out into its own pane beside the detail, pinned to
+its object; closing that pane ends it. Shells run in a terminal inside b9s;
+port-forwards are listed and stoppable.
 
 **Graph.** `V` on any table. Nodes go from dots to pills to cards as you
 zoom; failing nodes tint their edges; `z` folds an app, `alt+z` a

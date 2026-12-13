@@ -2,7 +2,7 @@
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━╭  Commands  ──────────────────────────────────────────────────────────────────────────────────────╮──────────
 ╭ ▦ Namesp│ › dep▏                                                                                           │─────────╮
-│   all na│                                                                                                  │         │
+│   all na│                                                                                                  │ Shell   │
 │   defaul│ › deployments                                                        Deployment · deploy · apps  │         │
 │   kube-s│ › Force-delete: grace period 0, without waiting for it to stop                    resources  ^K  │         │
 │   paymen│ › Layout: show or hide panes                                                       global  ^W r  │         │

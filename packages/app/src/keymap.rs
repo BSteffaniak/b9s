@@ -37,18 +37,22 @@
 //! * Several rows, as in bdag: `space` marks a row, `S` extends a range
 //!   from the anchor, `O` shows only the marked rows, `esc` clears them.
 //! * `w` toggles the wide columns (`kubectl get -o wide`).
-//! * `l` shows logs (a pod, a workload's pods merged, or the marked rows),
-//!   `s` opens a shell and `a` attaches, `f` forwards a port (k9s's
-//!   `shift+f` is the graph's lineage here). `l` takes the place of
-//!   Navigation's `l` (right) on the table: the arrow and `ctrl+w l` still
-//!   move right. In the graph, `hjkl` move, so logs come from the palette or
-//!   the right-click menu there.
-//! * In the logs pane: `f` follows, `w` wraps, `t` shows times, `p` shows
-//!   the previous container, `c` picks the container, `s` how far back,
-//!   `/` searches (`n`/`N` next and previous, `m` only matching lines),
-//!   `ctrl+l` clears, `ctrl+s` saves (`alt+s` to a path), `y` copies.
+//! * `l` shows logs (a pod, a workload's pods merged, or the marked rows)
+//!   in the detail pane's Logs tab, which then follows the selection; `s`
+//!   opens a shell and `a` attaches, in the detail's Shell tab; `f`
+//!   forwards a port (k9s's `shift+f` is the graph's lineage here). `l`
+//!   takes the place of Navigation's `l` (right) on the table: the arrow
+//!   and `ctrl+w l` still move right. In the graph, `hjkl` move, so logs
+//!   come from the palette, the right-click menu or the detail's tab there.
+//! * In the logs (the Logs tab focused, or a popped-out logs pane): `f`
+//!   follows, `w` wraps, `t` shows times, `p` shows the previous container,
+//!   `c` picks the container, `s` how far back, `/` searches (`n`/`N` next
+//!   and previous, `m` only matching lines), `ctrl+l` clears, `ctrl+s`
+//!   saves (`alt+s` to a path), `y` copies, `alt+o` pops them out into
+//!   their own pane pinned to what they show (and back).
 //! * A running shell takes every key except `ctrl+]` (as in telnet), which
-//!   gives the keyboard back to b9s; `alt+[` and `alt+]` switch sessions.
+//!   gives the keyboard back to b9s; `alt+[` and `alt+]` switch sessions,
+//!   `alt+o` pops the session out into its own pane (and back).
 //! * On the port-forwards screen: `x` stops, `R` restarts, `y` copies the
 //!   URL, `o` opens it in the browser.
 //! * `4` is the overview (the first three tabs keep their keys); on its
@@ -440,11 +444,13 @@ actions! {
     LogsSave => Logs, "save", "save", "Save the lines to a file (under the state directory)", "write export dump", true, ["ctrl+s"];
     LogsSaveAs => Logs, "save-as", "save as", "Save the lines to a file you name", "write export path", true, ["alt+s"];
     LogsCopy => Logs, "copy", "copy", "Copy the lines on screen", "yank clipboard", true, ["y"];
+    LogsPopOut => Logs, "pop-out", "pop out", "Pop the logs out into their own pane, pinned to what they show (popped out: back into Detail)", "pin detach window pane pop in", true, ["alt+o"];
 
     // Shell
     ShellRelease => Shell, "release", "release", "Give the keyboard back to b9s (the shell keeps running)", "escape detach unfocus", true, ["ctrl+]"];
     ShellNextSession => Shell, "next-session", "next session", "The next shell session", "tab switch", true, ["alt+]"];
     ShellPreviousSession => Shell, "previous-session", "previous session", "The previous shell session", "tab switch", true, ["alt+["];
+    ShellPopOut => Shell, "pop-out", "pop out", "Pop the session out into its own pane (popped out: back into Detail)", "pin detach window pane pop in", true, ["alt+o"];
     ShellReconnect => Shell, "reconnect", "reconnect", "Start the ended session again", "restart retry", false, ["enter"];
     ShellClose => Shell, "close", "close", "Close the ended session", "", false, ["escape"];
 

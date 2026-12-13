@@ -81,9 +81,11 @@ pub enum Focus {
     List,
     /// The detail pane.
     Detail,
-    /// The logs pane.
+    /// The logs, popped out into their own pane (or, from
+    /// [`App::keys_focus`], the detail pane's Logs tab).
     Logs,
-    /// The shell pane.
+    /// The shell sessions popped out into their own pane (or, from
+    /// [`App::keys_focus`], the detail pane's Shell tab with a session).
     Shell,
 }
 
@@ -145,11 +147,23 @@ pub enum DetailTab {
     Yaml,
     /// Its events.
     Events,
+    /// Its logs (pods and what runs or selects pods), following the
+    /// selection.
+    Logs,
+    /// The shell sessions in the pod.
+    Shell,
 }
 
 impl DetailTab {
-    /// Every tab, in order.
-    pub const ALL: [Self; 3] = [Self::Describe, Self::Yaml, Self::Events];
+    /// Every tab, in order (Logs and Shell only where they apply:
+    /// [`App::detail_tabs`]).
+    pub const ALL: [Self; 5] = [
+        Self::Describe,
+        Self::Yaml,
+        Self::Events,
+        Self::Logs,
+        Self::Shell,
+    ];
 
     /// Its label.
     #[must_use]
@@ -158,16 +172,21 @@ impl DetailTab {
             Self::Describe => "Describe",
             Self::Yaml => "YAML",
             Self::Events => "Events",
+            Self::Logs => "Logs",
+            Self::Shell => "Shell",
         }
     }
 
-    /// The action that shows it.
+    /// The action that shows it (Logs starts following, Shell opens a
+    /// session in the pod when it has none).
     #[must_use]
     pub const fn action(self) -> crate::keymap::Action {
         match self {
             Self::Describe => crate::keymap::Action::Describe,
             Self::Yaml => crate::keymap::Action::Yaml,
             Self::Events => crate::keymap::Action::ObjectEvents,
+            Self::Logs => crate::keymap::Action::Logs,
+            Self::Shell => crate::keymap::Action::Shell,
         }
     }
 }
@@ -636,9 +655,12 @@ pub struct App {
     /// Filters saved from the app (the state file's, shared by every
     /// context).
     pub saved_filters: Vec<crate::saved_filters::StoredFilter>,
-    /// The logs pane (`None`: closed).
+    /// The detail pane's Logs tab (`None`: not streaming).
     pub logs: Option<crate::logs::LogsView>,
-    /// The shell pane (`None`: closed).
+    /// Logs popped out into their own pane, pinned (`None`: none).
+    pub popped_logs: Option<crate::logs::LogsView>,
+    /// Shell sessions (`None`: none), in the detail pane's Shell tab or
+    /// popped out into their own pane.
     pub shell: Option<crate::shell::ShellPane>,
     /// Port-forwards started from b9s (they outlive screens).
     pub forwards: crate::forwards::Forwards,
@@ -718,6 +740,7 @@ impl App {
             clock: None,
             saved_filters: Vec::new(),
             logs: None,
+            popped_logs: None,
             shell: None,
             forwards: crate::forwards::Forwards::default(),
             streams: 0,

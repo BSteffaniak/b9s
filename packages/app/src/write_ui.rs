@@ -61,8 +61,8 @@ pub const FOLLOW_SECS: u64 = 600;
 /// What a prompt's answer is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PromptFor {
-    /// Where to save the logs.
-    SaveLogs,
+    /// Where to save the logs (which ones).
+    SaveLogs(crate::logs::LogsSlot),
     /// How many replicas.
     Scale(Vec<Target>),
     /// A container's new image.
@@ -513,12 +513,12 @@ impl App {
         let answer = field.value().trim().to_owned();
         let purpose = purpose.clone();
         let kind = match purpose {
-            PromptFor::SaveLogs => {
+            PromptFor::SaveLogs(slot) => {
                 self.modal = None;
                 if answer.is_empty() {
                     return Update::redraw();
                 }
-                return self.save_logs(Some(crate::dispatch::expand_home(&answer)));
+                return self.save_logs(slot, Some(crate::dispatch::expand_home(&answer)));
             }
             PromptFor::Scale(targets) => {
                 let Ok(n) = answer.parse::<u32>() else {
@@ -889,10 +889,10 @@ impl App {
 
     /// Show the Secret's values (the detail's YAML) for a while.
     pub(crate) fn reveal(&mut self, key: String, name: &str) -> Update<Msg> {
-        let tab = if self.resources.detail.tab == DetailTab::Events {
-            DetailTab::Yaml
+        let tab = if self.resources.detail.tab == DetailTab::Describe {
+            DetailTab::Describe
         } else {
-            self.resources.detail.tab
+            DetailTab::Yaml
         };
         let update = self.show_detail(tab);
         self.writes.revealed = Some(Revealed {

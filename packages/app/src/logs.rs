@@ -1,10 +1,19 @@
-//! The logs pane: a pod's logs, a workload's pods merged, or the marked
-//! rows', with follow, wrap, timestamps, search and a bounded buffer.
+//! Logs: a pod's, a workload's pods merged, or the marked rows', with
+//! follow, wrap, timestamps, search and a bounded buffer.
 //!
-//! `l` resolves what is selected into pods ([`crate::streams::resolve_pods`])
-//! and opens the pane at once (it says what it is waiting for). With
-//! several containers it asks which (or every one); several sources get a
-//! colored prefix each. Lines arrive in batches ([`Msg::Logs`]) and are kept
+//! Logs live in the detail pane's Logs tab (pods and what runs or selects
+//! pods). `l` shows the tab and resolves what is selected into pods
+//! ([`crate::streams::resolve_pods`]) at once (the tab says what it is
+//! waiting for). The tab follows the selection: [`FOLLOW_DEBOUNCE`] after
+//! the selection last moved it streams the new object, so scrolling
+//! through rows does not open a stream a row. Leaving the tab (another
+//! tab, another screen, closing the detail) stops the stream. `alt+o` pops
+//! the logs out into their own pane beside the detail, pinned to what they
+//! show; closing that pane stops them, `alt+o` there puts them back.
+//!
+//! With several containers `l` asks which (or every one; a tab following
+//! the selection streams every one); several sources get a colored prefix
+//! each. Lines arrive in batches ([`Msg::Logs`]) and are kept
 //! up to `[ui] log_lines` (older ones are dropped). Timestamps are always
 //! asked for, so showing them is a toggle and merging orders by them.
 //!
@@ -18,7 +27,7 @@
 //! * When the stream ends while following (the container restarted, the
 //!   connection broke), b9s finds the pods again after a moment and goes on
 //!   from the last line, below a divider (`— container restarted —`).
-//! * Closing the pane stops the stream.
+//! * Closing the pane (or leaving the tab) stops the stream.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -28,7 +37,7 @@ use b9s_kube::LogLine;
 use b9s_kube::models::Timestamp;
 use b9s_theme::Tone;
 use bmux_tui_components::uniform_list::UniformListState;
-use bmux_tui_runtime::{SubscriptionKey, Update};
+use bmux_tui_runtime::Update;
 
 use crate::field::TextField;
 use crate::msg::Msg;
@@ -41,6 +50,10 @@ pub const RECONNECT: Duration = Duration::from_secs(2);
 pub const RESTARTED: &str = "— container restarted —";
 /// The divider after a stream broke and was opened again.
 pub const RECONNECTED: &str = "— reconnected —";
+/// How long the selection must stay put before the Logs tab follows it.
+pub const FOLLOW_DEBOUNCE: Duration = Duration::from_millis(300);
+/// The follow timer's command key (a newer move replaces the timer).
+const FOLLOW_KEY: &str = "logs-follow";
 
 /// How far back a stream starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,7 +122,7 @@ pub struct LogEntry {
     pub timestamp: Option<Timestamp>,
 }
 
-/// The logs pane.
+/// A logs view (the Logs tab's, or a popped-out pane's).
 #[derive(Debug)]
 #[allow(clippy::struct_excessive_bools)] // independent toggles, each a key
 pub struct LogsView {
@@ -162,6 +175,9 @@ pub struct LogsView {
     pub last_line: Option<Timestamp>,
     /// Lines arrived since the stream (re)opened.
     pub received: bool,
+    /// With several containers, ask which (`l`); a stream following the
+    /// selection streams every one rather than open a picker a row.
+    pub ask_container: bool,
     /// Layout write-back: the first line drawn (`seq`), the lines drawn,
     /// and the first line drawn when following.
     pub drawn: Drawn,
@@ -211,6 +227,7 @@ impl LogsView {
             status: LogStatus::Resolving,
             last_line: None,
             received: false,
+            ask_container: true,
             drawn: Drawn::default(),
         }
     }
@@ -519,9 +536,9 @@ pub fn default_log_path(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChoicePurpose {
     /// The logs' container (`None`: every one), by row.
-    LogsContainer(Vec<Option<String>>),
+    LogsContainer(LogsSlot, Vec<Option<String>>),
     /// How far back the logs go, by row.
-    LogsSince,
+    LogsSince(LogsSlot),
     /// A session's container, by row.
     SessionContainer {
         /// Exec or attach.
@@ -555,25 +572,89 @@ pub struct Choice {
     pub purpose: ChoicePurpose,
 }
 
-impl App {
-    /// The logs pane's stream key.
-    fn logs_key() -> SubscriptionKey {
-        SubscriptionKey::new(crate::streams::LOGS)
-    }
+/// Where a logs view is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogsSlot {
+    /// The detail pane's Logs tab: it follows the selection.
+    Tab,
+    /// Its own pane beside the detail, pinned to what it shows.
+    Popped,
+}
 
+/// Whether two lists of targets are the same objects.
+fn same_targets(a: &[StreamTarget], b: &[StreamTarget]) -> bool {
+    let key = |t: &StreamTarget| {
+        (
+            t.resource.group.clone(),
+            t.resource.kind.clone(),
+            t.namespace.clone(),
+            t.name.clone(),
+        )
+    };
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| key(x) == key(y))
+}
+
+impl App {
     /// A new stream id.
     pub const fn next_stream(&mut self) -> u64 {
         self.streams += 1;
         self.streams
     }
 
-    /// Open the logs of what is selected (`l`).
-    pub fn open_logs(&mut self) -> Update<Msg> {
-        let targets: Vec<StreamTarget> = self
-            .stream_targets()
+    /// The logs view in `slot`.
+    #[must_use]
+    pub const fn logs_view(&self, slot: LogsSlot) -> Option<&LogsView> {
+        match slot {
+            LogsSlot::Tab => self.logs.as_ref(),
+            LogsSlot::Popped => self.popped_logs.as_ref(),
+        }
+    }
+
+    /// The logs view in `slot`, to change.
+    pub const fn logs_view_mut(&mut self, slot: LogsSlot) -> Option<&mut LogsView> {
+        match slot {
+            LogsSlot::Tab => self.logs.as_mut(),
+            LogsSlot::Popped => self.popped_logs.as_mut(),
+        }
+    }
+
+    /// The slot whose view streams `stream`.
+    fn slot_of(&self, stream: u64) -> Option<LogsSlot> {
+        [LogsSlot::Tab, LogsSlot::Popped]
+            .into_iter()
+            .find(|slot| self.logs_view(*slot).is_some_and(|v| v.stream == stream))
+    }
+
+    /// The logs the keys act on: the popped-out pane's while it has the
+    /// keyboard, else the Logs tab's.
+    #[must_use]
+    pub fn logs_slot(&self) -> LogsSlot {
+        if self.focus == Focus::Logs {
+            LogsSlot::Popped
+        } else {
+            LogsSlot::Tab
+        }
+    }
+
+    /// The logs the keys act on.
+    #[must_use]
+    pub fn focused_logs(&self) -> Option<&LogsView> {
+        self.logs_view(self.logs_slot())
+    }
+
+    /// What logs can be shown for now: the selected (or marked) objects
+    /// that have pods.
+    fn log_targets(&self) -> Vec<StreamTarget> {
+        self.stream_targets()
             .into_iter()
             .filter(|t| crate::streams::has_pods(&t.resource))
-            .collect();
+            .collect()
+    }
+
+    /// Show the logs of what is selected in the detail pane's Logs tab
+    /// (`l`, or a click on the tab).
+    pub fn open_logs(&mut self) -> Update<Msg> {
+        let targets = self.log_targets();
         if targets.is_empty() {
             self.toast(
                 Tone::Info,
@@ -581,22 +662,82 @@ impl App {
             );
             return Update::redraw();
         }
-        let Some(client) = self.cluster.client.clone() else {
+        if self.cluster.client.is_none() {
             self.toast(Tone::Warning, "Not connected");
             return Update::redraw();
+        }
+        let update = self.set_detail_tab(crate::state::DetailTab::Logs);
+        // Already streaming these: just show them.
+        if self.logs.as_ref().is_some_and(|v| {
+            same_targets(&v.targets, &targets) && !matches!(v.status, LogStatus::Failed(_))
+        }) {
+            return update;
+        }
+        update.merge(self.start_logs(targets, true))
+    }
+
+    /// Start the Logs tab's stream for `targets`; `ask`: with several
+    /// containers, ask which (a stream that follows the selection streams
+    /// every one instead).
+    fn start_logs(&mut self, targets: Vec<StreamTarget>, ask: bool) -> Update<Msg> {
+        let Some(client) = self.cluster.client.clone() else {
+            return Update::none();
         };
         let stream = self.next_stream();
         let cap = self.config.ui.log_lines;
         let mut view = LogsView::new(stream, targets.clone(), cap);
-        if let Some(old) = &self.logs {
+        view.ask_container = ask;
+        if let Some(old) = self.logs.as_ref().or(self.popped_logs.as_ref()) {
             view.wrap = old.wrap;
             view.timestamps = old.timestamps;
+            view.since = old.since;
         }
+        let cancel = self.close_logs_in(LogsSlot::Tab);
         self.logs = Some(view);
-        self.focus = Focus::Logs;
-        Update::redraw()
-            .cancel_subscription(Self::logs_key())
+        cancel
+            .merge(Update::redraw())
             .with_command(crate::streams::resolve_logs(stream, client, targets))
+    }
+
+    /// Whether the detail pane shows (or is about to show) the Logs tab.
+    fn logs_tab_open(&self) -> bool {
+        self.tab == crate::state::Screen::Resources
+            && self.pane_open(crate::panes::PaneId::ResourceDetail)
+            && self.resources.detail.tab == crate::state::DetailTab::Logs
+    }
+
+    /// Follow the selection once it settles: the Logs tab switches to it
+    /// [`FOLLOW_DEBOUNCE`] after the last move ([`Msg::LogsFollow`]).
+    #[must_use]
+    pub fn follow_logs_soon(&self) -> Update<Msg> {
+        if !self.logs_tab_open() {
+            return Update::none();
+        }
+        Update::none().with_command(crate::streams::later(
+            FOLLOW_KEY,
+            FOLLOW_DEBOUNCE,
+            Msg::LogsFollow,
+        ))
+    }
+
+    /// The Logs tab streams what is selected now: a new stream when that
+    /// changed, none when nothing selected has logs.
+    pub fn follow_logs(&mut self) -> Update<Msg> {
+        if !self.logs_tab_open() {
+            return Update::none();
+        }
+        let targets = self.log_targets();
+        if targets.is_empty() {
+            return self.close_logs_in(LogsSlot::Tab);
+        }
+        if self
+            .logs
+            .as_ref()
+            .is_some_and(|v| same_targets(&v.targets, &targets))
+        {
+            return Update::none();
+        }
+        self.start_logs(targets, false)
     }
 
     /// The pods were found (or not).
@@ -605,19 +746,19 @@ impl App {
         stream: u64,
         result: Result<Vec<PodInfo>, String>,
     ) -> Update<Msg> {
-        let Some(view) = self.logs.as_mut() else {
+        let Some(slot) = self.slot_of(stream) else {
             return Update::none();
         };
-        if view.stream != stream {
+        let Some(view) = self.logs_view_mut(slot) else {
             return Update::none();
-        }
+        };
         let reconnecting = matches!(view.status, LogStatus::Reconnecting(_));
         match result {
             Err(e) if reconnecting => {
                 view.status = LogStatus::Reconnecting(e);
                 let msg = Msg::LogsReconnect { stream };
                 return Update::redraw().with_command(crate::streams::later(
-                    "logs-reconnect",
+                    &format!("logs-reconnect-{stream}"),
                     RECONNECT * 2,
                     msg,
                 ));
@@ -633,20 +774,20 @@ impl App {
             Ok(pods) => view.pods = pods,
         }
         if reconnecting {
-            return self.restart_logs(true);
+            return self.restart_logs(slot, true);
         }
         // Several containers: which one (or every one)?
         let names = view.container_names();
-        if names.len() > 1 && view.container.is_none() {
+        if names.len() > 1 && view.container.is_none() && view.ask_container {
             view.status = LogStatus::Choosing;
-            return self.choose_logs_container();
+            return self.choose_logs_container(slot);
         }
-        self.restart_logs(false)
+        self.restart_logs(slot, false)
     }
 
     /// Offer the containers (and every one).
-    pub fn choose_logs_container(&mut self) -> Update<Msg> {
-        let Some(view) = self.logs.as_ref() else {
+    pub fn choose_logs_container(&mut self, slot: LogsSlot) -> Update<Msg> {
+        let Some(view) = self.logs_view(slot) else {
             return Update::none();
         };
         let names = view.container_names();
@@ -680,14 +821,14 @@ impl App {
             title: "Container".to_owned(),
             items,
             rows,
-            purpose: ChoicePurpose::LogsContainer(values),
+            purpose: ChoicePurpose::LogsContainer(slot, values),
         }));
         Update::redraw()
     }
 
     /// Offer how far back.
-    pub fn choose_logs_since(&mut self) -> Update<Msg> {
-        let Some(view) = self.logs.as_ref() else {
+    pub fn choose_logs_since(&mut self, slot: LogsSlot) -> Update<Msg> {
+        let Some(view) = self.logs_view(slot) else {
             return Update::none();
         };
         let items = Since::PRESETS
@@ -712,22 +853,23 @@ impl App {
             title: "Since".to_owned(),
             items,
             rows,
-            purpose: ChoicePurpose::LogsSince,
+            purpose: ChoicePurpose::LogsSince(slot),
         }));
         Update::redraw()
     }
 
-    /// (Re)open the stream with the pane's flags: a fresh buffer, or, on a
+    /// (Re)open the stream with the view's flags: a fresh buffer, or, on a
     /// reconnect, a divider and the lines since the last one.
-    pub fn restart_logs(&mut self, reconnect: bool) -> Update<Msg> {
+    pub fn restart_logs(&mut self, slot: LogsSlot, reconnect: bool) -> Update<Msg> {
         let Some(client) = self.cluster.client.clone() else {
             return Update::none();
         };
         let now = self.now();
         let stream = self.next_stream();
-        let Some(view) = self.logs.as_mut() else {
+        let Some(view) = self.logs_view_mut(slot) else {
             return Update::none();
         };
+        let cancel = Update::redraw().cancel_subscription(crate::streams::logs_key(view.stream));
         view.stream = stream;
         let resume = if reconnect {
             let divider = match &view.status {
@@ -751,7 +893,7 @@ impl App {
         let (sources, labels) = view.sources_for();
         if sources.is_empty() {
             view.status = LogStatus::Failed("no such container in these pods".to_owned());
-            return Update::redraw().cancel_subscription(Self::logs_key());
+            return cancel;
         }
         view.sources = labels;
         view.received = false;
@@ -761,18 +903,18 @@ impl App {
             options: view.options(resume),
         };
         view.plan = Some(plan.clone());
-        Update::redraw().with_subscription(crate::streams::logs(stream, client, plan))
+        cancel.with_subscription(crate::streams::logs(stream, client, plan))
     }
 
-    /// News from the stream.
+    /// News from a stream.
     pub fn on_logs(&mut self, stream: u64, event: LogEvent) -> Update<Msg> {
         let now = self.now();
-        let Some(view) = self.logs.as_mut() else {
+        let Some(view) = self
+            .slot_of(stream)
+            .and_then(|slot| self.logs_view_mut(slot))
+        else {
             return Update::none();
         };
-        if view.stream != stream {
-            return Update::none();
-        }
         match event {
             LogEvent::Opened => view.status = LogStatus::Streaming,
             LogEvent::Lines(batch) => {
@@ -807,7 +949,7 @@ impl App {
                     _ => String::new(),
                 });
                 return Update::redraw().with_command(crate::streams::later(
-                    "logs-reconnect",
+                    &format!("logs-reconnect-{stream}"),
                     RECONNECT,
                     Msg::LogsReconnect { stream },
                 ));
@@ -821,10 +963,13 @@ impl App {
         let Some(client) = self.cluster.client.clone() else {
             return Update::none();
         };
-        let Some(view) = self.logs.as_mut() else {
+        let Some(view) = self
+            .slot_of(stream)
+            .and_then(|slot| self.logs_view_mut(slot))
+        else {
             return Update::none();
         };
-        if view.stream != stream || !matches!(view.status, LogStatus::Reconnecting(_)) {
+        if !matches!(view.status, LogStatus::Reconnecting(_)) {
             return Update::none();
         }
         Update::redraw().with_command(crate::streams::resolve_logs(
@@ -834,38 +979,78 @@ impl App {
         ))
     }
 
-    /// Close the logs pane (its stream stops).
-    pub fn close_logs(&mut self) -> Update<Msg> {
-        if self.logs.take().is_none() {
+    /// Stop the logs in `slot` (a popped-out pane closes).
+    pub fn close_logs_in(&mut self, slot: LogsSlot) -> Update<Msg> {
+        let view = match slot {
+            LogsSlot::Tab => self.logs.take(),
+            LogsSlot::Popped => self.popped_logs.take(),
+        };
+        let Some(view) = view else {
             return Update::none();
-        }
-        if self.focus == Focus::Logs {
+        };
+        if slot == LogsSlot::Popped && self.focus == Focus::Logs {
             self.focus = Focus::List;
         }
-        Update::redraw().cancel_subscription(Self::logs_key())
+        Update::redraw().cancel_subscription(crate::streams::logs_key(view.stream))
+    }
+
+    /// Stop every logs stream (the context changed, b9s quits).
+    pub fn close_logs(&mut self) -> Update<Msg> {
+        self.close_logs_in(LogsSlot::Tab)
+            .merge(self.close_logs_in(LogsSlot::Popped))
+    }
+
+    /// Pop the logs the keys act on out into their own pane, pinned to
+    /// what they show (the detail goes back to Describe); popped out, back
+    /// into the detail's Logs tab, which follows the selection again.
+    pub fn pop_logs(&mut self) -> Update<Msg> {
+        match self.logs_slot() {
+            LogsSlot::Tab => {
+                if self.logs.is_none() {
+                    return Update::none();
+                }
+                // One pinned pane: an older one stops.
+                let update = self.close_logs_in(LogsSlot::Popped);
+                self.popped_logs = self.logs.take();
+                self.resources.detail.tab = crate::state::DetailTab::Describe;
+                self.resources.detail.scroll = 0;
+                self.focus = Focus::Logs;
+                update.merge(Update::redraw())
+            }
+            LogsSlot::Popped => {
+                let Some(view) = self.popped_logs.take() else {
+                    return Update::none();
+                };
+                let update = self.close_logs_in(LogsSlot::Tab);
+                self.logs = Some(view);
+                update
+                    .merge(self.set_detail_tab(crate::state::DetailTab::Logs))
+                    .merge(self.follow_logs_soon())
+            }
+        }
     }
 
     /// A choice was made.
     pub fn choose(&mut self, choice: Choice) -> Update<Msg> {
         let index = choice.rows.selected;
         match choice.purpose {
-            ChoicePurpose::LogsContainer(values) => {
+            ChoicePurpose::LogsContainer(slot, values) => {
                 let Some(value) = values.get(index).cloned() else {
                     return Update::redraw();
                 };
-                if let Some(view) = self.logs.as_mut() {
+                if let Some(view) = self.logs_view_mut(slot) {
                     view.container = value;
                 }
-                self.restart_logs(false)
+                self.restart_logs(slot, false)
             }
-            ChoicePurpose::LogsSince => {
+            ChoicePurpose::LogsSince(slot) => {
                 let Some(since) = Since::PRESETS.get(index).copied() else {
                     return Update::redraw();
                 };
-                if let Some(view) = self.logs.as_mut() {
+                if let Some(view) = self.logs_view_mut(slot) {
                     view.since = since;
                 }
-                self.restart_logs(false)
+                self.restart_logs(slot, false)
             }
             ChoicePurpose::SessionContainer {
                 kind,
@@ -886,35 +1071,36 @@ impl App {
         }
     }
 
-    /// A choice menu closed without a choice: a logs pane waiting for its
-    /// container streams every one.
+    /// A choice menu closed without a choice: logs waiting for their
+    /// container stream every one.
     pub fn choice_cancelled(&mut self, choice: &Choice) -> Update<Msg> {
-        if matches!(choice.purpose, ChoicePurpose::LogsContainer(_))
+        if let ChoicePurpose::LogsContainer(slot, _) = choice.purpose
             && self
-                .logs
-                .as_ref()
+                .logs_view(slot)
                 .is_some_and(|v| v.status == LogStatus::Choosing)
         {
-            return self.restart_logs(false);
+            return self.restart_logs(slot, false);
         }
         Update::redraw()
     }
 
-    /// A logs action.
+    /// A logs action, on the logs the keys act on.
     #[allow(clippy::too_many_lines)] // one arm per action
     pub fn logs_action(&mut self, action: crate::keymap::Action) -> Update<Msg> {
         use crate::keymap::Action as A;
-        if self.logs.is_none() {
+        let slot = self.logs_slot();
+        if self.logs_view(slot).is_none() {
             return Update::none();
         }
         let restart = match action {
-            A::LogsContainer => return self.choose_logs_container(),
-            A::LogsSince => return self.choose_logs_since(),
-            A::LogsSave => return self.save_logs(None),
-            A::LogsSaveAs => return self.prompt_save_logs(),
-            A::LogsCopy => return self.copy_logs(),
+            A::LogsPopOut => return self.pop_logs(),
+            A::LogsContainer => return self.choose_logs_container(slot),
+            A::LogsSince => return self.choose_logs_since(slot),
+            A::LogsSave => return self.save_logs(slot, None),
+            A::LogsSaveAs => return self.prompt_save_logs(slot),
+            A::LogsCopy => return self.copy_logs(slot),
             A::LogsPrevious => {
-                let Some(view) = self.logs.as_mut() else {
+                let Some(view) = self.logs_view_mut(slot) else {
                     return Update::none();
                 };
                 view.previous = !view.previous;
@@ -929,10 +1115,10 @@ impl App {
             _ => false,
         };
         if restart {
-            return self.restart_logs(false);
+            return self.restart_logs(slot, false);
         }
         let mut note = None;
-        let Some(view) = self.logs.as_mut() else {
+        let Some(view) = self.logs_view_mut(slot) else {
             return Update::none();
         };
         match action {
@@ -976,18 +1162,32 @@ impl App {
         Update::redraw()
     }
 
-    /// Start typing the logs' search.
-    pub const fn start_log_search(&mut self) -> Update<Msg> {
-        if let Some(view) = self.logs.as_mut() {
+    /// Start typing the search of the logs the keys act on.
+    pub fn start_log_search(&mut self) -> Update<Msg> {
+        let slot = self.logs_slot();
+        if let Some(view) = self.logs_view_mut(slot) {
             view.searching = true;
-            self.focus = Focus::Logs;
         }
         Update::redraw()
     }
 
+    /// The logs whose search is being typed.
+    #[must_use]
+    pub fn searching_slot(&self) -> Option<LogsSlot> {
+        if self.tab != crate::state::Screen::Resources {
+            return None;
+        }
+        [LogsSlot::Tab, LogsSlot::Popped]
+            .into_iter()
+            .find(|slot| self.logs_view(*slot).is_some_and(|v| v.searching))
+    }
+
     /// The search changed: the first match from the top is current.
-    pub const fn log_search_changed(&mut self) -> Update<Msg> {
-        if let Some(view) = self.logs.as_mut() {
+    pub fn log_search_changed(&mut self) -> Update<Msg> {
+        if let Some(view) = self
+            .searching_slot()
+            .and_then(|slot| self.logs_view_mut(slot))
+        {
             view.current = None;
             if view.only_matching {
                 view.top = None;
@@ -998,8 +1198,8 @@ impl App {
     }
 
     /// The default file for the logs.
-    fn log_path(&self) -> Option<PathBuf> {
-        let view = self.logs.as_ref()?;
+    fn log_path(&self, slot: LogsSlot) -> Option<PathBuf> {
+        let view = self.logs_view(slot)?;
         let namespace = view.targets.first().map_or("all", |t| t.namespace.as_str());
         let dir = b9s_config::state_dir()?.join("logs");
         Some(default_log_path(
@@ -1012,24 +1212,26 @@ impl App {
     }
 
     /// Ask where to save the logs.
-    fn prompt_save_logs(&mut self) -> Update<Msg> {
-        let path = self.log_path().map_or_default(|p| p.display().to_string());
+    fn prompt_save_logs(&mut self, slot: LogsSlot) -> Update<Msg> {
+        let path = self
+            .log_path(slot)
+            .map_or_default(|p| p.display().to_string());
         self.modal = Some(Modal::Prompt {
             title: "Save the logs to".to_owned(),
             field: TextField::new("a file path").with_value(&path),
-            purpose: crate::write_ui::PromptFor::SaveLogs,
+            purpose: crate::write_ui::PromptFor::SaveLogs(slot),
         });
         Update::redraw()
     }
 
     /// Save every line kept (as shown: times and sources when shown) to
     /// `path`, or the default file.
-    pub fn save_logs(&mut self, path: Option<PathBuf>) -> Update<Msg> {
-        let Some(path) = path.or_else(|| self.log_path()) else {
+    pub fn save_logs(&mut self, slot: LogsSlot, path: Option<PathBuf>) -> Update<Msg> {
+        let Some(path) = path.or_else(|| self.log_path(slot)) else {
             self.toast(Tone::Error, "No state directory to save to");
             return Update::redraw();
         };
-        let Some(view) = self.logs.as_ref() else {
+        let Some(view) = self.logs_view(slot) else {
             return Update::none();
         };
         let mut text = String::new();
@@ -1057,8 +1259,8 @@ impl App {
     }
 
     /// Copy the lines on screen.
-    fn copy_logs(&mut self) -> Update<Msg> {
-        let Some(view) = self.logs.as_ref() else {
+    fn copy_logs(&mut self, slot: LogsSlot) -> Update<Msg> {
+        let Some(view) = self.logs_view(slot) else {
             return Update::none();
         };
         let lines: Vec<String> = view

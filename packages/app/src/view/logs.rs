@@ -1,4 +1,4 @@
-//! The logs pane: lines (colored per source, ANSI colors in the theme's,
+//! Logs (the detail's Logs tab, or a popped-out pane): lines (colored per source, ANSI colors in the theme's,
 //! matches highlighted), wrapped or cut, and a footer with the search and
 //! the stream's state.
 
@@ -12,7 +12,7 @@ use bmux_tui::text::{Line, Span};
 
 use super::panel_bg;
 use crate::ansi::Run;
-use crate::logs::{Drawn, LogEntry, LogStatus, LogsView};
+use crate::logs::{Drawn, LogEntry, LogStatus, LogsSlot, LogsView};
 use crate::state::App;
 use crate::ui;
 
@@ -30,13 +30,22 @@ const fn source_color(theme: &Theme, index: usize) -> Color {
     color(colors[index % colors.len()])
 }
 
-/// The pane's title.
+/// The popped-out pane's title.
 #[must_use]
 pub fn title(app: &App) -> String {
-    let Some(view) = app.logs.as_ref() else {
+    let Some(view) = app.popped_logs.as_ref() else {
         return "▤ Logs".to_owned();
     };
     let mut parts = vec![format!("▤ Logs · {}", view.title)];
+    parts.extend(summary(view));
+    parts.join(" · ")
+}
+
+/// Where the stream is and what it streams (`following · 2 pods · tail
+/// 1000`), for titles.
+#[must_use]
+pub fn summary(view: &LogsView) -> Vec<String> {
+    let mut parts = Vec::new();
     match &view.status {
         LogStatus::Reconnecting(_) => parts.push("⟳ reconnecting".to_owned()),
         LogStatus::Failed(_) => parts.push("✗ failed".to_owned()),
@@ -56,7 +65,7 @@ pub fn title(app: &App) -> String {
         parts.push("previous".to_owned());
     }
     parts.push(view.since.label());
-    parts.join(" · ")
+    parts
 }
 
 /// Split runs so that `ranges` (chars of the text) take `style` over
@@ -255,15 +264,15 @@ fn empty(app: &App, view: &LogsView, cx: &mut PaintCx<'_, '_>, body: Rect) {
     }
 }
 
-/// Paint the pane's content in `area`.
-pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: bool) {
+/// Paint the logs in `slot` in `area`.
+pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: bool, slot: LogsSlot) {
     let theme = app.theme;
     let bg = panel_bg(&theme);
     let palette = crate::ansi::theme_ansi(&theme);
-    let editing = app.log_searching();
-    let Some(view) = app.logs.as_ref() else {
+    let Some(view) = app.logs_view(slot) else {
         return;
     };
+    let editing = view.searching;
     let body = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1));
     let width = usize::from(body.width);
     let height = usize::from(body.height);
@@ -335,19 +344,25 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: bool
         app,
         cx,
         ui::row(area, area.height.saturating_sub(1)),
-        editing,
-        focused,
+        (editing, focused),
+        slot,
     );
-    if let Some(view) = app.logs.as_mut() {
+    if let Some(view) = app.logs_view_mut(slot) {
         view.drawn = drawn;
     }
 }
 
 /// The footer: the search (or how to start one) and the stream's numbers.
-fn footer(app: &App, cx: &mut PaintCx<'_, '_>, row: Rect, editing: bool, focused: bool) {
+fn footer(
+    app: &App,
+    cx: &mut PaintCx<'_, '_>,
+    row: Rect,
+    (editing, focused): (bool, bool),
+    slot: LogsSlot,
+) {
     let theme = app.theme;
     let raised = color(theme.raised);
-    let Some(view) = app.logs.as_ref() else {
+    let Some(view) = app.logs_view(slot) else {
         return;
     };
     ui::fill(cx, row, Style::new().bg(raised));

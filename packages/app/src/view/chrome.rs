@@ -603,14 +603,14 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     } else if app.editing() {
         vec![(A::InputSubmit, "done"), (A::InputCancel, "clear")]
     } else {
-        match (app.tab, app.focus) {
+        match (app.tab, app.keys_focus()) {
             (Screen::Resources, Focus::Logs) => {
-                let following = app.logs.as_ref().is_some_and(|l| l.follow);
+                let following = app.focused_logs().is_some_and(|l| l.follow);
                 let mut hints = vec![
                     (A::LogsFollow, if following { "pause" } else { "follow" }),
                     (A::Filter, "search"),
                 ];
-                if app.logs.as_ref().is_some_and(|l| !l.search.is_empty()) {
+                if app.focused_logs().is_some_and(|l| !l.search.is_empty()) {
                     hints.push((A::LogsNextMatch, "next"));
                     hints.push((A::LogsOnlyMatching, "only matching"));
                 }
@@ -622,33 +622,41 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                 if A::LogsContainer.available(app) {
                     hints.push((A::LogsContainer, "container"));
                 }
+                let popped = app.focus == Focus::Logs;
                 hints.extend([
                     (A::LogsSince, "since"),
                     (A::LogsSave, "save"),
-                    (A::PaneClose, "close"),
-                    (A::Help, "help"),
+                    (A::LogsPopOut, if popped { "pop in" } else { "pop out" }),
                 ]);
+                if popped {
+                    hints.push((A::PaneClose, "close"));
+                }
+                hints.push((A::Help, "help"));
                 hints
             }
             (Screen::Resources, Focus::Shell) => {
                 let running = app
-                    .shell
-                    .as_ref()
-                    .and_then(crate::shell::ShellPane::current)
+                    .focused_session()
+                    .and_then(|i| app.shell.as_ref()?.sessions.get(i))
                     .is_some_and(crate::shell::ShellSession::running);
-                if running {
-                    vec![
-                        (A::ShellRelease, "back to b9s"),
-                        (A::ShellNextSession, "next session"),
-                    ]
+                let pop = if app.focus == Focus::Shell {
+                    "pop in"
                 } else {
-                    vec![
-                        (A::ShellReconnect, "reconnect"),
-                        (A::ShellClose, "close"),
-                        (A::NextPane, "focus"),
-                        (A::Help, "help"),
-                    ]
+                    "pop out"
+                };
+                let mut hints = if running {
+                    vec![(A::ShellRelease, "back to b9s")]
+                } else {
+                    vec![(A::ShellReconnect, "reconnect"), (A::ShellClose, "close")]
+                };
+                if app.focused_sessions().len() > 1 {
+                    hints.push((A::ShellNextSession, "next session"));
                 }
+                hints.push((A::ShellPopOut, pop));
+                if !running {
+                    hints.extend([(A::NextPane, "focus"), (A::Help, "help")]);
+                }
+                hints
             }
             (Screen::Resources, Focus::Sidebar) => vec![
                 (A::Open, "show"),

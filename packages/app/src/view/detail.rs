@@ -1,5 +1,5 @@
 //! The detail panes: the selected resource's Describe, YAML and Events
-//! tabs, and the selected event.
+//! tabs (and Logs and Shell where they apply), and the selected event.
 
 use b9s_kube::models::{Object, Timestamp};
 use b9s_theme::{Theme, Tone};
@@ -13,30 +13,47 @@ use crate::describe::{self, Line as DLine};
 use crate::state::{App, DetailTab, Loadable};
 use crate::ui;
 
-/// The tab row: each tab a button for its action.
+/// The tab row: each tab a button for its action (its key before it,
+/// when every tab fits with its key).
 fn tabs(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     let theme = app.theme;
     let bg = panel_bg(&theme);
     ui::fill(cx, area, Style::new().bg(bg));
+    let shown = app.detail_tab();
+    let tabs: Vec<(DetailTab, String)> = app
+        .detail_tabs()
+        .into_iter()
+        .map(|tab| (tab, app.keymap.key(tab.action()).unwrap_or_default()))
+        .collect();
+    let full: u16 = tabs
+        .iter()
+        .map(|(tab, key)| ui::width_of(key) + ui::width_of(tab.label()) + 3)
+        .sum();
+    // Narrow: no keys, and the labels' padding parts them.
+    let keys = full <= area.width + 1;
+    let gap = u16::from(keys);
     let mut x = area.x;
-    for tab in DetailTab::ALL {
-        let key = app.keymap.key(tab.action()).unwrap_or_default();
-        let active = app.resources.detail.tab == tab;
+    for (tab, key) in tabs {
+        let active = shown == tab;
         let label = format!(" {} ", tab.label());
-        let spans = vec![
-            Span::styled(key, theme.muted().bg(bg).add_modifier(Modifier::DIM)),
-            Span::styled(
-                label,
-                if active {
-                    theme
-                        .accent()
-                        .bg(bg)
-                        .add_modifier(Modifier::BOLD | Modifier::UNDERLINE)
-                } else {
-                    theme.muted().bg(bg)
-                },
-            ),
-        ];
+        let mut spans = Vec::new();
+        if keys {
+            spans.push(Span::styled(
+                key,
+                theme.muted().bg(bg).add_modifier(Modifier::DIM),
+            ));
+        }
+        spans.push(Span::styled(
+            label,
+            if active {
+                theme
+                    .accent()
+                    .bg(bg)
+                    .add_modifier(Modifier::BOLD | Modifier::UNDERLINE)
+            } else {
+                theme.muted().bg(bg)
+            },
+        ));
         let line = Line::from_spans(spans);
         let w = ui::line_width(&line);
         if x + w > area.right() {
@@ -44,7 +61,7 @@ fn tabs(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         }
         ui::put(cx, x, area.y, w, &line);
         super::chrome::press(app, cx, tab.action(), Rect::new(x, area.y, w, 1));
-        x += w + 1;
+        x += w + gap;
     }
 }
 
@@ -192,7 +209,7 @@ fn state_line(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect, text: &str, tone:
 }
 
 /// The selected resource's detail.
-pub fn resource(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, _focused: bool) {
+pub fn resource(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: bool) {
     let theme = app.theme;
     tabs(app, cx, ui::row(area, 0));
     let body = Rect::new(
@@ -207,8 +224,27 @@ pub fn resource(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, _focused: b
     let width = usize::from(body.width);
     let height = usize::from(body.height);
     let loading = format!("{} Loading…", ui::spinner(app.tick));
+    let tab = app.detail_tab();
+    match tab {
+        DetailTab::Logs if app.logs.is_some() => {
+            let focused = focused && app.keys_focus() == crate::state::Focus::Logs;
+            return super::logs::render(app, cx, body, focused, crate::logs::LogsSlot::Tab);
+        }
+        DetailTab::Logs => {
+            let text = format!("{} Opening the logs…", ui::spinner(app.tick));
+            return state_line(app, cx, body, &text, Tone::Muted);
+        }
+        DetailTab::Shell => {
+            let list = app.tab_sessions();
+            return match app.tab_session() {
+                Some(shown) => super::shell::render(app, cx, body, focused, (&list, shown)),
+                None => super::shell::prompt(app, cx, body),
+            };
+        }
+        _ => {}
+    }
     let detail = &app.resources.detail;
-    let lines = match (detail.tab, &detail.object) {
+    let lines = match (tab, &detail.object) {
         (DetailTab::Events, _) => match &detail.events {
             Loadable::Ready(events) if events.is_empty() => {
                 return state_line(
@@ -241,6 +277,7 @@ pub fn resource(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, _focused: b
             let scroll = detail.scroll.min(detail.yaml.len().saturating_sub(height));
             yaml(&theme, &detail.yaml, scroll, height)
         }
+        (DetailTab::Logs | DetailTab::Shell, Loadable::Ready(_)) => return,
     };
     scrolled(cx, body, &lines, &mut app.resources.detail.scroll);
 }

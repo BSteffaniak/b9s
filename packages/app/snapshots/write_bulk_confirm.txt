@@ -2,7 +2,7 @@
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
 ╭ ▦ Namespaces · 4 ──────╮╭ ◇ deployments · shop · 3 · ✓ 3 marked · 0s┤ ▾ ⤢ ├╮╭ ≡ web ─────────────────────────────────╮
-│   all namespaces       ││   NAME    READY    AGE                           ││ d Describe  Y YAML  E Events           │
+│   all namespaces       ││   NAME    READY    AGE                           ││ d Describe  Y YAML  E Events  l Logs   │
 │   default              ││ ✓ api     1/1      3d                            ││                                        │
 │   kube-system          ││ ✓ cart    1/1      3d                            ││ ⠋ Loading…                             │
 │   payments             ││ ✓ web     1/1      3d                            ││                                        │

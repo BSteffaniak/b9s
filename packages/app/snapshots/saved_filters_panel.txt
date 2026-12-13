@@ -2,7 +2,7 @@
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
 ╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 1 of 4 · N ago  ──────────┤ ▾ ⤢ ├╮╭ ≡ web-7d9f-fghij ──────────────────────╮
-│   all namespaces       ││ NAME            READY  STATUS        RESTARTS    ││ d Describe  Y YAML  E Events           │
+│   all namespaces       ││ NAME            READY  STATUS        RESTARTS    ││  Describe  YAML  Events  Logs  Shell   │
 │   default              ││ web-7d9f-fghij  0/1    CrashLoopBa…  7 (N ago )  ││                                        │
 │   kube-system          ││                                                  ││ ⠋ Loading…                             │
 │   payments             ││                                                  ││                                        │

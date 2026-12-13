@@ -113,6 +113,7 @@ impl App {
             Msg::LogsResolved { stream, result } => self.logs_resolved(stream, result),
             Msg::Logs { stream, event } => self.on_logs(stream, event),
             Msg::LogsReconnect { stream } => self.logs_reconnect(stream),
+            Msg::LogsFollow => self.follow_logs(),
             Msg::Shell { session, event } => self.on_shell(session, event),
             Msg::Fetched {
                 purpose,
@@ -158,12 +159,15 @@ impl App {
         let forwards = self.tab == Screen::PortForwards
             && !self.forwards.items.is_empty()
             && tick.is_multiple_of(TICKS_PER_SEC);
-        let connecting = self.logs.as_ref().is_some_and(|l| {
-            matches!(
-                l.status,
-                crate::logs::LogStatus::Resolving | crate::logs::LogStatus::Connecting
-            )
-        });
+        let connecting = [self.logs.as_ref(), self.popped_logs.as_ref()]
+            .into_iter()
+            .flatten()
+            .any(|l| {
+                matches!(
+                    l.status,
+                    crate::logs::LogStatus::Resolving | crate::logs::LogStatus::Connecting
+                )
+            });
         // Save where things are now and then, so a closed terminal keeps it.
         if tick.is_multiple_of(5 * TICKS_PER_SEC) {
             self.save_session_if_changed();
@@ -235,7 +239,7 @@ impl App {
     /// Whether the logs' search has the keyboard.
     #[must_use]
     pub fn log_searching(&self) -> bool {
-        self.tab == Screen::Resources && self.logs.as_ref().is_some_and(|l| l.searching)
+        self.searching_slot().is_some()
     }
 
     pub(crate) fn active_field(&mut self) -> Option<&mut crate::field::TextField> {
@@ -249,8 +253,8 @@ impl App {
                 _ => None,
             };
         }
-        if self.log_searching() {
-            return self.logs.as_mut().map(|view| &mut view.search);
+        if let Some(slot) = self.searching_slot() {
+            return self.logs_view_mut(slot).map(|view| &mut view.search);
         }
         let list = self.list_mut();
         list.filter_editing.then_some(&mut list.filter)
@@ -312,7 +316,10 @@ impl App {
         self.events.list.filter_editing = false;
         self.port_forwards.filter_editing = false;
         self.overview.list.filter_editing = false;
-        if let Some(view) = self.logs.as_mut() {
+        for view in [self.logs.as_mut(), self.popped_logs.as_mut()]
+            .into_iter()
+            .flatten()
+        {
             view.searching = false;
         }
         self.refresh_filter_help();
@@ -322,11 +329,19 @@ impl App {
         if self.tab == screen {
             return Update::none();
         }
+        let leaving = self.tab == Screen::Resources;
         self.tab = screen;
         self.stop_editing();
         self.focus = Focus::List;
+        // The Logs tab streams only while it is on screen.
+        let logs = if leaving {
+            self.close_logs_in(crate::logs::LogsSlot::Tab)
+        } else {
+            self.follow_logs_soon()
+        };
         self.sync_feeds()
             .merge(self.sync_detail())
+            .merge(logs)
             .merge(Update::redraw())
     }
 
@@ -366,16 +381,25 @@ impl App {
                 let len = self.sidebar_items().len();
                 self.resources.sidebar.move_by(delta, len, rows);
             }
-            (Screen::Resources, Focus::Detail) => {
-                let scroll = &mut self.resources.detail.scroll;
-                *scroll = scroll.saturating_add_signed(delta.clamp(-100_000, 100_000));
-            }
+            (Screen::Resources, Focus::Detail) => match self.keys_focus() {
+                Focus::Logs => {
+                    if let Some(view) = self.logs.as_mut() {
+                        let page = isize::try_from(view.drawn.rows.max(1)).unwrap_or(10);
+                        view.scroll(delta.clamp(-page * 1000, page * 1000));
+                    }
+                }
+                Focus::Shell => {}
+                _ => {
+                    let scroll = &mut self.resources.detail.scroll;
+                    *scroll = scroll.saturating_add_signed(delta.clamp(-100_000, 100_000));
+                }
+            },
             (Screen::Events, Focus::Detail) => {
                 let scroll = &mut self.events.scroll;
                 *scroll = scroll.saturating_add_signed(delta.clamp(-100_000, 100_000));
             }
             (Screen::Resources, Focus::Logs) => {
-                if let Some(view) = self.logs.as_mut() {
+                if let Some(view) = self.popped_logs.as_mut() {
                     let page = isize::try_from(view.drawn.rows.max(1)).unwrap_or(10);
                     view.scroll(delta.clamp(-page * 1000, page * 1000));
                 }

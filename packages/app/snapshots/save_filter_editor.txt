@@ -2,7 +2,7 @@
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
 ╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 1 of 4 · N ago  ──────────┤ ▾ ⤢ ├╮╭ ≡ web-7d9f-abcde ──────────────────────╮
-│   all namespaces       ││ NAME            READY  STATUS    RESTARTS  AGE   ││ d Describe  Y YAML  E Events           │
+│   all namespaces       ││ NAME            READY  STATUS    RESTARTS  AGE   ││  Describe  YAML  Events  Logs  Shell   │
 │   default              ││ web-7d9f-abcde  1/1    Running   0         3d    ││                                        │
 │   kube-system          ││                                                  ││ ⠋ Loading…                             │
 │   payments             ││                                                  ││                                        │

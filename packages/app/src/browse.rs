@@ -1282,6 +1282,7 @@ impl App {
                     tab,
                     ..Detail::default()
                 };
+                return self.follow_logs_soon();
             }
             return Update::none();
         };
@@ -1295,7 +1296,7 @@ impl App {
         detail.yaml.clear();
         detail.events = Loadable::Idle;
         detail.scroll = 0;
-        let mut update = self.fetch_object(&target);
+        let mut update = self.fetch_object(&target).merge(self.follow_logs_soon());
         if self.resources.detail.tab == DetailTab::Events {
             update = update.merge(self.fetch_object_events());
         }
@@ -1390,8 +1391,47 @@ impl App {
         Update::redraw()
     }
 
-    /// Show a detail tab (opening and focusing the detail).
+    /// The detail's tabs for what it shows: Logs for pods and what runs or
+    /// selects pods, Shell for pods.
+    #[must_use]
+    pub fn detail_tabs(&self) -> Vec<DetailTab> {
+        let resource = self.detail_target().map(|t| t.resource);
+        DetailTab::ALL
+            .into_iter()
+            .filter(|tab| match tab {
+                DetailTab::Logs => resource.as_ref().is_some_and(crate::streams::has_pods),
+                DetailTab::Shell => resource.as_ref().is_some_and(crate::streams::is_pod),
+                _ => true,
+            })
+            .collect()
+    }
+
+    /// The tab the detail shows: the one chosen, or Describe where that
+    /// one does not apply (Shell on a deployment).
+    #[must_use]
+    pub fn detail_tab(&self) -> DetailTab {
+        let tab = self.resources.detail.tab;
+        if matches!(tab, DetailTab::Logs | DetailTab::Shell) && !self.detail_tabs().contains(&tab) {
+            DetailTab::Describe
+        } else {
+            tab
+        }
+    }
+
+    /// Show a detail tab (opening and focusing the detail): Logs streams
+    /// what is selected now, Shell shows the pod's session (or which keys
+    /// open one).
     pub fn show_detail(&mut self, tab: DetailTab) -> Update<Msg> {
+        let update = self.set_detail_tab(tab);
+        if tab == DetailTab::Logs {
+            return update.merge(self.follow_logs());
+        }
+        update
+    }
+
+    /// Switch the detail to `tab`, opening and focusing it; leaving the
+    /// Logs tab stops its stream.
+    pub fn set_detail_tab(&mut self, tab: DetailTab) -> Update<Msg> {
         if self.tab != Screen::Resources {
             return Update::none();
         }
@@ -1399,12 +1439,17 @@ impl App {
             self.panes.save();
         }
         let changed = self.resources.detail.tab != tab;
+        let mut update = if changed && self.resources.detail.tab == DetailTab::Logs {
+            self.close_logs_in(crate::logs::LogsSlot::Tab)
+        } else {
+            Update::none()
+        };
         self.resources.detail.tab = tab;
         if changed {
             self.resources.detail.scroll = 0;
         }
         self.focus = crate::state::Focus::Detail;
-        let mut update = self.sync_detail();
+        update = update.merge(self.sync_detail());
         if tab == DetailTab::Events && self.resources.detail.events == Loadable::Idle {
             update = update.merge(self.fetch_object_events());
         }

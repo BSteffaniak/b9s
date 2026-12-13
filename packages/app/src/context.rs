@@ -129,7 +129,7 @@ impl App {
         }
         if let Some((focus, _)) = regions.panes.iter().rev().find(|(_, r)| contains(*r, x, y)) {
             self.focus = *focus;
-            return (Place::Pane(*focus), Update::none());
+            return (Place::Pane(self.keys_focus()), Update::none());
         }
         (Place::Anywhere, Update::none())
     }
@@ -206,6 +206,7 @@ impl App {
                 A::LogsCopy,
                 A::LogsSave,
                 A::LogsClear,
+                A::LogsPopOut,
                 A::PaneMaximize,
                 A::PaneClose,
             ],
@@ -213,6 +214,7 @@ impl App {
                 A::ShellRelease,
                 A::ShellNextSession,
                 A::ShellPreviousSession,
+                A::ShellPopOut,
                 A::PaneMaximize,
                 A::PaneClose,
             ],

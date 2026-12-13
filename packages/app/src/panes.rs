@@ -52,9 +52,9 @@ pub enum PaneId {
     EventDetail,
     /// Port-forwards.
     PortForwards,
-    /// Logs (on the resources screen, in the detail's place).
+    /// Logs popped out of the detail (on the resources screen, beside it).
     Logs,
-    /// Shell sessions (on the resources screen, in the detail's place).
+    /// Shell sessions popped out of the detail (beside it).
     Shell,
     /// The overview's cluster summary: nodes, pods, usage.
     Cluster,
@@ -166,6 +166,9 @@ pub struct Panes {
     lengths: BTreeMap<String, Vec<u16>>,
     /// This frame's arrangement key and members.
     members: Vec<PaneId>,
+    /// This frame's detail shows a stream (its Logs or Shell tab): sized
+    /// apart, wider.
+    streaming_detail: bool,
     /// This frame's panes (layout write-back).
     pub frames: Vec<PaneFrame>,
     /// This frame's dividers (layout write-back).
@@ -207,6 +210,7 @@ impl Panes {
             closed: saved.closed,
             lengths: saved.lengths,
             members: Vec::new(),
+            streaming_detail: false,
             frames: Vec::new(),
             dividers: Vec::new(),
             body: Rect::new(0, 0, 0, 0),
@@ -274,7 +278,8 @@ impl Panes {
     }
 
     fn key(&self) -> String {
-        self.members
+        let key = self
+            .members
             .iter()
             .map(|m| {
                 serde_json::to_value(m)
@@ -283,7 +288,12 @@ impl Panes {
                     .unwrap_or_default()
             })
             .collect::<Vec<_>>()
-            .join("|")
+            .join("|");
+        if self.streaming_detail {
+            format!("{key}|streaming")
+        } else {
+            key
+        }
     }
 }
 
@@ -312,15 +322,14 @@ impl App {
                     panes.push(PaneId::Namespaces);
                 }
                 panes.push(PaneId::Resources);
-                // Logs and shells take the detail's place while open.
-                let streams = self.logs.is_some() || self.shell.is_some();
-                if open(PaneId::ResourceDetail) && !streams {
+                if open(PaneId::ResourceDetail) {
                     panes.push(PaneId::ResourceDetail);
                 }
-                if self.logs.is_some() {
+                // Logs and shells popped out of the detail sit beside it.
+                if self.popped_logs.is_some() {
                     panes.push(PaneId::Logs);
                 }
-                if self.shell.is_some() {
+                if !self.popped_sessions().is_empty() {
                     panes.push(PaneId::Shell);
                 }
                 PaneId::Resources
@@ -367,16 +376,23 @@ impl App {
             Screen::Overview => 55,
             _ => 45,
         };
-        let detail_w = (width - sidebar) * share / 100;
-        // Logs and shells get the most room; two of them share it.
+        // Popped-out logs and shells get the most room (two share it); the
+        // detail narrows beside them.
         let streams = panes
             .iter()
             .filter(|p| matches!(p, PaneId::Logs | PaneId::Shell))
             .count();
+        let share = match (streams, self.panes.streaming_detail) {
+            (0, false) => share,
+            // Logs or a shell in the detail: the room a stream gets.
+            (0, true) => 62,
+            _ => 28,
+        };
+        let detail_w = (width - sidebar) * share / 100;
         let stream_w = u16::try_from(streams)
             .ok()
             .filter(|n| *n > 0)
-            .map_or(0, |n| (width - sidebar) * 62 / 100 / n);
+            .map_or(0, |n| (width - sidebar) * 42 / 100 / n);
         let other = |pane: &PaneId| match pane {
             PaneId::Namespaces => sidebar,
             PaneId::Logs | PaneId::Shell => stream_w,
@@ -426,6 +442,12 @@ impl App {
         ]);
         let _ = self.panes.windows.set_tree(tree);
         self.panes.members.clone_from(&panes);
+        self.panes.streaming_detail = self.tab == Screen::Resources
+            && panes.contains(&PaneId::ResourceDetail)
+            && matches!(
+                self.detail_tab(),
+                crate::state::DetailTab::Logs | crate::state::DetailTab::Shell
+            );
         let key = self.panes.key();
         let lengths = match self.panes.lengths.get(&key) {
             Some(saved) if saved.len() == panes.len() => fit(saved, body.width),
@@ -559,18 +581,20 @@ impl App {
         update
     }
 
-    /// Hide a pane (logs and shells close: their streams stop).
+    /// Hide a pane (popped-out logs and shells close: their streams stop;
+    /// the detail's Logs tab stops with the detail).
     fn close_pane(&mut self, pane: PaneId) -> Update<Msg> {
-        match pane {
-            PaneId::Logs => return self.close_logs(),
-            PaneId::Shell => return self.close_shells(),
-            _ => {}
-        }
+        let update = match pane {
+            PaneId::Logs => return self.close_logs_in(crate::logs::LogsSlot::Popped),
+            PaneId::Shell => return self.close_popped_sessions(),
+            PaneId::ResourceDetail => self.close_logs_in(crate::logs::LogsSlot::Tab),
+            _ => Update::none(),
+        };
         self.panes.closed.insert(pane);
         if self.focus == pane.focus() {
             self.focus = Focus::List;
         }
-        Update::redraw()
+        update.merge(Update::redraw())
     }
 
     /// Show a closed pane again.
@@ -578,7 +602,8 @@ impl App {
         self.panes.closed.remove(&pane);
         self.panes.windows.forget(pane);
         self.panes.save();
-        Update::redraw()
+        // A detail back on its Logs tab streams again.
+        Update::redraw().merge(self.follow_logs_soon())
     }
 
     /// Reset the layout: every pane open at its default size.

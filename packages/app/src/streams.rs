@@ -37,8 +37,12 @@ pub const LOG_BATCH: usize = 1_000;
 pub const LOG_FLUSH: Duration = Duration::from_millis(60);
 /// Pods one logs pane streams at most.
 pub const MAX_LOG_PODS: usize = 24;
-/// The logs pane's subscription key.
-pub const LOGS: &str = "logs";
+/// The subscription key of logs stream `stream` (each stream its own, so
+/// the Logs tab's and a popped-out pane's run side by side).
+#[must_use]
+pub fn logs_key(stream: u64) -> SubscriptionKey {
+    SubscriptionKey::new(format!("logs-{stream}"))
+}
 
 /// One object a stream acts on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -283,10 +287,13 @@ pub async fn resolve_pods(
 /// answer).
 #[must_use]
 pub fn resolve_logs(stream: u64, client: Client, targets: Vec<StreamTarget>) -> Command<Msg> {
-    Command::replace(CommandKey::new("logs-resolve"), async move {
-        let result = resolve_pods(&client, &targets).await;
-        Some(Msg::LogsResolved { stream, result })
-    })
+    Command::replace(
+        CommandKey::new(format!("logs-resolve-{stream}")),
+        async move {
+            let result = resolve_pods(&client, &targets).await;
+            Some(Msg::LogsResolved { stream, result })
+        },
+    )
 }
 
 /// One log stream of a plan.
@@ -432,7 +439,7 @@ impl Reopening {
 #[must_use]
 #[allow(clippy::too_many_lines)] // one loop: lines, ends, reopening, batching
 pub fn logs(stream: u64, client: Client, plan: LogPlan) -> Subscription<Msg> {
-    Subscription::new(SubscriptionKey::new(LOGS), move |sender| async move {
+    Subscription::new(logs_key(stream), move |sender| async move {
         let send = |event: LogEvent| {
             let sender = sender.clone();
             async move { sender.send(Msg::Logs { stream, event }).await.is_ok() }

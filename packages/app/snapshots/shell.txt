@@ -1,14 +1,14 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 4 · N ago  ──────╮╭ ❯ shell web-7d9f-abcde/web · shop · running ──┤ ▾ ⤢ × ├╮
-│   all namespaces       ││ NAME               STATUS        ││ root@web-7d9f-abcde:/app# ls -l                        │
-│   default              ││ api-5c4b-xyz12     Pending       ││ total 8                                                │
-│   kube-system          ││ web-7d9f-abcde     Running       ││ drwxr-xr-x 2 root root 4096 Dec  1 11:00 static        │
-│   payments             ││ web-7d9f-fghij     CrashLoopBa…  ││ -rwxr-xr-x 1 root root 1024 Dec  1 11:00 server        │
-│ ● shop                 ││ worker-6b8c-klmno  Completed     ││ root@web-7d9f-abcde:/app#                              │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 4 · N ago  ──────╮╭ ≡ web-7d9f-abcde · shell web · running ───────┤ ▾ ⤢ × ├╮
+│   all namespaces       ││ NAME               STATUS        ││ d Describe  Y YAML  E Events  l Logs  s Shell          │
+│   default              ││ api-5c4b-xyz12     Pending       ││                                                        │
+│   kube-system          ││ web-7d9f-abcde     Running       ││ root@web-7d9f-abcde:/app# ls -l                        │
+│   payments             ││ web-7d9f-fghij     CrashLoopBa…  ││ total 8                                                │
+│ ● shop                 ││ worker-6b8c-klmno  Completed     ││ drwxr-xr-x 2 root root 4096 Dec  1 11:00 static        │
+│                        ││                                  ││ -rwxr-xr-x 1 root root 1024 Dec  1 11:00 server        │
+│                        ││                                  ││ root@web-7d9f-abcde:/app#                              │
 │                        ││                                  ││                                                        │
 │                        ││                                  ││                                                        │
 │                        ││                                  ││                                                        │
@@ -33,4 +33,4 @@
 │                        ││                                  ││                                                        │
 ╰────────────────────────╯╰──────────────────────────────────╯╰────────────────────────────────────────────────────────╯
  staging · shop                                                                                             theme vault
-  ^]  back to b9s   alt+]  next session
+  ^]  back to b9s   alt+o  pop out

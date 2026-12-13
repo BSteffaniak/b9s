@@ -10,29 +10,29 @@
 # Rewrite with B9S_UPDATE_PERF=1 after an intended change.
 
 [output]
-frame_all_painted_cells    = 3226
-frame_sorted_painted_cells = 3370
+frame_all_painted_cells    = 3237
+frame_sorted_painted_cells = 3381
 rows                       = 5000
 rows_after_escape          = 5000
 rows_filtered              = 260
 
 [work.debug]
-filter_typing_allocations = 67157
-filter_typing_bytes       = 5187308
-frame_all_allocations     = 6047
-frame_all_bytes           = 359343
-frame_sorted_allocations  = 6039
-frame_sorted_bytes        = 359208
-frame_steady_allocations  = 4038
-frame_steady_bytes        = 340222
+filter_typing_allocations = 67160
+filter_typing_bytes       = 5180654
+frame_all_allocations     = 6103
+frame_all_bytes           = 361429
+frame_sorted_allocations  = 6095
+frame_sorted_bytes        = 361294
+frame_steady_allocations  = 4094
+frame_steady_bytes        = 342308
 snapshot_allocations      = 31
 snapshot_bytes            = 48808
 sort_allocations          = 15308
 sort_bytes                = 1020786
 
 [timing.debug]
-filter_typing = 96.07
-frame_all     = 4.4
-frame_sorted  = 4.2
-snapshot      = 0.11
-sort          = 41.53
+filter_typing = 98.72
+frame_all     = 4.07
+frame_sorted  = 4.12
+snapshot      = 0.28
+sort          = 39.42

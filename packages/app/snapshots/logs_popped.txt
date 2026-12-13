@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 4 · 0s… ──╮╭ ≡ web-7d9f-abcde ────────╮╭ ▤ Logs · pod/web-7d9f-abc┤ ▾ ⤢ × ├╮
+│   all namespaces       ││ NAME                      ││  Describe  YAML  Events  ││ listening on :8080                │
+│   default              ││ api-5c4b-xyz12            ││                          ││ GET /api/cart 200 12ms            │
+│   kube-system          ││ web-7d9f-abcde            ││ Metadata                 ││ GET /health 200                   │
+│   payments             ││ web-7d9f-fghij            ││ Name: web-7d9f-abcde     ││                                   │
+│ ● shop                 ││ worker-6b8c-klmno         ││ Namespace: shop          ││                                   │
+│                        ││                           ││ Kind: Pod (v1)           ││                                   │
+│                        ││                           ││ Labels:                  ││                                   │
+│                        ││                           ││   app=web                ││                                   │
+│                        ││                           ││   pod-template-hash=7d9f ││                                   │
+│                        ││                           ││ Annotations: <none>      ││                                   │
+│                        ││                           ││ Controlled By: ReplicaS… ││                                   │
+│                        ││                           ││ Created: yyyy-mm-ddT11:… ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││ Status                   ││                                   │
+│                        ││                           ││ Phase: Running           ││                                   │
+│                        ││                           ││ Node: node-1             ││                                   │
+│                        ││                           ││ IP: 10.0.0.7             ││                                   │
+│                        ││                           ││ QoS Class: Burstable     ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││ Containers               ││                                   │
+│                        ││                           ││ web                      ││                                   │
+│                        ││                           ││   Image: example.com/we… ││                                   │
+│                        ││                           ││   State: Running for 59m ││                                   │
+│                        ││                           ││   Ready: true            ││                                   │
+│                        ││                           ││   Restarts: 0            ││                                   │
+│                        ││                           ││   Ports: 8080/TCP        ││                                   │
+│                        ││                           ││   Requests: cpu=100m, m… ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││ Conditions               ││  / search                3 lines  │
+╰────────────────────────╯╰───────────────────────────╯╰──────────────────────────╯╰───────────────────────────────────╯
+ staging · shop                                                                                             theme vault
+  f  pause   /  search   w  wrap   t  times   p  previous   s  since   ^S  save   alt+o  pop in   ^W c  close
