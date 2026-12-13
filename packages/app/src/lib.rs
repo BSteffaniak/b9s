@@ -58,6 +58,7 @@ pub mod forwards;
 mod graph_input;
 pub mod graph_view;
 pub mod keymap;
+pub mod log_layout;
 pub mod logs;
 mod marks;
 pub mod metrics;

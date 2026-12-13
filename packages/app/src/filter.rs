@@ -26,6 +26,8 @@ pub enum Scope {
     Resources,
     /// Events.
     Events,
+    /// The logs' query (its own language: [`b9s_logs::Query`]).
+    Logs,
 }
 
 /// A comparison.
@@ -147,6 +149,7 @@ pub const fn fields(scope: Scope) -> &'static [(&'static str, &'static str)] {
     match scope {
         Scope::Resources => RESOURCE_FIELDS,
         Scope::Events => EVENT_FIELDS,
+        Scope::Logs => b9s_logs::query::FIELDS,
     }
 }
 

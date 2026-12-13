@@ -174,6 +174,7 @@ fn examples(scope: Scope, src: &Sources) -> Vec<(String, String)> {
                 out.push((format!("ns:{}", quote(&ns)), "one namespace".to_owned()));
             }
         }
+        Scope::Logs => {}
         Scope::Events => {
             out.push(("type:warning".to_owned(), "warnings only".to_owned()));
             if let Some(reason) = top("reason") {
@@ -351,6 +352,194 @@ pub fn help(scope: Scope, text: &str, cursor: usize, src: &Sources) -> Help {
     }
 }
 
+/// Help for a logs query with the cursor at `cursor` (characters).
+///
+/// It offers the query's fields, the levels, pods, containers, field keys
+/// and values the buffer has seen (with how many lines had each), and
+/// `saved` queries (`(label, query)`).
+#[must_use]
+#[allow(clippy::too_many_lines)] // one table of what each kind of word completes to
+pub fn logs_help(
+    text: &str,
+    cursor: usize,
+    vocab: &crate::logs::Vocabulary,
+    saved: &[(String, String)],
+) -> Help {
+    let len = text.chars().count();
+    let lines = |n: usize| count(n, "line");
+    if text.trim().is_empty() {
+        let mut items: Vec<Suggestion> = saved
+            .iter()
+            .map(|(label, query)| Suggestion {
+                label: format!("★ {label}"),
+                detail: query.clone(),
+                start: 0,
+                end: len,
+                text: query.clone(),
+            })
+            .collect();
+        let mut examples = vec![
+            ("level:warn".to_owned(), "warnings and worse".to_owned()),
+            ("level:error".to_owned(), "errors and fatal".to_owned()),
+            ("!level:debug".to_owned(), "everything but debug".to_owned()),
+            ("/5\\d\\d/".to_owned(), "a regex".to_owned()),
+        ];
+        if let Some((key, _)) = vocab
+            .keys
+            .iter()
+            .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)))
+        {
+            examples.push((format!("f.{key}:"), "a field".to_owned()));
+        }
+        if vocab.pods.len() > 1
+            && let Some(pod) = vocab.pods.keys().next()
+        {
+            examples.push((format!("pod:{}", quote(pod)), "one pod".to_owned()));
+        }
+        items.extend(examples.into_iter().map(|(t, d)| Suggestion {
+            label: t.clone(),
+            detail: d,
+            start: 0,
+            end: len,
+            text: if t.ends_with(':') { t } else { format!("{t} ") },
+        }));
+        items.truncate(MAX);
+        return Help {
+            title: if saved.is_empty() {
+                "Examples".to_owned()
+            } else {
+                "Saved and examples".to_owned()
+            },
+            items,
+        };
+    }
+    let (start, cursor, end) = word_at(text, cursor);
+    let word: String = text.chars().skip(start).take(cursor - start).collect();
+    let negated = word.starts_with('!');
+    let rest = word.trim_start_matches('!');
+    let at = start + usize::from(negated);
+    let item = |label: String, detail: String, insert: String| Suggestion {
+        label,
+        detail,
+        start: at,
+        end,
+        text: insert,
+    };
+    if let Some(needle) = rest.strip_prefix('@') {
+        let mut scored: Vec<(i64, &(String, String))> = saved
+            .iter()
+            .filter_map(|f| fuzzy_score(needle.trim_matches('"'), &f.0).map(|s| (s, f)))
+            .collect();
+        scored.sort_by_key(|a| std::cmp::Reverse(a.0));
+        return Help {
+            title: "Saved queries".to_owned(),
+            items: scored
+                .into_iter()
+                .take(MAX)
+                .map(|(_, (label, query))| {
+                    let reference = b9s_config::filters::reference(label);
+                    item(reference.clone(), query.clone(), format!("{reference} "))
+                })
+                .collect(),
+        };
+    }
+    let values = |field: &str, map: &BTreeMap<String, usize>, partial: &str| -> Vec<Suggestion> {
+        rank(map, partial)
+            .into_iter()
+            .take(MAX)
+            .map(|(v, n)| {
+                let label = format!("{field}:{}", quote(v));
+                item(label.clone(), lines(n), format!("{label} "))
+            })
+            .collect()
+    };
+    if let Some((field, partial)) = rest.split_once(':') {
+        let lower = field.to_ascii_lowercase();
+        let (title, items) = match lower.as_str() {
+            "level" => {
+                let bare = partial.trim_start_matches(['=', '<', '>']);
+                let prefix = &partial[..partial.len() - bare.len()];
+                let items = b9s_logs::Level::ALL
+                    .iter()
+                    .rev()
+                    .filter(|l| l.name().starts_with(&bare.to_ascii_lowercase()))
+                    .map(|l| {
+                        let seen = vocab.levels.get(l.name()).copied().unwrap_or(0);
+                        let detail = if prefix.is_empty() {
+                            format!("{} and above · {}", l.name(), lines(seen))
+                        } else {
+                            lines(seen)
+                        };
+                        item(
+                            format!("level:{prefix}{}", l.name()),
+                            detail,
+                            format!("level:{prefix}{} ", l.name()),
+                        )
+                    })
+                    .collect();
+                ("Levels", items)
+            }
+            "pod" => ("Pods", values(field, &vocab.pods, partial)),
+            "container" => ("Containers", values(field, &vocab.containers, partial)),
+            _ if lower.starts_with("f.") => {
+                let key = &field[2..];
+                let items = vocab
+                    .fields
+                    .get(key)
+                    .map_or_else(Vec::new, |map| values(field, map, partial));
+                ("Values", items)
+            }
+            _ => ("Values", Vec::new()),
+        };
+        return Help {
+            title: title.to_owned(),
+            items,
+        };
+    }
+    if let Some(partial) = rest.strip_prefix("f.") {
+        let items = rank(&vocab.keys, partial)
+            .into_iter()
+            .take(MAX)
+            .map(|(k, n)| {
+                let label = format!("f.{k}:");
+                item(label.clone(), lines(n), label)
+            })
+            .collect();
+        return Help {
+            title: "Fields".to_owned(),
+            items,
+        };
+    }
+    // A plain word: the query's fields it starts, then field keys that
+    // contain it.
+    let lower = rest.to_ascii_lowercase();
+    let mut items: Vec<Suggestion> = b9s_logs::query::FIELDS
+        .iter()
+        .filter(|(name, _)| name.starts_with(&lower))
+        .map(|(name, detail)| item((*name).to_owned(), (*detail).to_owned(), (*name).to_owned()))
+        .collect();
+    if !lower.is_empty() {
+        for (key, n) in vocab
+            .keys
+            .iter()
+            .filter(|(k, _)| k.to_ascii_lowercase().contains(&lower))
+            .take(MAX)
+        {
+            let label = format!("f.{key}:");
+            items.push(item(label.clone(), lines(*n), label));
+        }
+    }
+    items.truncate(MAX);
+    Help {
+        title: if lower.is_empty() {
+            "Fields".to_owned()
+        } else {
+            format!("Matching “{rest}”")
+        },
+        items,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -391,6 +580,49 @@ mod tests {
         );
         let (text, _) = apply("!crash", &help.items[0]);
         assert!(text.starts_with('!'), "{text}");
+    }
+
+    fn vocabulary() -> crate::logs::Vocabulary {
+        let mut v = crate::logs::Vocabulary::default();
+        v.levels.insert("warn".to_owned(), 12);
+        v.levels.insert("error".to_owned(), 3);
+        v.pods.insert("web-1".to_owned(), 40);
+        v.pods.insert("web-2".to_owned(), 30);
+        v.keys.insert("status".to_owned(), 20);
+        v.keys.insert("route".to_owned(), 5);
+        v.fields.insert(
+            "status".to_owned(),
+            BTreeMap::from([("200".to_owned(), 15), ("504".to_owned(), 5)]),
+        );
+        v
+    }
+
+    #[test]
+    fn logs_queries_complete_levels_pods_fields_and_values() {
+        let v = vocabulary();
+        let help = logs_help("level:", 6, &v, &[]);
+        assert_eq!(help.items[0].label, "level:fatal");
+        let warn = help.items.iter().find(|s| s.label == "level:warn").unwrap();
+        assert_eq!(warn.detail, "warn and above · 12 lines");
+        let help = logs_help("level:=e", 8, &v, &[]);
+        assert_eq!(help.items[0].text, "level:=error ");
+        let help = logs_help("pod:", 4, &v, &[]);
+        assert_eq!(help.items[0].label, "pod:web-1");
+        let help = logs_help("f.st", 4, &v, &[]);
+        assert_eq!(help.items[0].text, "f.status:");
+        let help = logs_help("!f.status:", 10, &v, &[]);
+        assert_eq!(help.items[0].label, "f.status:200");
+        assert_eq!(help.items[0].detail, "15 lines");
+        let (text, _) = apply("!f.status:", &help.items[0]);
+        assert_eq!(text, "!f.status:200 ");
+        let help = logs_help("stat", 4, &v, &[]);
+        assert!(
+            help.items.iter().any(|s| s.label == "f.status:"),
+            "{help:?}"
+        );
+        let saved = [("slow".to_owned(), "f.ms:>500".to_owned())];
+        assert_eq!(logs_help("", 0, &v, &saved).items[0].label, "★ slow");
+        assert_eq!(logs_help("@s", 2, &v, &saved).items[0].label, "@slow");
     }
 
     #[test]

@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ≡ web-7d9f-abcde · following · tail 1000 · E 3 · W 1 ───────────────────────────────────────────────────────┤ ▾ ⤡ × ├╮
+│ d Describe  Y YAML  E Events  l Logs  s Shell                                                                        │
+│                                                                                                                      │
+│ INF I1213 hh:mm:ss.123456       1 server.go:42] Starting server on :8080                                             │
+│ INF yyyy-mm-ddThh:mm:ssZ request served route=/api/cart status=200 ms=12                                             │
+│ WRN yyyy-mm-ddThh:mm:ssZ slow query table=orders ms=812                                                              │
+│ ERR yyyy-mm-ddThh:mm:ssZ payment failed route=/api/pay status=504 error="upstream timeout after 30s while calling    │
+│     the payments service at https://payments.shop.svc.cluster.local:8443/v1/charge"                                  │
+│     ctx={"cart":["sku-1","sku-2"],"user":"u-42"}                                                                     │
+│     plain line written by a script, with no format at all                                                            │
+│     OK cache warmed in 120ms                                                                                         │
+│ ERR E1213 hh:mm:ss.000001       1 reflector.go:150] watch of *v1.Pod ended with: an error on the server ("unable to  │
+│     decode an event from the watch stream: context canceled") has prevented the request from succeeding              │
+│ DBG cache hit key=cart:u-42                                                                                          │
+│ FTL out of memory pid=7                                                                                              │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│ ╭  Filter help  ───────────────────────────────────────────────────────────────────────────────╮                     │
+│ │ ▸ level:       as typed · 9 lines                                                            │                     │
+│ │  Levels                                                                                      │                     │
+│ │   level:fatal  fatal and above · 1 line                                                      │                     │
+│ │   level:error  error and above · 2 lines                                                     │                     │
+│ │   level:warn   warn and above · 1 line                                                       │                     │
+│ │   level:info   info and above · 2 lines                                                      │                     │
+│ │   level:debug  debug and above · 1 line                                                      │                     │
+│ │   level:trace  trace and above · 0 lines                                                     │                     │
+│ │   enter  done   esc  clear   tab  complete   ^N  choose                                      │                     │
+│ ╰──────────────────────────────────────────────────────────────────────────────────────────────╯                     │
+│  / level:▏                                                                                           9 lines · wrap  │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ staging · shop                                                                                             theme vault
+  enter  done   esc  clear   n  next

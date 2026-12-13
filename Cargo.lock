@@ -127,6 +127,7 @@ dependencies = [
  "b9s_graph",
  "b9s_kube",
  "b9s_kube_models",
+ "b9s_logs",
  "b9s_test_support",
  "b9s_theme",
  "b9s_yaml",
@@ -166,6 +167,7 @@ name = "b9s_config"
 version = "0.1.0"
 dependencies = [
  "b9s_config_models",
+ "b9s_logs",
  "b9s_test_support",
  "bmux_config_composition",
  "serde",
@@ -212,6 +214,17 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+]
+
+[[package]]
+name = "b9s_logs"
+version = "0.1.0"
+dependencies = [
+ "b9s_config_models",
+ "serde",
+ "serde_json",
+ "switchy_regex",
+ "toml",
 ]
 
 [[package]]

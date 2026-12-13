@@ -33,6 +33,76 @@ pub enum Tone {
     Muted,
 }
 
+/// A log line's level, as the theme colors it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum LogLevel {
+    /// Trace.
+    Trace,
+    /// Debug.
+    Debug,
+    /// Info.
+    Info,
+    /// Warn.
+    Warn,
+    /// Error.
+    Error,
+    /// Fatal.
+    Fatal,
+}
+
+impl LogLevel {
+    /// Every level, least severe first.
+    pub const ALL: [Self; 6] = [
+        Self::Trace,
+        Self::Debug,
+        Self::Info,
+        Self::Warn,
+        Self::Error,
+        Self::Fatal,
+    ];
+}
+
+/// The log view's colors, derived from a theme once per frame
+/// ([`Theme::log_colors`]): every one is legible (4.5:1) on the panels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LogColors {
+    /// Each level's badge text, by [`LogLevel`] order.
+    pub levels: [Rgb; 6],
+    /// A fatal badge's text, on [`Theme::error`].
+    pub fatal_on: Rgb,
+    /// The message of an error or fatal line.
+    pub error_text: Rgb,
+    /// The message of a warning line (subtle).
+    pub warn_text: Rgb,
+}
+
+impl LogColors {
+    /// A level's badge style: colored bold letters (fatal: filled).
+    #[must_use]
+    pub const fn badge(&self, level: LogLevel, error: Rgb) -> Style {
+        let style = Style::new().add_modifier(Modifier::BOLD);
+        match level {
+            LogLevel::Fatal => style.fg(color(self.fatal_on)).bg(color(error)),
+            _ => style.fg(color(self.levels[level as usize])),
+        }
+    }
+
+    /// The message tint of a level (`None`: body text).
+    #[must_use]
+    pub const fn tint(&self, level: LogLevel) -> Option<Style> {
+        match level {
+            LogLevel::Error => Some(Style::new().fg(color(self.error_text))),
+            LogLevel::Fatal => Some(
+                Style::new()
+                    .fg(color(self.error_text))
+                    .add_modifier(Modifier::BOLD),
+            ),
+            LogLevel::Warn => Some(Style::new().fg(color(self.warn_text))),
+            _ => None,
+        }
+    }
+}
+
 /// A color theme.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Theme {
@@ -340,6 +410,26 @@ impl Theme {
             .add_modifier(Modifier::BOLD)
     }
 
+    /// The log view's level colors (see [`LogColors`]).
+    #[must_use]
+    pub fn log_colors(&self) -> LogColors {
+        let panels = [self.bg, self.surface, self.raised];
+        let legible = |c: Rgb| bcode::legible(c, &panels, 4.5);
+        LogColors {
+            levels: [
+                legible(self.muted),
+                legible(self.info),
+                legible(self.success),
+                legible(self.warning),
+                legible(self.error),
+                legible(self.error),
+            ],
+            fatal_on: bcode::legible(self.bg, &[self.error], 4.5),
+            error_text: legible(bcode::mix(self.text, self.error, 0.7)),
+            warn_text: legible(bcode::mix(self.text, self.warning, 0.35)),
+        }
+    }
+
     /// The accent gradient.
     #[must_use]
     pub const fn gradient(&self) -> ColorGradient {
@@ -413,7 +503,33 @@ mod tests {
                 "{}: selection",
                 theme.name
             );
+            log_colors_are_legible(&theme, theme.name);
         }
+    }
+
+    /// Every log color reads at 4.5:1 on the panels (a fatal badge's text
+    /// on the error color).
+    pub fn log_colors_are_legible(theme: &Theme, name: &str) {
+        let colors = theme.log_colors();
+        for surface in [theme.bg, theme.surface, theme.raised] {
+            for (i, c) in colors
+                .levels
+                .iter()
+                .chain([&colors.error_text, &colors.warn_text])
+                .enumerate()
+            {
+                assert!(
+                    contrast(*c, surface) >= 4.49,
+                    "{name}: log color {i} {:.2}",
+                    contrast(*c, surface)
+                );
+            }
+        }
+        assert!(
+            contrast(colors.fatal_on, theme.error) >= 4.49,
+            "{name}: fatal badge {:.2}",
+            contrast(colors.fatal_on, theme.error)
+        );
     }
 
     #[test]

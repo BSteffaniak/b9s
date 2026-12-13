@@ -30,7 +30,7 @@
 │                        ││                           ││   Ports: 8080/TCP        ││                                   │
 │                        ││                           ││   Requests: cpu=100m, m… ││                                   │
 │                        ││                           ││                          ││                                   │
-│                        ││                           ││ Conditions               ││  / search                3 lines  │
+│                        ││                           ││ Conditions               ││  / search         3 lines · wrap  │
 ╰────────────────────────╯╰───────────────────────────╯╰──────────────────────────╯╰───────────────────────────────────╯
  staging · shop                                                                                             theme vault
   f  pause   /  search   w  wrap   t  times   p  previous   s  since   ^S  save   alt+o  pop in   ^W c  close

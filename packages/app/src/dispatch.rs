@@ -74,7 +74,9 @@ impl App {
                 scopes.extend([Scope::Filter, Scope::FilterEditor, Scope::Input]);
             }
             Some(Modal::FilterEditor(_)) => scopes.extend([Scope::FilterEditor, Scope::Input]),
-            None if self.log_searching() => scopes.extend([Scope::Input, Scope::Global]),
+            None if self.log_searching() => {
+                scopes.extend([Scope::Filter, Scope::Input, Scope::Global]);
+            }
             None if self.editing() => scopes.extend([Scope::Filter, Scope::Input, Scope::Global]),
             None => scopes.extend(self.screen_scopes()),
         }
@@ -363,6 +365,12 @@ impl App {
             // Logs, shells, port-forwards
             Action::LogsFollow
             | Action::LogsWrap
+            | Action::LogsRaw
+            | Action::LogsExpand
+            | Action::LogsNextProblem
+            | Action::LogsPreviousProblem
+            | Action::LogsScrollLeft
+            | Action::LogsScrollRight
             | Action::LogsTimestamps
             | Action::LogsPrevious
             | Action::LogsContainer

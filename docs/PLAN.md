@@ -62,6 +62,7 @@ packages/
   yaml/          b9s_yaml           YAML ⇄ serde_json::Value
   kube/models/   b9s_kube_models    objects, tables, quantities, ages
   kube/          b9s_kube           the client
+  logs/          b9s_logs           log records, levels, formats, the logs query
   config/models/ b9s_config_models  config types
   config/        b9s_config         layered loading
   graph/         b9s_graph          resource index, relations, selection, layout
@@ -117,7 +118,22 @@ Metrics, and a diff against the last-applied configuration.
 **Logs, shell, port-forwards.** Logs and shells live in the detail's tabs.
 The Logs tab follows the selection, debounced (~300 ms after the last move)
 so scrolling does not open a stream a row, and stops when left; it follows,
-wraps, searches and merges a workload's pods. The Shell tab shows the
+wraps, queries and merges a workload's pods. Each line is read once as it
+arrives (`b9s_logs`): JSON (every common level key: `level`, `severity`,
+ECS `log.level`, OpenTelemetry `severityText`/`severityNumber`, Serilog
+`@l`, bunyan and pino numbers), logfmt with a level key, and klog are
+detected exactly; `[[logs.formats]]` declares an app's format (a regex with
+named groups, extra level spellings) per namespace, pod, container or
+labels. Plain lines get no level: nothing is guessed. A level gutter
+colors each line, errors tint their message, JSON and logfmt show compactly
+(`v` raw) and `enter` expands a line into its fields. `w` cycles off
+(cut, sideways scroll), soft and hard wrapping (`[logs] wrap`); scrolling
+and follow work in rows. The query box takes words, phrases, `/regex/`,
+`level:`, `pod:`, `container:`, `f.<key>:` with globs and comparisons,
+`!`, `|` and `@saved` (`[filters.logs]`), with suggestions from what the
+buffer has seen; matches are kept per line as lines arrive. Later: split
+stdout/stderr once `PodLogsQuerySplitStreams` (alpha, off by default) is
+common, and saving logs queries from the TUI. The Shell tab shows the
 selected pod's sessions (they keep running as the selection moves), or which
 keys open one; opening one stays explicit and goes through the confirmation
 path. `alt+o` pops either out into its own pane beside the detail, pinned to
@@ -193,6 +209,11 @@ pane, as shells have) is later.
 - The resource table: a performance baseline of 5000 pods through a
   snapshot, frames, filter typing and sorting
   (`packages/app/tests/table_perf.rs`), allocations checked strictly.
+- `b9s_logs`: every format, the level mappings (OpenTelemetry and bunyan
+  numbers), rules, and the query parser and evaluator.
+- The logs: a performance baseline of 50 000 mixed lines arriving, a
+  wrapped frame, typing a query and scrolling
+  (`packages/app/tests/logs_perf.rs`).
 - Live tests are `#[ignore]` and read-only, against a context named in the
   environment.
 

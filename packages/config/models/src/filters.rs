@@ -2,9 +2,9 @@
 //! `@label` references that expand to it inside another filter.
 //!
 //! Declared filters come from configuration (`filters.toml`, or
-//! `[filters.resources.<label>]` / `[filters.events.<label>]` in any config
-//! file); b9s keeps the ones saved from the app in its state file. Both
-//! answer to `@label`.
+//! `[filters.resources.<label>]` / `[filters.events.<label>]` /
+//! `[filters.logs.<label>]` in any config file); b9s keeps the ones saved
+//! from the app in its state file. Both answer to `@label`.
 
 use std::collections::BTreeMap;
 
@@ -39,6 +39,9 @@ pub struct DeclaredFilters {
     pub resources: BTreeMap<String, SavedFilter>,
     /// Events filters.
     pub events: BTreeMap<String, SavedFilter>,
+    /// Logs queries (`[filters.logs.<label>]`), for `@label` in the logs'
+    /// query box.
+    pub logs: BTreeMap<String, SavedFilter>,
 }
 
 impl DeclaredFilters {
@@ -57,6 +60,7 @@ impl DeclaredFilters {
         self.resources
             .keys()
             .chain(self.events.keys())
+            .chain(self.logs.keys())
             .filter_map(|label| check_label(label).err().map(|e| format!("`{label}`: {e}")))
             .collect()
     }

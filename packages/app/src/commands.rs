@@ -186,6 +186,10 @@ impl Action {
             }
             Self::LogsFollow
             | Self::LogsWrap
+            | Self::LogsRaw
+            | Self::LogsExpand
+            | Self::LogsNextProblem
+            | Self::LogsPreviousProblem
             | Self::LogsTimestamps
             | Self::LogsPrevious
             | Self::LogsSince
@@ -197,12 +201,15 @@ impl Action {
             Self::LogsContainer => app
                 .focused_logs()
                 .is_some_and(|l| l.container_names().len() > 1),
+            Self::LogsScrollLeft | Self::LogsScrollRight => app
+                .focused_logs()
+                .is_some_and(|l| l.wrap == b9s_config::WrapMode::Off),
             Self::LogsNextMatch | Self::LogsPreviousMatch => {
-                app.focused_logs().is_some_and(|l| !l.search.is_empty())
+                app.focused_logs().is_some_and(|l| !l.query.is_empty())
             }
             Self::LogsOnlyMatching => app
                 .focused_logs()
-                .is_some_and(|l| l.only_matching || !l.search.is_empty()),
+                .is_some_and(|l| l.only_matching || !l.query.is_empty()),
             Self::ShellRelease => app.keys_focus() == Focus::Shell,
             Self::ShellPopOut => app.focused_session().is_some(),
             Self::ShellNextSession | Self::ShellPreviousSession => app.focused_sessions().len() > 1,

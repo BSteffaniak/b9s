@@ -1,5 +1,5 @@
 //! Logs: a pod's, a workload's pods merged, or the marked rows', with
-//! follow, wrap, timestamps, search and a bounded buffer.
+//! follow, wrap, timestamps, levels, queries and a bounded buffer.
 //!
 //! Logs live in the detail pane's Logs tab (pods and what runs or selects
 //! pods). `l` shows the tab and resolves what is selected into pods
@@ -17,11 +17,18 @@
 //! up to `[ui] log_lines` (older ones are dropped). Timestamps are always
 //! asked for, so showing them is a toggle and merging orders by them.
 //!
+//! Each line is read once as it arrives ([`b9s_logs::Detector`], chosen
+//! per container by `[[logs.formats]]`): its level (exact, never guessed),
+//! its time, message and fields. The level shows in a gutter; JSON and
+//! logfmt lines show compactly (`v` shows them raw), `enter` expands a line
+//! into its fields.
+//!
 //! * Follow keeps the newest line in view; scrolling up pauses it, the end
-//!   (`G`) or scrolling back down resumes it.
-//! * `/` searches: matches are highlighted, `n`/`N` go to the next and
-//!   previous, `m` shows only matching lines. Smart case: a query with an
-//!   uppercase letter matches case.
+//!   (`G`) or scrolling back down resumes it. Scrolling is in rows, so it
+//!   works the same wrapped or not (`w`: off, soft, hard).
+//! * `/` takes a query ([`b9s_logs::Query`]): matches are highlighted,
+//!   `n`/`N` go to the next and previous, `m` shows only matching lines;
+//!   `{`/`}` go to the previous and next warning or error.
 //! * `p` (previous container), `c` (container) and `s` (since) restart the
 //!   stream with the new flags.
 //! * When the stream ends while following (the container restarted, the
@@ -29,13 +36,17 @@
 //!   from the last line, below a divider (`— container restarted —`).
 //! * Closing the pane (or leaving the tab) stops the stream.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
+use b9s_config::WrapMode;
 use b9s_kube::LogLine;
 use b9s_kube::models::Timestamp;
+use b9s_logs::{Detector, Level, Query, Record};
 use b9s_theme::Tone;
+use bmux_tui::geometry::Rect;
 use bmux_tui_components::uniform_list::UniformListState;
 use bmux_tui_runtime::Update;
 
@@ -54,6 +65,16 @@ pub const RECONNECTED: &str = "— reconnected —";
 pub const FOLLOW_DEBOUNCE: Duration = Duration::from_millis(300);
 /// The follow timer's command key (a newer move replaces the timer).
 const FOLLOW_KEY: &str = "logs-follow";
+/// Cells a sideways scroll moves.
+pub const HSCROLL_STEP: usize = 16;
+/// A scroll at least this far is a jump to the top or the end.
+const JUMP: isize = 1 << 40;
+/// Distinct values remembered per field for suggestions.
+const VOCAB_VALUES: usize = 100;
+/// Field keys remembered for suggestions.
+const VOCAB_KEYS: usize = 200;
+/// Longest field value remembered for suggestions.
+const VOCAB_VALUE_LEN: usize = 60;
 
 /// How far back a stream starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,7 +141,82 @@ pub struct LogEntry {
     pub raw: Option<String>,
     /// When it was written.
     pub timestamp: Option<Timestamp>,
+    /// What the line says about itself, read when it arrived.
+    pub record: Record,
 }
+
+/// What the buffer has seen, for the query box's suggestions: counts of
+/// levels, pods, containers, field keys and their frequent values.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Vocabulary {
+    /// Lines per level name.
+    pub levels: BTreeMap<String, usize>,
+    /// Lines per pod.
+    pub pods: BTreeMap<String, usize>,
+    /// Lines per container.
+    pub containers: BTreeMap<String, usize>,
+    /// Field key → value → lines (values capped per key).
+    pub fields: BTreeMap<String, BTreeMap<String, usize>>,
+    /// Lines per field key.
+    pub keys: BTreeMap<String, usize>,
+}
+
+fn bump(map: &mut BTreeMap<String, usize>, key: &str) {
+    if let Some(n) = map.get_mut(key) {
+        *n += 1;
+    } else {
+        map.insert(key.to_owned(), 1);
+    }
+}
+
+impl Vocabulary {
+    fn add(&mut self, record: &Record, pod: &str, container: &str) {
+        if let Some(level) = record.level {
+            bump(&mut self.levels, level.name());
+        }
+        if !pod.is_empty() {
+            bump(&mut self.pods, pod);
+        }
+        if !container.is_empty() {
+            bump(&mut self.containers, container);
+        }
+        for field in &record.fields {
+            if !self.keys.contains_key(&field.key) && self.keys.len() >= VOCAB_KEYS {
+                continue;
+            }
+            bump(&mut self.keys, &field.key);
+            if field.json.is_some() || field.value.chars().count() > VOCAB_VALUE_LEN {
+                continue;
+            }
+            let values = self.fields.entry(field.key.clone()).or_default();
+            if values.contains_key(&field.value) || values.len() < VOCAB_VALUES {
+                bump(values, &field.value);
+            }
+        }
+    }
+}
+
+/// Which lines match the query, kept up to date as lines arrive (each
+/// line is tested once per query).
+#[derive(Debug, Clone, Default)]
+pub struct Matches {
+    /// The matching lines' `seq`s, oldest first.
+    pub hits: VecDeque<u64>,
+    /// Lines before this `seq` were tested.
+    pub upto: u64,
+}
+
+/// A source's pod and container, for queries.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SourceNames {
+    /// The pod.
+    pub pod: String,
+    /// The container (empty: the pod's only one).
+    pub container: String,
+}
+
+/// A position in the lines shown: the line (`seq`) and a row of it.
+pub type RowPos = (u64, usize);
 
 /// A logs view (the Logs tab's, or a popped-out pane's).
 #[derive(Debug)]
@@ -139,9 +235,13 @@ pub struct LogsView {
     /// Each source's label (`web-7d9f-abcde`, `web-7d9f-abcde/sidecar`),
     /// by index; empty for a single source.
     pub sources: Vec<String>,
+    /// Each source's pod and container, by index.
+    pub names: Vec<SourceNames>,
+    /// How each source's lines are read, by index.
+    pub detectors: Vec<Arc<Detector>>,
     /// The streams' namespaces and pods (for saving).
     pub plan: Option<LogPlan>,
-    /// The lines, oldest first.
+    /// The lines, oldest first (`seq`s consecutive).
     pub lines: VecDeque<LogEntry>,
     /// Lines kept at most.
     pub cap: usize,
@@ -149,26 +249,42 @@ pub struct LogsView {
     pub next_seq: u64,
     /// Lines dropped off the front.
     pub dropped: u64,
+    /// Lines in the buffer per level ([`Level`] order).
+    pub counts: [usize; 6],
+    /// What the buffer has seen (suggestions).
+    pub vocabulary: Vocabulary,
     /// Keep the newest line in view.
     pub follow: bool,
-    /// Wrap long lines.
-    pub wrap: bool,
+    /// How long lines are shown.
+    pub wrap: WrapMode,
+    /// Cells scrolled sideways (wrap off).
+    pub hscroll: usize,
+    /// Structured lines as written, not compact.
+    pub raw: bool,
     /// Show each line's time.
     pub timestamps: bool,
     /// The previous container's logs.
     pub previous: bool,
     /// How far back.
     pub since: Since,
-    /// The line at the top while not following (its `seq`).
-    pub top: Option<u64>,
-    /// The search.
+    /// The row at the top while not following.
+    pub top: Option<RowPos>,
+    /// The query as typed.
     pub search: TextField,
-    /// Typing the search.
+    /// The query, parsed when it was typed.
+    pub query: Query,
+    /// Which lines match it.
+    pub matches: Matches,
+    /// Typing the query.
     pub searching: bool,
-    /// Only lines matching the search are shown.
+    /// Only lines matching the query are shown.
     pub only_matching: bool,
     /// The match `n`/`N` went to.
     pub current: Option<u64>,
+    /// The line picked (a click, a jump): `enter` expands it.
+    pub cursor: Option<u64>,
+    /// Lines expanded into their fields.
+    pub expanded: BTreeSet<u64>,
     /// The stream's state.
     pub status: LogStatus,
     /// When the last line arrived (where a reconnect goes on from).
@@ -178,8 +294,7 @@ pub struct LogsView {
     /// With several containers, ask which (`l`); a stream following the
     /// selection streams every one rather than open a picker a row.
     pub ask_container: bool,
-    /// Layout write-back: the first line drawn (`seq`), the lines drawn,
-    /// and the first line drawn when following.
+    /// Layout write-back: what the last frame drew.
     pub drawn: Drawn,
 }
 
@@ -188,10 +303,63 @@ pub struct LogsView {
 pub struct Drawn {
     /// The lines drawn, top first (`seq`s).
     pub lines: Vec<u64>,
-    /// The first line when following (the scroll's end).
-    pub bottom_top: Option<u64>,
+    /// The line of each row of the body, top first.
+    pub rows_seq: Vec<Option<u64>>,
+    /// Where the top was (the first row drawn).
+    pub top: Option<RowPos>,
+    /// The top when following (the scroll's end).
+    pub bottom_top: Option<RowPos>,
     /// Rows of lines the pane has.
     pub rows: usize,
+    /// Cells a row has.
+    pub width: usize,
+    /// The body (clicks pick a line).
+    pub body: Option<Rect>,
+    /// The footer row (the query helper grows up from it).
+    pub footer: Option<Rect>,
+}
+
+/// The lines shown: every line, or the matching ones (positions in
+/// [`LogsView::lines`]).
+#[derive(Debug, Clone, Copy)]
+pub enum Visible<'a> {
+    /// Every line.
+    All(usize),
+    /// The lines with these `seq`s; the first line's `seq` is `front`.
+    Hits {
+        /// The first line's `seq`.
+        front: u64,
+        /// The matching `seq`s.
+        hits: &'a VecDeque<u64>,
+    },
+}
+
+impl Visible<'_> {
+    /// How many.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        match self {
+            Self::All(n) => *n,
+            Self::Hits { hits, .. } => hits.len(),
+        }
+    }
+
+    /// Whether none.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The `i`th shown line's position in the buffer.
+    #[must_use]
+    pub fn index(&self, i: usize) -> usize {
+        match self {
+            Self::All(_) => i,
+            Self::Hits { front, hits } => {
+                usize::try_from(hits[i].saturating_sub(*front)).unwrap_or(usize::MAX)
+            }
+        }
+    }
 }
 
 impl LogsView {
@@ -209,21 +377,31 @@ impl LogsView {
             pods: Vec::new(),
             container: None,
             sources: Vec::new(),
+            names: Vec::new(),
+            detectors: Vec::new(),
             plan: None,
             lines: VecDeque::new(),
             cap: cap.max(100),
             next_seq: 0,
             dropped: 0,
+            counts: [0; 6],
+            vocabulary: Vocabulary::default(),
             follow: true,
-            wrap: false,
+            wrap: WrapMode::default(),
+            hscroll: 0,
+            raw: false,
             timestamps: false,
             previous: false,
             since: Since::Tail(1000),
             top: None,
-            search: TextField::new("search the logs"),
+            search: TextField::new("search: words, level:warn, f.key:value, /regex/"),
+            query: Query::default(),
+            matches: Matches::default(),
             searching: false,
             only_matching: false,
             current: None,
+            cursor: None,
+            expanded: BTreeSet::new(),
             status: LogStatus::Resolving,
             last_line: None,
             received: false,
@@ -287,6 +465,35 @@ impl LogsView {
         (sources, labels)
     }
 
+    /// How each of `sources` is read: the first `[[logs.formats]]` rule
+    /// that matches its pod and container, else detection.
+    pub fn read_with(&mut self, sources: &[LogSource], rules: &b9s_logs::Rules) {
+        let empty = BTreeMap::new();
+        self.names = sources
+            .iter()
+            .map(|s| SourceNames {
+                pod: s.pod.clone(),
+                container: s.container.clone().unwrap_or_default(),
+            })
+            .collect();
+        self.detectors = sources
+            .iter()
+            .map(|s| {
+                let labels = self
+                    .pods
+                    .iter()
+                    .find(|p| (&p.namespace, &p.name) == (&s.namespace, &s.pod))
+                    .map_or(&empty, |p| &p.labels);
+                rules.detector(&b9s_logs::SourceFacts {
+                    namespace: &s.namespace,
+                    pod: &s.pod,
+                    container: s.container.as_deref(),
+                    labels,
+                })
+            })
+            .collect();
+    }
+
     /// `kubectl logs` flags for the next stream; `resume` goes on from the
     /// last line (a reconnect).
     #[must_use]
@@ -309,8 +516,10 @@ impl LogsView {
         options
     }
 
-    /// Append a batch, dropping the oldest lines past the cap.
+    /// Append a batch (each line read once, here), dropping the oldest
+    /// lines past the cap.
     pub fn push_lines(&mut self, batch: Vec<(usize, LogLine)>, now: Timestamp) {
+        let auto = Detector::auto();
         for (source, line) in batch {
             let raw = crate::ansi::has_escapes(&line.text).then(|| line.text.clone());
             let text = if raw.is_some() {
@@ -318,16 +527,28 @@ impl LogsView {
             } else {
                 line.text
             };
+            let record = self
+                .detectors
+                .get(source)
+                .map_or(&auto, |d| d.as_ref())
+                .parse(&text);
+            if let Some(names) = self.names.get(source) {
+                self.vocabulary.add(&record, &names.pod, &names.container);
+            } else {
+                self.vocabulary.add(&record, "", "");
+            }
             self.push(LogEntry {
                 seq: 0,
                 source: Some(source),
                 text,
                 raw,
                 timestamp: line.timestamp,
+                record,
             });
         }
         self.last_line = Some(now);
         self.received = true;
+        self.refresh_matches();
     }
 
     /// Append a line from b9s (a divider, an error).
@@ -338,144 +559,295 @@ impl LogsView {
             text: text.into(),
             raw: None,
             timestamp: None,
+            record: Record::plain(),
         });
+        self.refresh_matches();
     }
 
     fn push(&mut self, mut entry: LogEntry) {
         entry.seq = self.next_seq;
         self.next_seq += 1;
+        if let Some(level) = entry.record.level {
+            self.counts[level as usize] += 1;
+        }
         self.lines.push_back(entry);
         while self.lines.len() > self.cap {
-            self.lines.pop_front();
+            if let Some(old) = self.lines.pop_front() {
+                if let Some(level) = old.record.level {
+                    self.counts[level as usize] -= 1;
+                }
+                self.expanded.remove(&old.seq);
+            }
             self.dropped += 1;
         }
     }
 
-    /// The search as typed, and whether it matches case.
-    fn query(&self) -> Option<(String, bool)> {
-        let q = self.search.value();
-        if q.is_empty() {
-            return None;
-        }
-        let case = q.chars().any(char::is_uppercase);
-        Some((if case { q.to_owned() } else { q.to_lowercase() }, case))
+    /// Forget every line (a new stream, or `ctrl+l`).
+    pub fn clear(&mut self) {
+        self.lines.clear();
+        self.counts = [0; 6];
+        self.vocabulary = Vocabulary::default();
+        self.expanded.clear();
+        self.top = None;
+        self.current = None;
+        self.cursor = None;
+        self.follow = true;
+        self.matches = Matches {
+            hits: VecDeque::new(),
+            upto: self.next_seq,
+        };
     }
 
-    /// Where `entry` matches the search (char ranges in its text).
+    /// Lines at `level` in the buffer.
     #[must_use]
-    pub fn match_ranges(&self, text: &str) -> Vec<std::ops::Range<usize>> {
-        let Some((q, case)) = self.query() else {
-            return Vec::new();
-        };
-        let hay = if case {
-            text.to_owned()
-        } else {
-            text.to_lowercase()
-        };
-        // Lowercasing can change byte lengths; fall back to no highlight.
-        if hay.len() != text.len() {
-            return Vec::new();
+    pub const fn count(&self, level: Level) -> usize {
+        self.counts[level as usize]
+    }
+
+    /// Whether lines get a level gutter (some line in the buffer has a
+    /// level).
+    #[must_use]
+    pub fn gutter(&self) -> bool {
+        self.counts.iter().any(|n| *n > 0)
+    }
+
+    /// A new query: parse it, and test every line against it.
+    pub fn set_query(&mut self, query: Query) {
+        self.query = query;
+        self.current = None;
+        self.matches = Matches::default();
+        self.refresh_matches();
+    }
+
+    /// Test the lines that arrived since, and forget dropped ones.
+    pub fn refresh_matches(&mut self) {
+        let front = self.lines.front().map_or(self.next_seq, |e| e.seq);
+        while self.matches.hits.front().is_some_and(|s| *s < front) {
+            self.matches.hits.pop_front();
         }
-        let mut out = Vec::new();
-        let mut from = 0;
-        while let Some(i) = hay[from..].find(&q) {
-            let start = from + i;
-            let end = start + q.len();
-            out.push(text[..start].chars().count()..text[..end].chars().count());
-            from = end.max(start + 1);
-            if from >= hay.len() {
-                break;
+        if self.query.is_empty() {
+            self.matches.hits.clear();
+            self.matches.upto = self.next_seq;
+            return;
+        }
+        let from = self.matches.upto.max(front);
+        let start = usize::try_from(from - front).unwrap_or(usize::MAX);
+        let empty = SourceNames::default();
+        for entry in self.lines.iter().skip(start) {
+            let names = entry
+                .source
+                .and_then(|s| self.names.get(s))
+                .unwrap_or(&empty);
+            let facts = b9s_logs::Facts {
+                text: &entry.text,
+                record: &entry.record,
+                pod: &names.pod,
+                container: &names.container,
+            };
+            if self.query.matches(&facts) {
+                self.matches.hits.push_back(entry.seq);
             }
         }
-        out
+        self.matches.upto = self.next_seq;
     }
 
-    /// Whether a line matches the search.
+    /// Whether a line matches the query.
     #[must_use]
     pub fn matches(&self, entry: &LogEntry) -> bool {
-        self.query().is_some_and(|(q, case)| {
-            if case {
-                entry.text.contains(&q)
-            } else {
-                entry.text.to_lowercase().contains(&q)
-            }
-        })
+        !self.query.is_empty() && self.matches.hits.binary_search(&entry.seq).is_ok()
     }
 
-    /// The lines shown (positions in [`Self::lines`]): every line, or only
-    /// those matching.
+    /// The line with `seq`.
     #[must_use]
-    pub fn visible(&self) -> Vec<usize> {
-        if self.only_matching && self.query().is_some() {
-            return (0..self.lines.len())
-                .filter(|i| self.matches(&self.lines[*i]))
-                .collect();
+    pub fn entry(&self, seq: u64) -> Option<&LogEntry> {
+        let front = self.lines.front()?.seq;
+        self.lines
+            .get(usize::try_from(seq.checked_sub(front)?).ok()?)
+    }
+
+    /// The lines shown: every line, or those matching.
+    #[must_use]
+    pub fn visible(&self) -> Visible<'_> {
+        if self.only_matching && !self.query.is_empty() {
+            return Visible::Hits {
+                front: self.lines.front().map_or(0, |e| e.seq),
+                hits: &self.matches.hits,
+            };
         }
-        (0..self.lines.len()).collect()
+        Visible::All(self.lines.len())
     }
 
     /// The position in `visible` of the first line at or after `seq`.
-    fn position(&self, visible: &[usize], seq: u64) -> usize {
-        visible
-            .iter()
-            .position(|i| self.lines[*i].seq >= seq)
-            .unwrap_or_else(|| visible.len().saturating_sub(1))
+    pub(crate) fn position(&self, visible: &Visible<'_>, seq: u64) -> usize {
+        let (mut lo, mut hi) = (0, visible.len());
+        while lo < hi {
+            let mid = usize::midpoint(lo, hi);
+            if self.lines[visible.index(mid)].seq < seq {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        lo.min(visible.len().saturating_sub(1))
     }
 
-    /// Scroll by `delta` lines: up pauses following; reaching the end
+    /// Rows the `i`th shown line takes at the width last drawn.
+    fn rows_at(&self, visible: &Visible<'_>, i: usize) -> usize {
+        crate::log_layout::count(self, &self.lines[visible.index(i)], self.drawn.width)
+    }
+
+    /// Scroll by `delta` rows: up pauses following; reaching the end
     /// follows again.
     pub fn scroll(&mut self, delta: isize) {
         let visible = self.visible();
         if visible.is_empty() {
             return;
         }
-        let current = self
-            .drawn
-            .lines
-            .first()
-            .copied()
-            .or(self.top)
-            .map_or(0, |seq| self.position(&visible, seq));
-        let end = self.drawn.bottom_top.map_or_else(
-            || visible.len().saturating_sub(1),
-            |seq| self.position(&visible, seq),
-        );
-        let next = current.saturating_add_signed(delta).min(end);
-        if delta > 0 && next >= end {
+        if delta <= -JUMP {
+            let first = self.lines[visible.index(0)].seq;
+            self.follow = false;
+            self.top = Some((first, 0));
+            return;
+        }
+        if delta >= JUMP {
             self.follow = true;
             self.top = None;
             return;
         }
+        let at = |pos: Option<RowPos>| pos.map(|(seq, row)| (self.position(&visible, seq), row));
+        let end = at(self.drawn.bottom_top).unwrap_or((visible.len() - 1, 0));
+        let (mut i, mut row) = if self.follow {
+            end
+        } else {
+            at(self.top.or(self.drawn.top)).unwrap_or((0, 0))
+        };
+        let mut remaining = delta.unsigned_abs();
+        if delta > 0 {
+            loop {
+                let n = self.rows_at(&visible, i);
+                if row + remaining < n {
+                    row += remaining;
+                    break;
+                }
+                remaining -= n - row;
+                if i + 1 >= visible.len() {
+                    row = n - 1;
+                    break;
+                }
+                i += 1;
+                row = 0;
+            }
+            if (i, row) >= end {
+                self.follow = true;
+                self.top = None;
+                return;
+            }
+        } else {
+            loop {
+                if remaining <= row {
+                    row -= remaining;
+                    break;
+                }
+                remaining -= row;
+                if i == 0 {
+                    row = 0;
+                    break;
+                }
+                i -= 1;
+                row = self.rows_at(&visible, i);
+            }
+        }
+        let seq = self.lines[visible.index(i)].seq;
         self.follow = false;
-        self.top = Some(self.lines[visible[next]].seq);
+        self.top = Some((seq, row));
+    }
+
+    /// Put the line `seq` in view a few lines below the top, the cursor on
+    /// it.
+    fn reveal(&mut self, seq: u64) {
+        let visible = self.visible();
+        if visible.is_empty() {
+            return;
+        }
+        let pos = self.position(&visible, seq);
+        let context = (self.drawn.rows / 3).min(pos);
+        let top = self.lines[visible.index(pos - context)].seq;
+        self.follow = false;
+        self.cursor = Some(seq);
+        self.top = Some((top, 0));
+    }
+
+    /// Where a search starts: the current match, else the cursor.
+    fn search_from(&self) -> Option<u64> {
+        self.current.or(self.cursor)
     }
 
     /// Go to the next (or previous) match after the current one, or after
     /// the top line. `false`: none.
     pub fn find(&mut self, forward: bool) -> bool {
-        let visible = self.visible();
-        let mut hits = visible
-            .iter()
-            .map(|i| &self.lines[*i])
-            .filter(|e| self.matches(e))
-            .map(|e| e.seq);
+        let hits = &self.matches.hits;
         // From the current match; the first search starts at the oldest
         // line (`n`) or the newest (`N`).
-        let found = match (self.current, forward) {
-            (Some(from), true) => hits.find(|s| *s > from),
-            (Some(from), false) => hits.rfind(|s| *s < from),
-            (None, true) => hits.next(),
-            (None, false) => hits.next_back(),
+        let found = match (self.search_from(), forward) {
+            (Some(from), true) => hits.iter().copied().find(|s| *s > from),
+            (Some(from), false) => hits.iter().copied().rfind(|s| *s < from),
+            (None, true) => hits.front().copied(),
+            (None, false) => hits.back().copied(),
         };
         let Some(seq) = found else {
             return false;
         };
         self.current = Some(seq);
-        self.follow = false;
-        // A few lines of context above it.
-        let pos = self.position(&visible, seq);
-        let context = (self.drawn.rows / 3).min(pos);
-        self.top = Some(self.lines[visible[pos - context]].seq);
+        self.reveal(seq);
+        true
+    }
+
+    /// Go to the next (or previous) warning or worse shown. `false`: none.
+    pub fn find_problem(&mut self, forward: bool) -> bool {
+        let visible = self.visible();
+        let problem = |i: usize| {
+            let entry = &self.lines[visible.index(i)];
+            entry
+                .record
+                .level
+                .is_some_and(Level::is_problem)
+                .then_some(entry.seq)
+        };
+        let from = self
+            .cursor
+            .or(self.current)
+            .map(|seq| self.position(&visible, seq));
+        let found = match (from, forward) {
+            (Some(p), true) => (p + 1..visible.len()).find_map(problem),
+            (Some(p), false) => (0..p).rev().find_map(problem),
+            (None, true) => (0..visible.len()).find_map(problem),
+            (None, false) => (0..visible.len()).rev().find_map(problem),
+        };
+        let Some(seq) = found else {
+            return false;
+        };
+        self.reveal(seq);
+        true
+    }
+
+    /// Expand the cursor's line into its fields, or fold it back (no
+    /// cursor: the last line drawn). `false`: it has none.
+    pub fn toggle_expanded(&mut self) -> bool {
+        let Some(seq) = self
+            .cursor
+            .or(self.current)
+            .or_else(|| self.drawn.lines.last().copied())
+        else {
+            return false;
+        };
+        if self.expanded.remove(&seq) {
+            return true;
+        }
+        if !self.entry(seq).is_some_and(crate::log_layout::expandable) {
+            return false;
+        }
+        self.cursor = Some(seq);
+        self.expanded.insert(seq);
         true
     }
 
@@ -687,8 +1059,10 @@ impl App {
         let cap = self.config.ui.log_lines;
         let mut view = LogsView::new(stream, targets.clone(), cap);
         view.ask_container = ask;
+        view.wrap = self.config.logs.wrap;
         if let Some(old) = self.logs.as_ref().or(self.popped_logs.as_ref()) {
             view.wrap = old.wrap;
+            view.raw = old.raw;
             view.timestamps = old.timestamps;
             view.since = old.since;
         }
@@ -866,6 +1240,7 @@ impl App {
         };
         let now = self.now();
         let stream = self.next_stream();
+        let (rules, _) = b9s_logs::Rules::compile(&self.config.logs.formats);
         let Some(view) = self.logs_view_mut(slot) else {
             return Update::none();
         };
@@ -884,10 +1259,7 @@ impl App {
                     .map_or(1, |t| now.unix_seconds() - t.unix_seconds() + 1),
             )
         } else {
-            view.lines.clear();
-            view.top = None;
-            view.current = None;
-            view.follow = true;
+            view.clear();
             None
         };
         let (sources, labels) = view.sources_for();
@@ -895,6 +1267,7 @@ impl App {
             view.status = LogStatus::Failed("no such container in these pods".to_owned());
             return cancel;
         }
+        view.read_with(&sources, &rules);
         view.sources = labels;
         view.received = false;
         view.status = LogStatus::Connecting;
@@ -1127,20 +1500,60 @@ impl App {
                 if view.follow {
                     view.top = None;
                 } else {
-                    view.top = view.drawn.lines.first().copied();
+                    view.top = view.drawn.top;
                 }
             }
-            A::LogsWrap => view.wrap = !view.wrap,
+            A::LogsWrap => {
+                view.wrap = view.wrap.next();
+                view.hscroll = 0;
+                note = Some(
+                    match view.wrap {
+                        WrapMode::Off => "Long lines are cut (scroll sideways to see the rest)",
+                        WrapMode::Soft => "Long lines wrap at words",
+                        WrapMode::Hard => "Long lines wrap at the edge",
+                    }
+                    .to_owned(),
+                );
+            }
+            A::LogsRaw => view.raw = !view.raw,
             A::LogsTimestamps => view.timestamps = !view.timestamps,
+            A::LogsScrollLeft => view.hscroll = view.hscroll.saturating_sub(HSCROLL_STEP),
+            A::LogsScrollRight => {
+                if view.wrap == WrapMode::Off {
+                    view.hscroll += HSCROLL_STEP;
+                } else {
+                    note = Some("Lines wrap: nothing to scroll sideways (w cuts them)".to_owned());
+                }
+            }
+            A::LogsExpand => {
+                if !view.toggle_expanded() {
+                    note = Some("This line has no fields".to_owned());
+                }
+            }
+            A::LogsNextProblem | A::LogsPreviousProblem => {
+                if !view.find_problem(action == A::LogsNextProblem) {
+                    note = Some(
+                        if view.count(Level::Warn)
+                            + view.count(Level::Error)
+                            + view.count(Level::Fatal)
+                            == 0
+                        {
+                            "No warnings or errors (levels come from JSON, logfmt, klog and [[logs.formats]])".to_owned()
+                        } else {
+                            "No more warnings or errors".to_owned()
+                        },
+                    );
+                }
+            }
             A::LogsNextMatch | A::LogsPreviousMatch => {
-                if view.search.is_empty() {
+                if view.query.is_empty() {
                     note = Some("Search first (/)".to_owned());
                 } else if !view.find(action == A::LogsNextMatch) {
                     note = Some(format!("No more matches for `{}`", view.search.value()));
                 }
             }
             A::LogsOnlyMatching => {
-                if view.search.is_empty() && !view.only_matching {
+                if view.query.is_empty() && !view.only_matching {
                     note = Some("Search first (/)".to_owned());
                 } else {
                     view.only_matching = !view.only_matching;
@@ -1148,12 +1561,7 @@ impl App {
                     view.follow = true;
                 }
             }
-            A::LogsClear => {
-                view.lines.clear();
-                view.top = None;
-                view.current = None;
-                view.follow = true;
-            }
+            A::LogsClear => view.clear(),
             _ => return Update::none(),
         }
         if let Some(note) = note {
@@ -1182,18 +1590,42 @@ impl App {
             .find(|slot| self.logs_view(*slot).is_some_and(|v| v.searching))
     }
 
-    /// The search changed: the first match from the top is current.
+    /// The logs' saved queries (`[filters.logs.<label>]`) for this
+    /// context: `(label, query)`.
+    #[must_use]
+    pub fn saved_log_queries(&self) -> Vec<(String, String)> {
+        let context = self.context_label();
+        self.config
+            .filters
+            .logs
+            .iter()
+            .filter(|(_, f)| f.applies_to(context))
+            .map(|(label, f)| (label.clone(), f.filter.clone()))
+            .collect()
+    }
+
+    /// The query changed: parse it once, test the lines, and the first
+    /// match from the top is current.
     pub fn log_search_changed(&mut self) -> Update<Msg> {
+        let saved = self.saved_log_queries();
+        let lookup = |label: &str| {
+            saved
+                .iter()
+                .find(|(l, _)| l == label)
+                .map(|(_, q)| q.clone())
+        };
         if let Some(view) = self
             .searching_slot()
             .and_then(|slot| self.logs_view_mut(slot))
         {
-            view.current = None;
+            let query = Query::parse(view.search.value(), &lookup);
+            view.set_query(query);
             if view.only_matching {
                 view.top = None;
                 view.follow = true;
             }
         }
+        self.refresh_filter_help();
         Update::redraw()
     }
 
@@ -1267,7 +1699,7 @@ impl App {
             .drawn
             .lines
             .iter()
-            .filter_map(|seq| view.lines.iter().find(|e| e.seq == *seq))
+            .filter_map(|seq| view.entry(*seq))
             .map(|e| view.plain(e))
             .collect();
         if lines.is_empty() {
@@ -1316,12 +1748,74 @@ mod tests {
     }
 
     #[test]
-    fn search_is_smart_case_and_finds_ranges() {
+    fn levels_are_counted_and_matches_kept_as_lines_come_and_go() {
         let mut v = view();
-        v.search.set("err");
-        assert_eq!(v.match_ranges("ERR and err"), vec![0..3, 8..11]);
-        v.search.set("Err");
-        assert_eq!(v.match_ranges("ERR and Err"), vec![8..11]);
+        v.set_query(Query::parse("level:warn | boom", &|_| None));
+        v.push_lines(
+            (0..150)
+                .map(|i| {
+                    let text = match i % 3 {
+                        0 => format!(r#"{{"level":"error","msg":"boom {i}"}}"#),
+                        1 => format!("level=warn msg=slow n={i}"),
+                        _ => format!("plain {i}"),
+                    };
+                    (0, line(&text))
+                })
+                .collect(),
+            Timestamp::from_unix(0),
+        );
+        assert_eq!(v.lines.len(), 100, "capped");
+        assert_eq!(v.count(Level::Error) + v.count(Level::Warn), 66);
+        assert_eq!(v.count(Level::Info), 0);
+        assert!(v.gutter());
+        assert_eq!(v.matches.hits.len(), 66, "every error and warning");
+        assert_eq!(
+            *v.matches.hits.front().unwrap(),
+            51,
+            "dropped lines are forgotten"
+        );
+        assert!(v.matches(v.entry(51).unwrap()));
+        assert!(!v.matches(v.entry(53).unwrap()));
+        assert!(v.find_problem(true));
+        assert_eq!(v.cursor, Some(51));
+        // The vocabulary remembers what was seen.
+        assert_eq!(v.vocabulary.levels["warn"], 50);
+        assert!(v.vocabulary.keys.contains_key("n"));
+        v.clear();
+        assert_eq!(v.count(Level::Error), 0);
+        assert!(v.matches.hits.is_empty());
+    }
+
+    #[test]
+    fn scrolling_moves_in_rows_of_wrapped_lines() {
+        let mut v = view();
+        v.wrap = WrapMode::Hard;
+        v.push_lines(
+            (0..20)
+                .map(|i| (0, line(&format!("{i:02} {}", "x".repeat(25)))))
+                .collect(),
+            Timestamp::from_unix(0),
+        );
+        // 28 cells at 10 a row: three rows a line.
+        v.drawn.width = 10;
+        v.drawn.rows = 6;
+        v.drawn.bottom_top = Some((18, 0));
+        v.follow = false;
+        v.top = Some((0, 0));
+        v.scroll(4);
+        assert_eq!(
+            v.top,
+            Some((1, 1)),
+            "four rows on: the second line's second row"
+        );
+        v.scroll(-2);
+        assert_eq!(v.top, Some((0, 2)));
+        v.scroll(-100);
+        assert_eq!(v.top, Some((0, 0)));
+        v.scroll(1000);
+        assert!(v.follow, "the end follows again");
+        v.scroll(-1);
+        assert_eq!(v.top, Some((17, 2)), "one row above the bottom");
     }
 
     #[test]
@@ -1331,6 +1825,7 @@ mod tests {
             namespace: "shop".to_owned(),
             name: "web-1".to_owned(),
             containers: vec!["web".to_owned()],
+            ..PodInfo::default()
         }];
         let (sources, labels) = v.sources_for();
         assert_eq!(sources.len(), 1);
@@ -1339,6 +1834,7 @@ mod tests {
             namespace: "shop".to_owned(),
             name: "web-2".to_owned(),
             containers: vec!["web".to_owned(), "proxy".to_owned()],
+            ..PodInfo::default()
         });
         let (_, labels) = v.sources_for();
         assert_eq!(labels, vec!["web-1", "web-2/web", "web-2/proxy"]);

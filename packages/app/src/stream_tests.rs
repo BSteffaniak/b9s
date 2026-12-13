@@ -110,6 +110,7 @@ fn pod(name: &str, containers: &[&str]) -> PodInfo {
         namespace: "shop".to_owned(),
         name: name.to_owned(),
         containers: containers.iter().map(|c| (*c).to_owned()).collect(),
+        ..PodInfo::default()
     }
 }
 
@@ -677,7 +678,11 @@ fn popped_out_logs_stay_on_their_object() {
     });
     assert_eq!(app.popped_logs.as_ref().unwrap().lines.len(), 2);
     press(&mut app, &ch('w'));
-    assert!(app.popped_logs.as_ref().unwrap().wrap);
+    assert_eq!(
+        app.popped_logs.as_ref().unwrap().wrap,
+        b9s_config::WrapMode::Hard,
+        "soft (the default) → hard"
+    );
     // The selection moves: it stays on its object.
     app.focus = Focus::List;
     press(&mut app, &ch('j'));

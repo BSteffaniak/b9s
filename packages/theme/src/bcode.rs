@@ -117,7 +117,7 @@ pub fn contrast(a: Rgb, b: Rgb) -> f64 {
 
 /// `fg`, moved toward white or black (whichever its backgrounds allow) until
 /// it reaches `minimum` against every background.
-fn legible(fg: Rgb, backgrounds: &[Rgb], minimum: f64) -> Rgb {
+pub(crate) fn legible(fg: Rgb, backgrounds: &[Rgb], minimum: f64) -> Rgb {
     let worst = |c: Rgb| {
         backgrounds
             .iter()
@@ -446,6 +446,7 @@ mod tests {
                 contrast(theme.text, theme.selection) >= TEXT_CONTRAST - 0.01,
                 "{id}: selection"
             );
+            crate::tests::log_colors_are_legible(&theme, id);
         }
     }
 

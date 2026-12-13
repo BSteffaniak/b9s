@@ -1,34 +1,21 @@
-//! Logs (the detail's Logs tab, or a popped-out pane): lines (colored per source, ANSI colors in the theme's,
-//! matches highlighted), wrapped or cut, and a footer with the search and
-//! the stream's state.
+//! Logs (the detail's Logs tab, or a popped-out pane): lines with a level
+//! gutter, structured lines compact, colored per source and with ANSI
+//! colors in the theme's, query matches highlighted, wrapped or cut (see
+//! [`crate::log_layout`]), and a footer with the query and the stream's
+//! state.
 
-use std::ops::Range;
-
-use b9s_theme::{Theme, Tone, color};
+use b9s_logs::Level;
+use b9s_theme::Tone;
 use bmux_tui::geometry::Rect;
 use bmux_tui::paint::PaintCx;
-use bmux_tui::style::{Color, Modifier, Style};
+use bmux_tui::style::Style;
 use bmux_tui::text::{Line, Span};
 
 use super::panel_bg;
-use crate::ansi::Run;
-use crate::logs::{Drawn, LogEntry, LogStatus, LogsSlot, LogsView};
+use crate::log_layout::{self, Styles};
+use crate::logs::{Drawn, LogStatus, LogsSlot, LogsView};
 use crate::state::App;
 use crate::ui;
-
-/// The colors sources are told apart by, in order.
-const fn source_color(theme: &Theme, index: usize) -> Color {
-    let colors = [
-        theme.accent,
-        theme.success,
-        theme.warning,
-        theme.info,
-        theme.special,
-        theme.accent2,
-        theme.error,
-    ];
-    color(colors[index % colors.len()])
-}
 
 /// The popped-out pane's title.
 #[must_use]
@@ -42,7 +29,7 @@ pub fn title(app: &App) -> String {
 }
 
 /// Where the stream is and what it streams (`following · 2 pods · tail
-/// 1000`), for titles.
+/// 1000 · E 3 · W 12`), for titles.
 #[must_use]
 pub fn summary(view: &LogsView) -> Vec<String> {
     let mut parts = Vec::new();
@@ -65,132 +52,15 @@ pub fn summary(view: &LogsView) -> Vec<String> {
         parts.push("previous".to_owned());
     }
     parts.push(view.since.label());
+    let errors = view.count(Level::Error) + view.count(Level::Fatal);
+    let warnings = view.count(Level::Warn);
+    if errors > 0 {
+        parts.push(format!("E {errors}"));
+    }
+    if warnings > 0 {
+        parts.push(format!("W {warnings}"));
+    }
     parts
-}
-
-/// Split runs so that `ranges` (chars of the text) take `style` over
-/// theirs.
-fn highlight(
-    runs: Vec<Run>,
-    ranges: &[Range<usize>],
-    hit: Style,
-    current: Option<Style>,
-) -> Vec<Run> {
-    if ranges.is_empty() {
-        return runs;
-    }
-    let mut out: Vec<Run> = Vec::new();
-    let mut pos = 0;
-    for (text, style) in runs {
-        let mut piece = String::new();
-        let mut piece_style: Option<Style> = None;
-        for c in text.chars() {
-            let style = if ranges.iter().any(|r| r.contains(&pos)) {
-                current.unwrap_or(hit)
-            } else {
-                style
-            };
-            if piece_style != Some(style) && !piece.is_empty() {
-                out.push((std::mem::take(&mut piece), piece_style.unwrap_or(style)));
-            }
-            piece_style = Some(style);
-            piece.push(c);
-            pos += 1;
-        }
-        if !piece.is_empty() {
-            out.push((piece, piece_style.unwrap_or(style)));
-        }
-    }
-    out
-}
-
-/// Cut runs into rows of `width` cells (one row when not wrapping).
-fn rows(runs: Vec<Run>, width: usize, wrap: bool) -> Vec<Vec<Run>> {
-    let mut out: Vec<Vec<Run>> = vec![Vec::new()];
-    let mut used = 0;
-    for (text, style) in runs {
-        let mut piece = String::new();
-        for c in text.chars() {
-            let w = usize::from(ui::width_of(c.encode_utf8(&mut [0; 4])));
-            if used + w > width {
-                if !piece.is_empty()
-                    && let Some(row) = out.last_mut()
-                {
-                    row.push((std::mem::take(&mut piece), style));
-                }
-                if !wrap {
-                    return out;
-                }
-                out.push(Vec::new());
-                used = 0;
-            }
-            piece.push(c);
-            used += w;
-        }
-        if !piece.is_empty()
-            && let Some(row) = out.last_mut()
-        {
-            row.push((piece, style));
-        }
-    }
-    out
-}
-
-/// One entry as rows.
-fn entry_rows(
-    view: &LogsView,
-    entry: &LogEntry,
-    theme: &Theme,
-    palette: &[Color; 16],
-    width: usize,
-    bg: Color,
-) -> Vec<Vec<Run>> {
-    let base = theme.text().bg(bg);
-    let mut runs: Vec<Run> = Vec::new();
-    if view.timestamps
-        && let Some(t) = entry.timestamp
-    {
-        runs.push((format!("{} ", t.to_rfc3339()), theme.muted().bg(bg)));
-    }
-    let Some(source) = entry.source else {
-        // A note from b9s: a divider, an error.
-        let tone = if entry.text.starts_with('✗') {
-            Tone::Error
-        } else {
-            Tone::Warning
-        };
-        runs.push((
-            entry.text.clone(),
-            theme.tone_text(tone).bg(bg).add_modifier(Modifier::ITALIC),
-        ));
-        return rows(runs, width, view.wrap);
-    };
-    if let Some(label) = view.sources.get(source) {
-        runs.push((
-            format!("{label} "),
-            Style::new()
-                .fg(source_color(theme, source))
-                .bg(bg)
-                .add_modifier(Modifier::BOLD),
-        ));
-    }
-    let text = entry.raw.as_ref().map_or_else(
-        || vec![(entry.text.clone(), base)],
-        |raw| crate::ansi::runs(raw, base, Some(palette)),
-    );
-    let ranges = view.match_ranges(&entry.text);
-    let hit = Style::new()
-        .fg(color(theme.bg))
-        .bg(color(theme.warning))
-        .add_modifier(Modifier::BOLD);
-    let current = (view.current == Some(entry.seq)).then(|| {
-        Style::new()
-            .fg(color(theme.bg))
-            .bg(color(theme.accent))
-            .add_modifier(Modifier::BOLD)
-    });
-    runs.extend(highlight(text, &ranges, hit, current));
-    rows(runs, width, view.wrap)
 }
 
 /// What the pane says while it has no lines to show.
@@ -212,12 +82,9 @@ fn empty(app: &App, view: &LogsView, cx: &mut PaintCx<'_, '_>, body: Rect) {
             String::new(),
             Tone::Muted,
         ),
-        LogStatus::Streaming | LogStatus::Ended if view.only_matching => (
-            "▤",
-            "No line matches the search",
-            String::new(),
-            Tone::Muted,
-        ),
+        LogStatus::Streaming | LogStatus::Ended if view.only_matching => {
+            ("▤", "No line matches the query", String::new(), Tone::Muted)
+        }
         LogStatus::Streaming => (
             "▤",
             "No lines yet",
@@ -264,95 +131,108 @@ fn empty(app: &App, view: &LogsView, cx: &mut PaintCx<'_, '_>, body: Rect) {
     }
 }
 
+/// Draw the shown lines from the top (or, following, so the newest line
+/// ends at the bottom), in rows: a wrapped line takes several, and the top
+/// may be partway into a line.
+fn lines(
+    view: &LogsView,
+    cx: &mut PaintCx<'_, '_>,
+    body: Rect,
+    styles: &Styles,
+    drawn: &mut Drawn,
+) {
+    let width = usize::from(body.width);
+    let height = usize::from(body.height);
+    let visible = view.visible();
+    let rows_of = |i: usize| log_layout::count(view, &view.lines[visible.index(i)], width);
+    // The top when following: as many of the newest rows as fit.
+    let mut need = height.max(1);
+    let mut bottom = (visible.len() - 1, 0);
+    let mut i = visible.len();
+    while i > 0 {
+        i -= 1;
+        let n = rows_of(i);
+        if n >= need {
+            bottom = (i, n - need);
+            break;
+        }
+        need -= n;
+        bottom = (i, 0);
+    }
+    let seq = |i: usize| view.lines[visible.index(i)].seq;
+    drawn.bottom_top = Some((seq(bottom.0), bottom.1));
+    let top = match (view.follow, view.top) {
+        (false, Some((at, row))) => {
+            let p = view.position(&visible, at);
+            (p, row.min(rows_of(p).saturating_sub(1))).min(bottom)
+        }
+        _ => bottom,
+    };
+    drawn.top = Some((seq(top.0), top.1));
+    let mut y = 0;
+    let mut skip = top.1;
+    for i in top.0..visible.len() {
+        if y >= height {
+            break;
+        }
+        let entry = &view.lines[visible.index(i)];
+        drawn.lines.push(entry.seq);
+        for row in log_layout::rows(view, entry, width, styles, true)
+            .into_iter()
+            .skip(skip)
+        {
+            if y >= height {
+                break;
+            }
+            let line = Line::from_spans(
+                row.into_iter()
+                    .map(|(t, s)| Span::styled(t, s))
+                    .collect::<Vec<_>>(),
+            );
+            ui::put(
+                cx,
+                body.x,
+                body.y + u16::try_from(y).unwrap_or(0),
+                body.width,
+                &line,
+            );
+            drawn.rows_seq.push(Some(entry.seq));
+            y += 1;
+        }
+        skip = 0;
+    }
+}
+
 /// Paint the logs in `slot` in `area`.
 pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: bool, slot: LogsSlot) {
     let theme = app.theme;
-    let bg = panel_bg(&theme);
-    let palette = crate::ansi::theme_ansi(&theme);
+    let styles = Styles::new(&theme, panel_bg(&theme));
     let Some(view) = app.logs_view(slot) else {
         return;
     };
     let editing = view.searching;
     let body = Rect::new(area.x, area.y, area.width, area.height.saturating_sub(1));
-    let width = usize::from(body.width);
-    let height = usize::from(body.height);
-    let visible = view.visible();
+    let footer_row = ui::row(area, area.height.saturating_sub(1));
     let mut drawn = Drawn {
-        rows: height,
+        rows: usize::from(body.height),
+        width: usize::from(body.width),
+        body: Some(body),
+        footer: Some(footer_row),
         ..Drawn::default()
     };
-    if visible.is_empty() {
+    if view.visible().is_empty() {
         empty(app, view, cx, body);
     } else {
-        // The first line when following: as many of the newest lines as fit.
-        let mut used = 0;
-        let mut bottom = visible.len();
-        while bottom > 0 {
-            let n = entry_rows(
-                view,
-                &view.lines[visible[bottom - 1]],
-                &theme,
-                &palette,
-                width,
-                bg,
-            )
-            .len();
-            if used + n > height && used > 0 {
-                break;
-            }
-            used += n;
-            bottom -= 1;
-        }
-        let bottom = bottom.min(visible.len() - 1);
-        drawn.bottom_top = Some(view.lines[visible[bottom]].seq);
-        let top = match (view.follow, view.top) {
-            (false, Some(seq)) => visible
-                .iter()
-                .position(|i| view.lines[*i].seq >= seq)
-                .unwrap_or(bottom)
-                .min(bottom),
-            _ => bottom,
-        };
-        let mut y = 0;
-        for i in &visible[top..] {
-            if y >= height {
-                break;
-            }
-            let entry = &view.lines[*i];
-            drawn.lines.push(entry.seq);
-            for row in entry_rows(view, entry, &theme, &palette, width, bg) {
-                if y >= height {
-                    break;
-                }
-                let line = Line::from_spans(
-                    row.into_iter()
-                        .map(|(t, s)| Span::styled(t, s))
-                        .collect::<Vec<_>>(),
-                );
-                ui::put(
-                    cx,
-                    body.x,
-                    body.y + u16::try_from(y).unwrap_or(0),
-                    body.width,
-                    &line,
-                );
-                y += 1;
-            }
-        }
+        lines(view, cx, body, &styles, &mut drawn);
     }
-    footer(
-        app,
-        cx,
-        ui::row(area, area.height.saturating_sub(1)),
-        (editing, focused),
-        slot,
-    );
+    footer(app, cx, footer_row, (editing, focused), slot);
+    app.regions.borrow_mut().logs.push((slot, body));
     if let Some(view) = app.logs_view_mut(slot) {
         view.drawn = drawn;
     }
 }
 
-/// The footer: the search (or how to start one) and the stream's numbers.
+/// The footer: the query (or how to start one) and the stream's numbers.
 fn footer(
     app: &App,
     cx: &mut PaintCx<'_, '_>,
@@ -361,7 +241,7 @@ fn footer(
     slot: LogsSlot,
 ) {
     let theme = app.theme;
-    let raised = color(theme.raised);
+    let raised = b9s_theme::color(theme.raised);
     let Some(view) = app.logs_view(slot) else {
         return;
     };
@@ -395,8 +275,13 @@ fn footer(
             );
         }
         left.extend(spans);
-        if !view.search.is_empty() {
-            let count = view.lines.iter().filter(|e| view.matches(e)).count();
+        if let Some(problem) = view.query.problems.first() {
+            left.push(Span::styled(
+                format!("  ⚠ {problem}"),
+                theme.tone_text(Tone::Warning).bg(raised),
+            ));
+        } else if !view.query.is_empty() {
+            let count = view.matches.hits.len();
             let tone = if count == 0 {
                 Tone::Warning
             } else {
@@ -406,9 +291,9 @@ fn footer(
                 format!("  {}", ui::plural(count, "match", "matches")),
                 theme.tone_text(tone).bg(raised),
             ));
-            if view.only_matching {
-                left.push(Span::styled("  only matching", theme.accent().bg(raised)));
-            }
+        }
+        if view.only_matching && !view.query.is_empty() {
+            left.push(Span::styled("  only matching", theme.accent().bg(raised)));
         }
     } else if focused {
         let key = app
@@ -426,8 +311,14 @@ fn footer(
     if view.dropped > 0 {
         flags.push(format!("{} dropped", view.dropped));
     }
-    if view.wrap {
-        flags.push("wrap".to_owned());
+    flags.push(match view.wrap {
+        b9s_config::WrapMode::Off if view.hscroll > 0 => format!("cut →{}", view.hscroll),
+        b9s_config::WrapMode::Off => "cut".to_owned(),
+        b9s_config::WrapMode::Soft => "wrap".to_owned(),
+        b9s_config::WrapMode::Hard => "wrap hard".to_owned(),
+    });
+    if view.raw {
+        flags.push("raw".to_owned());
     }
     if view.timestamps {
         flags.push("times".to_owned());

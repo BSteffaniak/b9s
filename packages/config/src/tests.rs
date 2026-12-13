@@ -643,3 +643,33 @@ fn commands_load_with_warnings_and_never_from_project_files() {
         loaded.warnings
     );
 }
+
+#[test]
+fn project_files_may_set_log_formats_and_bad_rules_are_located_warnings() {
+    let layout = Layout::new();
+    write(&layout.user(), "[logs]\nwrap = \"hard\"\n");
+    write(
+        &layout.repo().join(PROJECT_FILE),
+        "[[logs.formats]]\npod = \"web-*\"\nformat = \"regex\"\npattern = '^(?<level>\\w+'\n\n[[logs.formats]]\ncontainer = \"app\"\nformat = \"json\"\n",
+    );
+    let options = layout.options(&layout.repo(), &[], Vec::new());
+    let loaded = load_with(&options).unwrap();
+    assert_eq!(
+        loaded.config.logs.wrap,
+        WrapMode::Hard,
+        "from the user file"
+    );
+    assert_eq!(
+        loaded.config.logs.formats.len(),
+        2,
+        "a project file sets them"
+    );
+    assert_eq!(loaded.warnings.len(), 1, "{:?}", loaded.warnings);
+    let warning = &loaded.warnings[0];
+    assert!(warning.contains(PROJECT_FILE), "{warning}");
+    assert!(
+        warning.contains("logs.formats[0].pattern: unclosed group at column"),
+        "{warning}"
+    );
+    assert!(warning.ends_with("the rule is skipped"), "{warning}");
+}

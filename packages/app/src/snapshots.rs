@@ -455,6 +455,7 @@ fn snapshot_logs_tab_and_popped_out() {
             namespace: "shop".to_owned(),
             name: "web-7d9f-abcde".to_owned(),
             containers: vec!["web".to_owned()],
+            ..crate::streams::PodInfo::default()
         }],
     );
     let stream = app.logs.as_ref().unwrap().stream;
@@ -539,4 +540,166 @@ fn snapshot_port_forward_dialog_and_list() {
     app.toasts.clear();
     let _ = app.on_event(&ch('3'));
     check("port_forwards_list", &mut app);
+}
+
+/// Mixed formats: klog, JSON (info, error with a nested object, bunyan
+/// fatal, `OpenTelemetry` debug), logfmt, plain and ANSI-colored lines, in
+/// the web pod's Logs tab, maximized.
+fn mixed_logs(app: &mut App) {
+    crate::stream_tests::on_web_pod(app);
+    crate::stream_tests::open_logs(
+        app,
+        vec![crate::streams::PodInfo {
+            namespace: "shop".to_owned(),
+            name: "web-7d9f-abcde".to_owned(),
+            containers: vec!["web".to_owned()],
+            ..crate::streams::PodInfo::default()
+        }],
+    );
+    let stream = app.logs.as_ref().unwrap().stream;
+    let lines = [
+        "I1213 10:00:00.123456       1 server.go:42] Starting server on :8080",
+        r#"{"time":"2026-12-13T10:00:01Z","level":"info","msg":"request served","route":"/api/cart","status":200,"ms":12}"#,
+        r#"level=warn ts=2026-12-13T10:00:02Z msg="slow query" table=orders ms=812"#,
+        r#"{"time":"2026-12-13T10:00:03Z","level":"error","msg":"payment failed","route":"/api/pay","status":504,"error":"upstream timeout after 30s while calling the payments service at https://payments.shop.svc.cluster.local:8443/v1/charge","ctx":{"user":"u-42","cart":["sku-1","sku-2"]}}"#,
+        "plain line written by a script, with no format at all",
+        "\u{1b}[32mOK\u{1b}[0m cache warmed in 120ms",
+        r#"E1213 10:00:05.000001       1 reflector.go:150] watch of *v1.Pod ended with: an error on the server ("unable to decode an event from the watch stream: context canceled") has prevented the request from succeeding"#,
+        r#"{"severityText":"DEBUG","body":"cache hit","key":"cart:u-42"}"#,
+        r#"{"level":60,"msg":"out of memory","pid":7}"#,
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, t)| {
+        (
+            0,
+            b9s_kube::LogLine {
+                text: (*t).to_owned(),
+                timestamp: Some(b9s_kube::models::Timestamp::from_unix(
+                    1_796_126_400 + i64::try_from(i).unwrap(),
+                )),
+                truncated: false,
+            },
+        )
+    })
+    .collect();
+    let _ = app.on_message(crate::msg::Msg::Logs {
+        stream,
+        event: crate::streams::LogEvent::Lines(lines),
+    });
+    let _ = screen(app, W, H);
+    let _ = app.on_event(&ctrl('w'));
+    let _ = app.on_event(&ch('o'));
+}
+
+/// The frame, then each row's highlighted runs (query matches; `n`'s
+/// current match), which a text frame cannot show.
+fn check_highlights(name: &str, app: &mut App) {
+    use bmux_tui::buffer::Buffer;
+    use bmux_tui::frame::Frame;
+    use bmux_tui::geometry::{Point, Rect};
+    use bmux_tui::paint::PaintCx;
+    let frame = normalize(&screen(app, W, H));
+    let mut buffer = Buffer::empty(Rect::new(0, 0, W, H));
+    {
+        let mut frame = Frame::new(&mut buffer);
+        let mut cx = PaintCx::new(&mut frame);
+        crate::view::render(app, &mut cx);
+    }
+    let hit = Some(b9s_theme::color(app.theme.warning));
+    let current = Some(b9s_theme::color(app.theme.accent));
+    let mut marks = String::new();
+    for y in 0..H {
+        let mut runs: Vec<(String, &str)> = Vec::new();
+        for x in 0..W {
+            let Some(cell) = buffer.get(Point::new(x, y)) else {
+                continue;
+            };
+            let kind = if cell.style.bg == hit {
+                "hit"
+            } else if cell.style.bg == current {
+                "current"
+            } else {
+                runs.push((String::new(), ""));
+                continue;
+            };
+            match runs.last_mut() {
+                Some((text, k)) if *k == kind => text.push_str(cell.symbol.as_ref()),
+                _ => runs.push((cell.symbol.to_string(), kind)),
+            }
+        }
+        let runs: Vec<String> = runs
+            .into_iter()
+            .filter(|(t, k)| !k.is_empty() && !t.is_empty())
+            .map(|(t, k)| format!("{k} {t:?}"))
+            .collect();
+        if !runs.is_empty() {
+            let _ = writeln!(marks, "row {y:>2}: {}", runs.join(", "));
+        }
+    }
+    let file = path(name);
+    let text = format!("{frame}--- highlighted ---\n{marks}");
+    if std::env::var_os("B9S_UPDATE_SNAPSHOTS").is_some() {
+        std::fs::write(&file, &text).unwrap();
+        return;
+    }
+    let expected = std::fs::read_to_string(&file).unwrap_or_default();
+    assert_eq!(
+        expected, text,
+        "{name} changed (B9S_UPDATE_SNAPSHOTS=1 rewrites it)"
+    );
+}
+
+#[test]
+fn snapshot_logs_levels_and_wrapping() {
+    let mut app = app("staging");
+    mixed_logs(&mut app);
+    check("logs_levels", &mut app);
+    let _ = app.on_event(&ch('w'));
+    check("logs_wrap_hard", &mut app);
+    let _ = app.on_event(&ch('w'));
+    check("logs_wrap_off", &mut app);
+    let _ = app.on_event(&ch('v'));
+    check("logs_raw", &mut app);
+}
+
+#[test]
+fn snapshot_logs_expanded_json_line() {
+    let mut app = app("staging");
+    mixed_logs(&mut app);
+    // The first warning, then the error after it; enter expands it.
+    let _ = app.on_event(&ch('}'));
+    let _ = app.on_event(&ch('}'));
+    let _ = app.on_event(&key(KeyCode::Enter));
+    check("logs_expanded", &mut app);
+}
+
+#[test]
+fn snapshot_logs_query_and_only_matching() {
+    let mut app = app("staging");
+    mixed_logs(&mut app);
+    let _ = app.on_event(&ch('/'));
+    for c in "f.status:>=500 | timeout".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    let _ = app.on_event(&key(KeyCode::Enter));
+    let _ = app.on_event(&ch('n'));
+    check_highlights("logs_query", &mut app);
+    let _ = app.on_event(&ch('m'));
+    check_highlights("logs_only_matching", &mut app);
+}
+
+#[test]
+fn snapshot_logs_query_helper() {
+    let mut app = app("staging");
+    mixed_logs(&mut app);
+    let _ = app.on_event(&ch('/'));
+    for c in "level:".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    check("logs_query_helper", &mut app);
+    for c in "warn /(/".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    check("logs_query_error", &mut app);
 }

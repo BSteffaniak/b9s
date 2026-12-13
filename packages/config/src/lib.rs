@@ -23,7 +23,8 @@
 //!    holding the working directory down to the working directory itself,
 //!    outermost first, so the nearest wins (outside a repository, only the
 //!    working directory's). They are *restricted*: they may set only
-//!    [`PROJECT_KEYS`]. Anything else (which contexts are protected or
+//!    [`PROJECT_KEYS`] (which includes `logs`: wrapping and log formats
+//!    only change how lines are shown). Anything else (which contexts are protected or
 //!    read-only, profiles, key bindings) is dropped with a warning, so a
 //!    checked-out repository can't loosen b9s's guards.
 //! 6. `$B9S_CONFIG_TOML`: TOML text, so any key can be set from the
@@ -66,8 +67,8 @@ use std::path::{Path, PathBuf};
 
 pub use b9s_config_models::{
     ColorMode, CommandMode, Config, ContextSettings, DeclaredFilters, FilterScreen, GlyphMode,
-    ProtectedPolicy, SavedFilter, UiConfig, UserCommand, commands, filters, glob_matches,
-    is_pattern,
+    LogFormatKind, LogFormatRule, LogsConfig, ProtectedPolicy, SavedFilter, UiConfig, UserCommand,
+    WrapMode, commands, filters, glob_matches, is_pattern,
 };
 pub use bmux_config_composition::{AppDirs, Platform};
 use bmux_config_composition::{
@@ -94,7 +95,14 @@ pub const FRAGMENTS_DIR: &str = "config.d";
 pub const PROJECT_FILE: &str = "b9s.toml";
 
 /// Top-level keys a project file may set.
-pub const PROJECT_KEYS: [&str; 5] = ["aliases", "default_context", "filters", "theme", "ui"];
+pub const PROJECT_KEYS: [&str; 6] = [
+    "aliases",
+    "default_context",
+    "filters",
+    "logs",
+    "theme",
+    "ui",
+];
 
 /// Declared saved filters, next to the user config file.
 pub const FILTERS_FILE: &str = "filters.toml";
@@ -649,6 +657,7 @@ pub fn load_with(options: &LoadOptions) -> Result<Loaded, ConfigError> {
     validate(&config)?;
     warnings.extend(command_warnings(&config));
     let origins = origins(&resolved.document, &sources, &inherited);
+    warnings.extend(log_format_warnings(&config, &origins));
     Ok(Loaded {
         config,
         sources: sources.iter().filter_map(|s| s.path.clone()).collect(),
@@ -771,6 +780,20 @@ pub fn command_warnings(config: &Config) -> Vec<String> {
     out
 }
 
+/// What is wrong with `[[logs.formats]]` rules, each with the layer that
+/// set them (a broken rule is skipped; the others still apply).
+#[must_use]
+pub fn log_format_warnings(config: &Config, origins: &BTreeMap<String, String>) -> Vec<String> {
+    b9s_logs::rules::problems(&config.logs.formats)
+        .into_iter()
+        .map(|problem| {
+            origins
+                .get("logs.formats")
+                .map_or_else(|| problem.to_string(), |o| format!("{o}: {problem}"))
+        })
+        .collect()
+}
+
 fn validate(config: &Config) -> Result<(), ConfigError> {
     if let Some(problem) = config.filters.invalid_labels().first() {
         return Err(ConfigError::Invalid(format!("saved filter {problem}")));
@@ -796,7 +819,7 @@ pub const fn starter_config() -> &'static str {
 # Layers, lowest first: this file; every *.toml in config.d/ next to it, in
 # filename order; filters.toml next to it; b9s.toml files from the git
 # repository root down to the working directory (only aliases,
-# default_context, filters, theme and ui); $B9S_CONFIG_TOML; then each
+# default_context, filters, logs, theme and ui); $B9S_CONFIG_TOML; then each
 # `b9s --config FILE`. `b9s config show` prints the result and its sources.
 #
 # Any key can come from the environment as TOML:
@@ -834,6 +857,20 @@ pub const fn starter_config() -> &'static str {
 # metrics_secs = 15   # how often CPU and memory are sampled
 # cpu_warn = 70       # tint CPU use at or above this % (of request, limit, allocatable)
 # mem_warn = 90       # the same for memory
+
+# Logs: how long lines show (`w` cycles), and how an app's lines are read.
+# Without a rule, b9s reads JSON, logfmt with a level key, and klog; other
+# lines get no level. Rules match in order; the first match wins.
+# [logs]
+# wrap = "soft"                  # "off" (cut, scroll sideways), "soft" (words), "hard"
+# [[logs.formats]]
+# namespace = "shop"             # globs, all optional
+# pod = "web-*"
+# container = "app"
+# labels = { app = "web" }
+# format = "regex"               # "auto", "json", "logfmt", "klog", "regex", "none"
+# pattern = '^(?<time>\S+) \[(?<level>\w+)\] (?<msg>.*)$'
+# levels = { error = ["ERR", "E"], warn = ["WRN"] }
 
 # Your own commands (k9s's plugins), in the palette, help and right-click
 # menus. Variables: {context} {namespace} {name} {kind} {group} {version}

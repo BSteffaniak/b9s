@@ -29,6 +29,9 @@ impl App {
             Some(_) => return None,
             None => {}
         }
+        if let Some(view) = self.searching_slot().and_then(|slot| self.logs_view(slot)) {
+            return Some((Scope::Logs, &view.search));
+        }
         match self.tab {
             Screen::Resources if self.resources.list.filter_editing => {
                 Some((Scope::Resources, &self.resources.list.filter))
@@ -74,6 +77,9 @@ impl App {
     /// The problems of the current screen's filter.
     #[must_use]
     pub fn filter_problems(&self) -> &[String] {
+        if let Some(view) = self.searching_slot().and_then(|slot| self.logs_view(slot)) {
+            return &view.query.problems;
+        }
         match self.tab {
             Screen::Resources if self.graph_active() => &self.resources.graph.problems,
             Screen::Resources => &self.resources.problems,
@@ -104,6 +110,7 @@ impl App {
                     .map_or_else(|| "row".to_owned(), |r| r.kind.to_ascii_lowercase());
                 src.values = self.resource_values();
             }
+            Scope::Logs => {}
             Scope::Events => {
                 src.saved = self.saved_pairs(b9s_config::FilterScreen::Events);
                 "event".clone_into(&mut src.noun);
@@ -130,6 +137,15 @@ impl App {
         self.filter_pick = 0;
         self.filter_help = match self.help_target() {
             None => Help::default(),
+            Some((Scope::Logs, field)) => {
+                let (text, cursor) = (field.value(), field.cursor());
+                let saved = self.saved_log_queries();
+                self.searching_slot()
+                    .and_then(|slot| self.logs_view(slot))
+                    .map_or_else(Help::default, |view| {
+                        suggest::logs_help(text, cursor, &view.vocabulary, &saved)
+                    })
+            }
             Some((scope, field)) => {
                 let (text, cursor) = (field.value().to_owned(), field.cursor());
                 let sources = self.sources(scope);
@@ -166,6 +182,10 @@ impl App {
         else {
             if self.help_in_editor() {
                 return self.editor_step(1);
+            }
+            if self.log_searching() {
+                self.stop_editing();
+                return Update::redraw();
             }
             self.stop_editing();
             return self.after_filter_change(true);

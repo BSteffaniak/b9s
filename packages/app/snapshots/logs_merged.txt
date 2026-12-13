@@ -30,7 +30,7 @@
 │                        ││                                  ││                                                        │
 │                        ││                                  ││                                                        │
 │                        ││                                  ││                                                        │
-│                        ││                                  ││  / cart  2 matches                            6 lines  │
+│                        ││                                  ││  / cart  2 matches                     6 lines · wrap  │
 ╰────────────────────────╯╰──────────────────────────────────╯╰────────────────────────────────────────────────────────╯
  staging · shop                                                                                             theme vault
   f  pause   /  search   n  next   m  only matching   w  wrap   t  times   p  previous   s  since   ^S  save

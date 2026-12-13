@@ -45,8 +45,11 @@
 //!   and `ctrl+w l` still move right. In the graph, `hjkl` move, so logs
 //!   come from the palette, the right-click menu or the detail's tab there.
 //! * In the logs (the Logs tab focused, or a popped-out logs pane): `f`
-//!   follows, `w` wraps, `t` shows times, `p` shows the previous container,
-//!   `c` picks the container, `s` how far back, `/` searches (`n`/`N` next
+//!   follows, `w` cycles wrapping (off, soft, hard; `shift+←`/`shift+→`
+//!   scroll cut lines), `v` shows JSON and logfmt lines raw, `enter`
+//!   expands a line into its fields, `{`/`}` go to the previous and next
+//!   warning or error, `t` shows times, `p` shows the previous container,
+//!   `c` picks the container, `s` how far back, `/` queries (`n`/`N` next
 //!   and previous, `m` only matching lines), `ctrl+l` clears, `ctrl+s`
 //!   saves (`alt+s` to a path), `y` copies, `alt+o` pops them out into
 //!   their own pane pinned to what they show (and back).
@@ -432,14 +435,20 @@ actions! {
 
     // Logs
     LogsFollow => Logs, "follow", "follow", "Follow new lines (scrolling up pauses)", "autoscroll tail live", true, ["f"];
-    LogsWrap => Logs, "wrap", "wrap", "Wrap long lines, or cut them", "line wrap", true, ["w"];
+    LogsWrap => Logs, "wrap", "wrap", "Long lines: cut, wrapped at words, wrapped at the edge (cycles)", "line wrap soft hard truncate", true, ["w"];
+    LogsRaw => Logs, "raw", "raw", "Show JSON and logfmt lines as written, or compact", "json logfmt structured original", true, ["v"];
+    LogsExpand => Logs, "expand", "expand", "Expand the line into its fields (again: fold it)", "fields json pretty details", true, ["enter"];
+    LogsNextProblem => Logs, "next-problem", "next error", "The next warning or error", "level error warn jump", true, ["}"];
+    LogsPreviousProblem => Logs, "previous-problem", "previous error", "The previous warning or error", "level error warn jump", true, ["{"];
+    LogsScrollLeft => Logs, "scroll-left", "scroll left", "Scroll cut lines left", "horizontal sideways", true, ["shift+left", "shift+h"];
+    LogsScrollRight => Logs, "scroll-right", "scroll right", "Scroll cut lines right", "horizontal sideways", true, ["shift+right", "shift+l"];
     LogsTimestamps => Logs, "timestamps", "timestamps", "Show or hide each line's time", "time date", true, ["t"];
     LogsPrevious => Logs, "previous", "previous", "The previous container's logs (before its last restart), or the current", "crash restart kubectl logs -p", true, ["p"];
     LogsContainer => Logs, "container", "container", "Choose the container (or every container)", "pick select", true, ["c"];
     LogsSince => Logs, "since", "since", "How far back: the last 100 or 1000 lines, everything, 5 minutes, an hour", "tail range time window", true, ["s"];
-    LogsNextMatch => Logs, "next-match", "next", "The next line matching the search", "find search", true, ["n"];
-    LogsPreviousMatch => Logs, "previous-match", "previous", "The previous line matching the search", "find search", true, ["shift+n"];
-    LogsOnlyMatching => Logs, "only-matching", "only matching", "Show only the lines matching the search (again: every line)", "grep filter", true, ["m"];
+    LogsNextMatch => Logs, "next-match", "next", "The next line matching the query", "find search", true, ["n"];
+    LogsPreviousMatch => Logs, "previous-match", "previous", "The previous line matching the query", "find search", true, ["shift+n"];
+    LogsOnlyMatching => Logs, "only-matching", "only matching", "Show only the lines matching the query (again: every line)", "grep filter", true, ["m"];
     LogsClear => Logs, "clear", "clear", "Clear the lines shown so far", "empty reset", true, ["ctrl+l"];
     LogsSave => Logs, "save", "save", "Save the lines to a file (under the state directory)", "write export dump", true, ["ctrl+s"];
     LogsSaveAs => Logs, "save-as", "save as", "Save the lines to a file you name", "write export path", true, ["alt+s"];

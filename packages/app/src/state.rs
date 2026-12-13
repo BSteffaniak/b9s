@@ -523,6 +523,8 @@ pub struct Regions {
     pub favorites: Vec<(crate::favorites_ui::Hit, Rect)>,
     /// The graph canvas (its pointer input goes to the plane).
     pub graph: Option<Rect>,
+    /// Logs bodies (a click picks a line, a double click expands it).
+    pub logs: Vec<(crate::logs::LogsSlot, Rect)>,
 }
 
 /// Where a text box's text was drawn.

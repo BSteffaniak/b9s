@@ -216,9 +216,30 @@ impl App {
         }
         if let Some((focus, _)) = regions.panes.iter().rev().find(|(_, r)| contains(*r, x, y)) {
             self.focus = *focus;
+        }
+        if let Some((slot, rect)) = regions.logs.iter().rev().find(|(_, r)| contains(*r, x, y)) {
+            return self.logs_click(*slot, usize::from(y - rect.y), double);
+        }
+        if regions.panes.iter().any(|(_, r)| contains(*r, x, y)) {
             return Update::redraw();
         }
         Update::none()
+    }
+
+    /// A click on a logs body's row `row`: the cursor goes to its line; a
+    /// double click expands it into its fields (or folds it).
+    fn logs_click(&mut self, slot: crate::logs::LogsSlot, row: usize, double: bool) -> Update<Msg> {
+        let Some(view) = self.logs_view_mut(slot) else {
+            return Update::redraw();
+        };
+        let Some(seq) = view.drawn.rows_seq.get(row).copied().flatten() else {
+            return Update::redraw();
+        };
+        view.cursor = Some(seq);
+        if double {
+            let _ = view.toggle_expanded();
+        }
+        Update::redraw()
     }
 
     fn modal_click(&mut self, x: u16, y: u16, double: bool) -> Update<Msg> {

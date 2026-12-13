@@ -335,9 +335,38 @@ pub fn filter_help(app: &App, cx: &mut PaintCx<'_, '_>, full: Rect) {
     if app.modal.is_some() {
         return;
     }
-    let Some((_, field)) = app.help_target() else {
+    let Some((scope, field)) = app.help_target() else {
         return;
     };
+    // The logs' query box is the logs pane's footer: grow up from it.
+    if scope == crate::filter::Scope::Logs {
+        let Some(view) = app.searching_slot().and_then(|slot| app.logs_view(slot)) else {
+            return;
+        };
+        let Some(footer) = view.drawn.footer else {
+            return;
+        };
+        let summary = if view.query.is_empty() {
+            ui::plural(view.lines.len(), "line", "lines")
+        } else {
+            format!("{} of {} lines", view.matches.hits.len(), view.lines.len())
+        };
+        help_panel(
+            app,
+            cx,
+            HelpPlace::Above {
+                x: footer.x,
+                width: footer.width.min(96),
+                top: full.y + 3,
+                bottom: footer.y,
+            },
+            field.value(),
+            &summary,
+            app.filter_problems(),
+            ("done", "clear"),
+        );
+        return;
+    }
     let summary = match app.tab {
         Screen::Resources => app.resources.table.as_ref().map_or_else(String::new, |t| {
             format!("{} of {}", app.resources.visible.len(), t.rows.len())
@@ -610,9 +639,23 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                     (A::LogsFollow, if following { "pause" } else { "follow" }),
                     (A::Filter, "search"),
                 ];
-                if app.focused_logs().is_some_and(|l| !l.search.is_empty()) {
+                if app.focused_logs().is_some_and(|l| !l.query.is_empty()) {
                     hints.push((A::LogsNextMatch, "next"));
                     hints.push((A::LogsOnlyMatching, "only matching"));
+                }
+                if app.focused_logs().is_some_and(|l| {
+                    l.count(b9s_logs::Level::Warn)
+                        + l.count(b9s_logs::Level::Error)
+                        + l.count(b9s_logs::Level::Fatal)
+                        > 0
+                }) {
+                    hints.push((A::LogsNextProblem, "next error"));
+                }
+                if app
+                    .focused_logs()
+                    .is_some_and(|l| !l.expanded.is_empty() || l.cursor.is_some())
+                {
+                    hints.push((A::LogsExpand, "expand"));
                 }
                 hints.extend([
                     (A::LogsWrap, "wrap"),

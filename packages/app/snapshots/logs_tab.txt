@@ -30,7 +30,7 @@
 │                        ││                                  ││                                                        │
 │                        ││                                  ││                                                        │
 │                        ││                                  ││                                                        │
-│                        ││                                  ││  / search                                     3 lines  │
+│                        ││                                  ││  / search                              3 lines · wrap  │
 ╰────────────────────────╯╰──────────────────────────────────╯╰────────────────────────────────────────────────────────╯
  staging · shop                                                                                             theme vault
   f  pause   /  search   w  wrap   t  times   p  previous   s  since   ^S  save   alt+o  pop out   ?  help

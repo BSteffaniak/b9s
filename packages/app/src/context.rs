@@ -197,6 +197,9 @@ impl App {
             Place::Pane(Focus::Logs) => &[
                 A::LogsFollow,
                 A::LogsWrap,
+                A::LogsRaw,
+                A::LogsExpand,
+                A::LogsNextProblem,
                 A::LogsTimestamps,
                 A::LogsPrevious,
                 A::LogsContainer,

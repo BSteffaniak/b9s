@@ -14,6 +14,7 @@ version.workspace    = true
 b9s_config = { workspace = true }
 b9s_graph = { workspace = true }
 b9s_kube = { workspace = true }
+b9s_logs = { workspace = true }
 b9s_theme = { workspace = true }
 b9s_yaml = { workspace = true }
 bcode_config_layers = { workspace = true }
@@ -55,6 +56,7 @@ fail-on-warnings = [
     "b9s_config/fail-on-warnings",
     "b9s_graph/fail-on-warnings",
     "b9s_kube/fail-on-warnings",
+    "b9s_logs/fail-on-warnings",
     "b9s_theme/fail-on-warnings",
     "b9s_yaml/fail-on-warnings",
     "bcode_config_layers/fail-on-warnings",

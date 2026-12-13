@@ -6,14 +6,16 @@
 //!
 //! Clusters, users and contexts come from the kubeconfig; b9s's own
 //! configuration only adds what kubectl has no place for: which contexts are
-//! protected or read-only, aliases, user commands, keys, UI settings and
-//! saved filters.
+//! protected or read-only, aliases, user commands, keys, UI settings, log
+//! formats and saved filters.
 
 pub mod commands;
 pub mod filters;
+pub mod logs;
 
 pub use commands::{CommandMode, ProtectedPolicy, UserCommand};
 pub use filters::{DeclaredFilters, FilterScreen, SavedFilter};
+pub use logs::{LogFormatKind, LogFormatRule, LogsConfig, WrapMode};
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -42,6 +44,8 @@ pub struct Config {
     pub theme: Option<String>,
     /// UI behavior.
     pub ui: UiConfig,
+    /// Logs: wrapping, and per-app formats (`[[logs.formats]]`).
+    pub logs: LogsConfig,
     /// Key bindings by scope: `[keys.resources] x = "delete"` binds `x` to
     /// the resources scope's `delete` action; `""` unbinds a key. A key
     /// bound here replaces that action's default keys. `b9s config keys`

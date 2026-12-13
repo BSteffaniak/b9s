@@ -1,0 +1,42 @@
+# The logs' performance baseline (packages/app/tests/logs_perf.rs): 50 000
+# mixed lines (JSON, klog, logfmt, plain, long) arriving in 100 batches,
+# each read once; a frame at 200x60 wrapped softly; typing an 18-key query
+# (each key tests every line); scrolling back 20 pages with a frame each;
+# and a frame of only the matching lines.
+#
+# [output] and [work.<profile>] are deterministic: what is shown must match
+# exactly, and allocations may grow at most 10%. [timing.<profile>] is wall
+# time in milliseconds on the machine that wrote it (an Apple silicon
+# laptop); a time fails only beyond 10x its baseline and 500 ms over.
+# Rewrite with B9S_UPDATE_PERF=1 after an intended change.
+
+[output]
+frame_following_painted_cells     = 4469
+frame_only_matching_painted_cells = 4781
+frame_query_painted_cells         = 4510
+lines                             = 50000
+matches                           = 10000
+scrolled_to                       = 49005
+warnings_and_errors               = 10000
+
+[work.debug]
+arrival_allocations             = 630370
+arrival_bytes                   = 47429903
+frame_following_allocations     = 4468
+frame_following_bytes           = 805127
+frame_only_matching_allocations = 5774
+frame_only_matching_bytes       = 957609
+frame_query_allocations         = 4730
+frame_query_bytes               = 833026
+query_typing_allocations        = 1441
+query_typing_bytes              = 6059925
+scrolling_allocations           = 124949
+scrolling_bytes                 = 22231041
+
+[timing.debug]
+arrival             = 385.85
+frame_following     = 5.92
+frame_only_matching = 7.41
+frame_query         = 6.85
+query_typing        = 354.74
+scrolling           = 175.27

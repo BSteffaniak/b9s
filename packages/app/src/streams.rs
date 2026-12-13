@@ -106,7 +106,7 @@ pub fn forward_kind(resource: &ApiResource) -> Option<TargetKind> {
 }
 
 /// A pod as the streams need it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PodInfo {
     /// Its namespace.
     pub namespace: String,
@@ -114,6 +114,8 @@ pub struct PodInfo {
     pub name: String,
     /// Its containers, in order.
     pub containers: Vec<String>,
+    /// Its labels (`[[logs.formats]]` rules match on them).
+    pub labels: std::collections::BTreeMap<String, String>,
 }
 
 impl PodInfo {
@@ -124,6 +126,7 @@ impl PodInfo {
             namespace: pod.namespace().unwrap_or_default().to_owned(),
             name: pod.name().to_owned(),
             containers: containers(pod),
+            labels: pod.labels(),
         }
     }
 }

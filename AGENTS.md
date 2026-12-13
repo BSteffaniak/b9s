@@ -37,6 +37,7 @@ building.
 | `b9s_yaml` | YAML parsing (into `serde_json::Value`) and kubectl-style emitting | do I/O |
 | `b9s_kube_models` | Kubernetes data types, quantities, ages, status summaries | do I/O |
 | `b9s_kube` | kubeconfig, auth, TLS, discovery, list/watch, logs, exec/attach/port-forward | render anything |
+| `b9s_logs` | reading log lines once into records (levels, formats, fields), `[[logs.formats]]` rules, the logs query language | do I/O, draw anything |
 | `b9s_config_models` | config types | do I/O |
 | `b9s_config` | layered loading (`bmux_config_composition`), project-file restrictions | talk to the cluster |
 | `b9s_graph` | resource index, relations, selection syntax, what the graph lays out (through `bmux_arrange`) | do I/O, draw anything |

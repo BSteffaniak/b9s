@@ -37,6 +37,11 @@ pub fn config(loaded: &Loaded, command: &ConfigCommand) -> Result<()> {
             for layer in &loaded.layers {
                 eprintln!("{DIM}# from {layer}{RESET}");
             }
+            // Problems that did not stop loading (a skipped [[logs.formats]]
+            // rule, an ignored project key, a broken command).
+            for warning in &loaded.warnings {
+                eprintln!("# warning: {warning}");
+            }
             println!("{}", serde_json::to_string_pretty(&loaded.config)?);
         }
         ConfigCommand::Show { origins: true } => {

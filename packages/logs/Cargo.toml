@@ -1,0 +1,28 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities"]
+description          = "Log line parsing, levels and the logs query language for b9s"
+edition.workspace    = true
+keywords             = ["kubernetes", "logs", "tui"]
+license.workspace    = true
+name                 = "b9s_logs"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+b9s_config_models = { workspace = true }
+serde             = { workspace = true }
+serde_json        = { workspace = true }
+switchy_regex     = { workspace = true }
+
+[dev-dependencies]
+toml = { workspace = true }
+
+[features]
+default = []
+
+fail-on-warnings = [
+    "b9s_config_models/fail-on-warnings",
+    "switchy_regex/fail-on-warnings",
+]

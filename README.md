@@ -38,7 +38,7 @@ lowest first:
 4. `b9s.toml` in every directory from the git repository's root down to the
    working directory, nearest last (outside a repository, only the working
    directory's). A project file may set only `aliases`, `default_context`,
-   `filters`, `theme` and `ui`; anything else (guards, key bindings, your
+   `filters`, `logs`, `theme` and `ui`; anything else (guards, key bindings, your
    commands) is ignored with a warning, so a checked-out repository can't
    loosen a guard or add a command.
 5. `$B9S_CONFIG_TOML`: TOML text, so any key can come from the environment
@@ -81,6 +81,9 @@ metrics_secs = 15       # how often CPU and memory are sampled
 cpu_warn = 70           # tint CPU use at or above this % (of request, limit, allocatable)
 mem_warn = 90           # the same for memory
 metrics_history = 60    # samples the overview's sparklines keep
+
+[logs]
+wrap = "soft"           # long lines: "off" (cut), "soft" (at words), "hard"
 
 [keys.resources]
 x = "delete"            # `b9s config keys` lists every action
@@ -230,10 +233,12 @@ timestamp (each line prefixed with its pod), or the marked rows. The tab
 follows the selection: once it has stayed on a row for a moment, the tab
 streams that row's logs, so scrolling through a table does not open a
 stream a row; leaving the tab, the screen or closing the detail stops the
-stream. With the tab focused, `f` follows (scrolling up pauses), `w` wraps,
-`t` shows times, `p` the previous container, `c` picks the container, `s`
-how far back, `/` searches (`n`/`N`, `m` only matching lines), `ctrl+s`
-saves and `y` copies. When one container restarts, only its stream is
+stream. With the tab focused, `f` follows (scrolling up pauses), `w` cycles
+long lines between cut (`shift+←`/`shift+→` scroll sideways), wrapped at
+words and wrapped at the edge, `t` shows times, `p` the previous container,
+`c` picks the container, `s` how far back, `/` queries (`n`/`N`, `m` only
+matching lines), `ctrl+s` saves and `y` copies. See **Logs** below for
+levels, structured lines and the query language. When one container restarts, only its stream is
 opened again (from its last line, with a note); the others go on. `s` opens
 a shell in the pod and `a` attaches, in the Shell tab, a terminal inside b9s
 (bash where the image has it, else sh; `[ui] shell` changes it): every key
@@ -246,6 +251,62 @@ pinned to what it shows (the detail goes on following the selection);
 local port to a pod, a Service or a workload (with a dialog for the ports);
 forwards are listed on tab 3 and in the header, and stop when b9s quits or
 the context changes.
+
+**Logs.** Each line is read once, as it arrives. Its level comes only from
+formats that state it exactly: JSON lines (`level`, `lvl`, `severity`,
+`log.level`, `severityText`, `@l`, `levelname`; OpenTelemetry
+`severityNumber`; bunyan and pino numeric `level`), logfmt lines with a
+`level` or `lvl` key, and klog (`E1213 10:00:00.000001 1 file.go:42] …`, as
+every Kubernetes component writes). A line in no known format gets no
+level; b9s never guesses from words like `ERROR` in plain text. Each line
+gets a level gutter (`ERR`, `WRN`, `INF`, `DBG`, `TRC`, `FTL`); errors tint
+their message and warnings subtly. JSON and logfmt lines show compactly,
+`time message key=value …` (`v` shows them as written), and `enter` (or a
+double click) expands a line into its fields, objects pretty-printed. The
+title counts errors and warnings (`E 3 · W 12`); `}` and `{` go to the next
+and previous one. ANSI colors from the app still show.
+
+The query box (`/`) takes:
+
+| Term | Matches lines |
+|---|---|
+| `timeout` | containing it (ignoring case unless it has an uppercase letter) |
+| `"connection reset"` | containing the phrase |
+| `/5\d\d/` | the regex matches (regex 1.x syntax, linear time; `(?i)` ignores case) |
+| `level:warn` | warn and above; `level:=warn` exactly; `level:error,fatal` either; `level:<info` |
+| `pod:web-*`, `container:app` | from matching pods or containers (`*`, `?`; without either, containing it) |
+| `f.status:5*` | whose field matches the glob (exactly, ignoring case, without wildcards); `f.user:*` has the field |
+| `f.ms:>100` | whose field compares (`<`, `<=`, `>`, `>=`; numbers when both are) |
+| `!term` | not matching the term |
+| `a b \| c` | `a` and `b`, or `c` (`\|` with spaces around it) |
+| `@label` | a saved query from `[filters.logs.<label>]` |
+
+Matches are highlighted; `n`/`N` jump between them and `m` shows only
+them. A bad regex says where (`unclosed group at column 3`) and the rest
+of the query still applies. Suggestions come from the levels, pods,
+containers, field keys and values the buffer has seen.
+
+An app whose lines are in another format can declare it; rules match in
+order and the first decides for a container (project `b9s.toml` files may
+set them too, since they only change how lines are shown):
+
+```toml
+[[logs.formats]]
+namespace = "shop"          # globs, all optional
+pod = "web-*"
+container = "app"
+labels = { app = "web" }
+format = "regex"            # "auto", "json", "logfmt", "klog", "regex", "none"
+pattern = '^(?<time>\S+) \[(?<level>\w+)\] (?<msg>.*)$'   # level, time, msg; other named groups are fields
+levels = { error = ["ERR", "E"], warn = ["WRN"] }          # extra spellings
+
+[filters.logs.slow]
+filter = "f.ms:>500 | timeout"
+```
+
+A rule that cannot be used (a bad pattern, an unknown level) is reported
+with its file and position (`b9s config show` lists the warnings) and
+skipped.
 
 **Writes and protected contexts.** Delete (`ctrl+d`, `ctrl+k` to force),
 edit in `$EDITOR` (`e`), scale (`alt+s`), rollout restart (`R`), set image
