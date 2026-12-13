@@ -170,7 +170,6 @@ dependencies = [
  "bmux_config_composition",
  "serde",
  "thiserror",
- "toml",
 ]
 
 [[package]]

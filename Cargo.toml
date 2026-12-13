@@ -24,7 +24,6 @@ version    = "0.1.0"
 
 [workspace.dependencies]
 # Internal
-b9s               = { version = "0.1.0", default-features = false, path = "packages/b9s" }
 b9s_app           = { version = "0.1.0", default-features = false, path = "packages/app" }
 b9s_cli           = { version = "0.1.0", default-features = false, path = "packages/cli" }
 b9s_config        = { version = "0.1.0", default-features = false, path = "packages/config" }
