@@ -1,7 +1,7 @@
 //! The server-side `meta.k8s.io/v1` Table: the columns kubectl prints for any resource.
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::object::Object;
 
@@ -79,9 +79,53 @@ impl Table {
     pub fn resource_version(&self) -> Option<&str> {
         self.metadata.get("resourceVersion").and_then(Value::as_str)
     }
+
+    /// The columns of a table built without the server: Name and Created At, like the API
+    /// server's default table convertor.
+    #[must_use]
+    pub fn fallback_columns() -> Vec<TableColumn> {
+        let column = |name: &str, type_: &str, format: &str| TableColumn {
+            name: name.to_owned(),
+            type_: type_.to_owned(),
+            format: format.to_owned(),
+            description: String::new(),
+            priority: 0,
+        };
+        vec![
+            column("Name", "string", "name"),
+            column("Created At", "date", ""),
+        ]
+    }
 }
 
 impl TableRow {
+    /// A row for `object` under [`Table::fallback_columns`].
+    #[must_use]
+    pub fn fallback(object: Object) -> Self {
+        Self {
+            cells: vec![
+                json!(object.name()),
+                object
+                    .pointer("/metadata/creationTimestamp")
+                    .cloned()
+                    .unwrap_or(Value::Null),
+            ],
+            object: Some(object),
+        }
+    }
+
+    /// The row a watch event object stands for: the first row of a Table (a watch with
+    /// `as=Table`), or a [`Self::fallback`] row for a plain object.
+    #[must_use]
+    pub fn from_event_object(object: Object) -> Self {
+        if object.kind() == Some("Table") {
+            let table: Table = serde_json::from_value(object.0).unwrap_or_default();
+            table.rows.into_iter().next().unwrap_or_default()
+        } else {
+            Self::fallback(object)
+        }
+    }
+
     /// The cell at `index` as display text: strings as-is, numbers and booleans formatted,
     /// null and missing cells empty.
     #[must_use]
@@ -151,5 +195,27 @@ mod tests {
         assert_eq!(row.namespace(), Some("default"));
         assert!(table.rows[1].object.is_none());
         assert_eq!(table.rows[1].cell_text(2), "3 (2m ago)");
+    }
+
+    #[test]
+    fn rows_from_event_objects() {
+        let table = Object(serde_json::json!({
+            "kind": "Table",
+            "columnDefinitions": [{"name": "Name"}],
+            "rows": [{"cells": ["web-0"], "object": {"metadata": {"name": "web-0", "namespace": "shop"}}}]
+        }));
+        let row = TableRow::from_event_object(table);
+        assert_eq!(row.cell_text(0), "web-0");
+        assert_eq!(row.namespace(), Some("shop"));
+
+        let pod = Object(serde_json::json!({
+            "kind": "Pod",
+            "metadata": {"name": "web-1", "creationTimestamp": "2024-01-02T03:04:05Z"}
+        }));
+        let row = TableRow::from_event_object(pod);
+        assert_eq!(row.cells.len(), Table::fallback_columns().len());
+        assert_eq!(row.cell_text(0), "web-1");
+        assert_eq!(row.cell_text(1), "2024-01-02T03:04:05Z");
+        assert_eq!(row.name(), Some("web-1"));
     }
 }

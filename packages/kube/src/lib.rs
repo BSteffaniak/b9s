@@ -11,7 +11,10 @@
 //! * [`tls`]: CA bundles, client certificates, `tls-server-name`, insecure mode
 //! * [`discovery`]: aggregated and legacy discovery documents
 //! * [`Client`]: one context's API client (`version`, `discover`, `list`, `list_table`,
-//!   `get`)
+//!   `get`, `watch`)
+//! * [`watch`]: streaming watches, one [`models::WatchEvent`] per line
+//! * [`reflector`]: list-then-watch in the background, delivering coalesced snapshots
+//! * [`backoff`]: exponential backoff with jitter
 //!
 //! ```no_run
 //! # async fn demo() -> Result<(), b9s_kube::Error> {
@@ -25,13 +28,20 @@
 //! ```
 
 pub mod auth;
+pub mod backoff;
 pub mod client;
 pub mod discovery;
 pub mod error;
 pub mod kubeconfig;
+pub mod reflector;
 pub mod tls;
+pub mod watch;
 
 pub use b9s_kube_models as models;
 pub use client::Client;
 pub use error::{ApiError, Error};
 pub use kubeconfig::{Kubeconfig, KubeconfigError, ResolvedContext};
+pub use reflector::{
+    Reflector, ReflectorHandle, ReflectorParams, ReflectorStatus, ReflectorUpdate,
+};
+pub use watch::WatchStream;

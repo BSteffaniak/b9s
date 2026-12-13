@@ -8,6 +8,7 @@
 //! * [`ApiResource`] / [`GroupVersionKind`]: what discovery found
 //! * [`Table`]: the server-side `meta.k8s.io/v1` Table used for list views
 //! * [`Status`]: the `meta/v1` Status the API server returns with errors
+//! * [`WatchEvent`]: one event of a watch stream
 //! * [`quantity`]: CPU and memory quantities
 //! * [`time`]: RFC 3339 timestamps and kubectl-style ages
 //! * [`base64`]: the standard alphabet, as kubeconfigs and Secrets embed it
@@ -20,6 +21,7 @@ pub mod status;
 pub mod table;
 pub mod time;
 pub mod version;
+pub mod watch;
 
 pub use object::{Object, OwnerReference};
 pub use quantity::Quantity;
@@ -28,3 +30,4 @@ pub use status::Status;
 pub use table::{Table, TableColumn, TableRow};
 pub use time::Timestamp;
 pub use version::ServerVersion;
+pub use watch::{WatchEvent, WatchEventError};

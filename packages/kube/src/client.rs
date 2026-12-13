@@ -7,11 +7,11 @@ use std::{
 };
 
 use b9s_kube_models::{
-    ApiResource, Object, ServerVersion, Table, TableColumn, TableRow, resource::encode_query,
+    ApiResource, Object, ServerVersion, Table, TableRow, resource::encode_query,
     table::TABLE_ACCEPT,
 };
 use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::{
     Error,
@@ -37,17 +37,17 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// Requests run on the `switchy_async` runtime they are awaited on; exec credential plugins
 /// run on its blocking pool.
 ///
-/// # Watch (planned)
+/// # Watch
 ///
 /// The HTTP client is built without a client-wide deadline; unary calls set a per-request
-/// one ([`Client::with_timeout`]). A streaming `watch(resource, namespace, resource_version)`
-/// will send `?watch=1&resourceVersion=..&allowWatchBookmarks=true&timeoutSeconds=..` with
-/// no request deadline, then read `switchy_http::native::Response::chunk` in a loop, split
-/// the bytes on `\n` (the API server writes one JSON `WatchEvent` per line) and yield
-/// `{type: ADDED|MODIFIED|DELETED|BOOKMARK|ERROR, object}` as a stream of `Object`s. An
-/// `ERROR` event with code 410 maps to [`Error::Gone`], telling the caller to re-list; the
-/// same [`Self::request`] path handles credentials and the 401 retry before the stream
-/// starts. Logs (`/log?follow=true`) reuse that line reader; exec and port-forward will use
+/// one ([`Client::with_timeout`]). [`Client::watch`] sends
+/// `?watch=true&allowWatchBookmarks=true&timeoutSeconds=..&resourceVersion=..` with a
+/// deadline just past the jittered server-side timeout, then reads
+/// `switchy_http::native::Response::chunk` in a loop, splitting on `\n` (one JSON event per
+/// line) into [`crate::models::WatchEvent`]s; an `ERROR` event with code 410 maps to
+/// [`Error::Gone`]. The same `send_get` path handles credentials and the 401 retry before
+/// the stream starts. [`crate::Reflector`] builds list-then-watch on it. Logs
+/// (`/log?follow=true`) can reuse the line reader; exec and port-forward will use
 /// `Response::upgrade` with the `v5.channel.k8s.io` WebSocket subprotocol (`switchy_http::ws`).
 #[derive(Debug, Clone)]
 pub struct Client {
@@ -215,15 +215,37 @@ impl Client {
     ///
     /// * [`Error::Auth`], [`Error::Transport`], or the error status classified
     pub async fn request(&self, path: &str, accept: &str) -> Result<Vec<u8>, Error> {
+        let response = self.send_get(path, accept, Some(self.timeout)).await?;
+        let status = response.status();
+        let body = response
+            .bytes_limited(MAX_BODY)
+            .await
+            .map_err(|source| Error::Transport {
+                path: path.to_owned(),
+                source,
+            })?;
+        log::trace!("GET {path} -> {status} ({} bytes)", body.len());
+        Ok(body)
+    }
+
+    /// Send a GET and return the response once its head says success; the body is left
+    /// to the caller. Retries once after a 401 when the credentials can be refreshed.
+    /// `timeout` bounds the whole exchange, body included (`None`: no deadline).
+    pub(crate) async fn send_get(
+        &self,
+        path: &str,
+        accept: &str,
+        timeout: Option<Duration>,
+    ) -> Result<switchy_http::native::Response, Error> {
         let mut retried = false;
         loop {
             let credentials = self.inner.auth.credentials().await?;
             let http = self.http_for(credentials.identity.as_ref())?;
             let url = format!("{}{path}", self.inner.server);
-            let mut request = http
-                .get(&url)
-                .header("Accept", accept)
-                .timeout(self.timeout);
+            let mut request = http.get(&url).header("Accept", accept);
+            if let Some(timeout) = timeout {
+                request = request.timeout(timeout);
+            }
             if let Some(authorization) = &credentials.authorization {
                 request = request.header("Authorization", authorization);
             }
@@ -233,6 +255,9 @@ impl Client {
             };
             let response = request.send().await.map_err(transport)?;
             let status = response.status();
+            if (200..300).contains(&status) {
+                return Ok(response);
+            }
             let body = response.bytes_limited(MAX_BODY).await.map_err(transport)?;
             log::trace!("GET {path} -> {status} ({} bytes)", body.len());
             if status == 401 && !retried && self.inner.auth.is_refreshable() {
@@ -241,10 +266,7 @@ impl Client {
                 retried = true;
                 continue;
             }
-            if !(200..300).contains(&status) {
-                return Err(Error::from_status(status, path, &body));
-            }
-            return Ok(body);
+            return Err(Error::from_status(status, path, &body));
         }
     }
 
@@ -340,18 +362,14 @@ impl Client {
     ) -> String {
         let mut path = resource.collection_path(namespace);
         let _ = write!(path, "?limit={PAGE_SIZE}");
-        for (name, value) in [
-            ("labelSelector", label_selector),
-            ("fieldSelector", field_selector),
-            ("continue", continue_token),
-        ] {
-            if let Some(value) = value.filter(|v| !v.is_empty()) {
-                path.push('&');
-                path.push_str(name);
-                path.push('=');
-                path.push_str(&encode_query(value));
-            }
-        }
+        push_query(
+            &mut path,
+            &[
+                ("labelSelector", label_selector),
+                ("fieldSelector", field_selector),
+                ("continue", continue_token),
+            ],
+        );
         path
     }
 
@@ -368,6 +386,23 @@ impl Client {
         label_selector: Option<&str>,
         field_selector: Option<&str>,
     ) -> Result<Vec<Object>, Error> {
+        self.list_with_version(resource, namespace, label_selector, field_selector)
+            .await
+            .map(|(objects, _)| objects)
+    }
+
+    /// As [`Self::list`], with the list's `resourceVersion` (to start a watch from).
+    ///
+    /// # Errors
+    ///
+    /// * As [`Self::list`]
+    pub async fn list_with_version(
+        &self,
+        resource: &ApiResource,
+        namespace: Option<&str>,
+        label_selector: Option<&str>,
+        field_selector: Option<&str>,
+    ) -> Result<(Vec<Object>, String), Error> {
         let api_version = resource.api_version();
         let mut objects = Vec::new();
         let mut token: Option<String> = None;
@@ -397,14 +432,19 @@ impl Client {
             }));
             token = continue_token(&page);
             if token.is_none() {
-                return Ok(objects);
+                let version = page
+                    .pointer("/metadata/resourceVersion")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
+                return Ok((objects, version));
             }
         }
     }
 
     /// List as a server-side Table (the columns kubectl prints), following `continue`
-    /// tokens. Servers that cannot render a Table (some aggregated APIs) get a Name and
-    /// Created At table built from the list.
+    /// tokens. Rows carry each object's metadata only. Servers that cannot render a Table
+    /// (some aggregated APIs) get a Name and Created At table built from the list.
     ///
     /// # Errors
     ///
@@ -416,16 +456,48 @@ impl Client {
         label_selector: Option<&str>,
         field_selector: Option<&str>,
     ) -> Result<Table, Error> {
+        self.list_table_inner(resource, namespace, label_selector, field_selector, false)
+            .await
+    }
+
+    /// As [`Self::list_table`], with each row's whole object (`includeObject=Object`), as
+    /// a watch with `as_table` sends them.
+    ///
+    /// # Errors
+    ///
+    /// * As [`Self::list`]
+    pub async fn list_table_with_objects(
+        &self,
+        resource: &ApiResource,
+        namespace: Option<&str>,
+        label_selector: Option<&str>,
+        field_selector: Option<&str>,
+    ) -> Result<Table, Error> {
+        self.list_table_inner(resource, namespace, label_selector, field_selector, true)
+            .await
+    }
+
+    async fn list_table_inner(
+        &self,
+        resource: &ApiResource,
+        namespace: Option<&str>,
+        label_selector: Option<&str>,
+        field_selector: Option<&str>,
+        include_object: bool,
+    ) -> Result<Table, Error> {
         let mut table: Option<Table> = None;
         let mut token: Option<String> = None;
         loop {
-            let path = Self::list_path(
+            let mut path = Self::list_path(
                 resource,
                 namespace,
                 label_selector,
                 field_selector,
                 token.as_deref(),
             );
+            if include_object {
+                path.push_str("&includeObject=Object");
+            }
             let page: Value = self.request_json(&path, TABLE_ACCEPT).await?;
             let page = if page.get("kind").and_then(Value::as_str) == Some("Table") {
                 serde_json::from_value::<Table>(page).map_err(|e| Error::Decode {
@@ -433,7 +505,7 @@ impl Client {
                     message: e.to_string(),
                 })?
             } else {
-                table_from_list(&page)
+                table_from_list(&page, &resource.api_version(), &resource.kind)
             };
             token = page.continue_token().map(str::to_owned);
             match &mut table {
@@ -476,38 +548,34 @@ fn continue_token(list: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// A minimal Table from a plain list, like the API server's default table convertor.
-fn table_from_list(list: &Value) -> Table {
-    let column = |name: &str, type_: &str, format: &str| TableColumn {
-        name: name.to_owned(),
-        type_: type_.to_owned(),
-        format: format.to_owned(),
-        description: String::new(),
-        priority: 0,
-    };
+/// Append `&name=value` for each non-empty value, encoded.
+pub(crate) fn push_query(path: &mut String, params: &[(&str, Option<&str>)]) {
+    for (name, value) in params {
+        if let Some(value) = value.filter(|v| !v.is_empty()) {
+            path.push('&');
+            path.push_str(name);
+            path.push('=');
+            path.push_str(&encode_query(value));
+        }
+    }
+}
+
+/// A minimal Table from a plain list, like the API server's default table convertor. Row
+/// objects are the whole items, with `apiVersion` and `kind` filled in.
+fn table_from_list(list: &Value, api_version: &str, kind: &str) -> Table {
     let rows = list
         .get("items")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
         .map(|item| {
-            let object = Object(item.clone());
-            TableRow {
-                cells: vec![
-                    json!(object.name()),
-                    item.pointer("/metadata/creationTimestamp")
-                        .cloned()
-                        .unwrap_or(Value::Null),
-                ],
-                object: Some(object),
-            }
+            let mut object = Object(item.clone());
+            object.fill_type(api_version, kind);
+            TableRow::fallback(object)
         })
         .collect();
     Table {
-        column_definitions: vec![
-            column("Name", "string", "name"),
-            column("Created At", "date", ""),
-        ],
+        column_definitions: Table::fallback_columns(),
         rows,
         metadata: list.get("metadata").cloned().unwrap_or(Value::Null),
     }
@@ -535,6 +603,8 @@ fn build_http(
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]
@@ -564,10 +634,14 @@ mod tests {
 
     #[test]
     fn fallback_table() {
-        let table = table_from_list(&json!({
-            "metadata": {"continue": "next"},
-            "items": [{"metadata": {"name": "a", "namespace": "x", "creationTimestamp": "2024-01-02T03:04:05Z"}}]
-        }));
+        let table = table_from_list(
+            &json!({
+                "metadata": {"continue": "next"},
+                "items": [{"metadata": {"name": "a", "namespace": "x", "creationTimestamp": "2024-01-02T03:04:05Z"}}]
+            }),
+            "v1",
+            "Pod",
+        );
         assert_eq!(table.column_definitions[0].name, "Name");
         assert_eq!(table.rows[0].cell_text(0), "a");
         assert_eq!(table.rows[0].namespace(), Some("x"));
