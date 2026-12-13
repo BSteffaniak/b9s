@@ -267,9 +267,15 @@ mod tests {
             find(&resources, "events.example.com", &none).unwrap().group,
             "example.com"
         );
-        assert_eq!(find(&resources, "Deploy", &none).unwrap().plural, "deployments");
+        assert_eq!(
+            find(&resources, "Deploy", &none).unwrap().plural,
+            "deployments"
+        );
         let aliases = [("dp".to_owned(), "deployments".to_owned())].into();
-        assert_eq!(find(&resources, "dp", &aliases).unwrap().plural, "deployments");
+        assert_eq!(
+            find(&resources, "dp", &aliases).unwrap().plural,
+            "deployments"
+        );
         assert!(find(&resources, "nope", &none).is_none());
     }
 }
