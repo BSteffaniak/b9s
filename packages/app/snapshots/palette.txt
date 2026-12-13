@@ -1,24 +1,24 @@
  ◆ b9s   staging  ns shop                                                                ○ not connected   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
 ─━━━━━━━━━╭  Commands  ──────────────────────────────────────────────────────────────────────────────────────╮──────────
-╭ Namespac│ › ▏run a command…                                                                                │─────────╮
+╭ Namespac│ › ▏a kind (po, deploy), ctx, ns, or a command…                                                   │─────────╮
 │         │                                                                                                  │         │
 │         │ › Switch between the table and the graph                                          resources  V ┃ │         │
 │         │ › Describe the resource                                                           resources  d ┃ │         │
 │         │ › Show the resource's YAML                                                        resources  Y ┃ │         │
+│         │ › Show the resource's events                                                      resources  E ┃ │         │
 │         │ › Quit b9s                                                                           global  q ┃ │         │
 │         │ › Go to Events                                                                       global  2 ┃ │         │
 │         │ › Go to Port forwards                                                                global  3 ┃ │         │
 │         │ › Show every key                                                                     global  ? ┃ │         │
 │         │ › Switch the Kubernetes context                                                      global  C ┃ │         │
 │         │ › Switch the namespace                                                               global  N ┃ │         │
-│         │ › Choose the appearance                                                              global  T ┃ │         │
-│         │ › Refresh this screen                                                                global  r ┃ │         │
-│   No nam│ › Copy the name (the context, until resources load)                                  global  y │ │         │
+│         │ › Choose the appearance                                                              global  T │ │         │
+│         │ › Refresh now (reconnect after an error)                                             global  r │ │         │
+│      Not│ › Copy the selected name                                                             global  y │ │         │
 │         │ › Focus the next pane                                                              global  tab │ │         │
-│   Namesp│ › Focus the previous pane                                                    global  shift+tab │ │         │
-│   once b╰──────────────────────────────────────────────────────────────────────────────────────────────────╯e it,    │
-│     to the cluster     ││                  to the cluster                  ││   see its YAML, events and relations   │
+│     Wait╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
+│        context         ││                                                  ││                                        │
 │                        ││                                                  ││                                        │
 │                        ││                                                  ││                                        │
 │                        ││                                                  ││                                        │
@@ -30,7 +30,7 @@
 │                        ││                                                  ││                                        │
 │                        ││                                                  ││                                        │
 │                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
+│                        ││   r  connect                                     ││                                        │
 ╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
  staging · shop                                                                                             theme vault
 

@@ -1,10 +1,13 @@
 //! The command palette's view of the keymap: which actions it offers now,
 //! and running one.
 //!
-//! Adapted from bdag's `commands.rs`. The palette lists the actions marked
-//! for it ([`Action::in_palette`]) that work in the current state
-//! ([`Action::available`] mirrors each handler's conditions), with whatever
-//! key is bound to them.
+//! Adapted from bdag's `commands.rs`. The palette is k9s's command bar and
+//! bdag's palette in one: it lists every discovered kind (by plural, short
+//! name, kind or alias: `po`, `deploy`), the actions marked for it
+//! ([`Action::in_palette`]) that work in the current state
+//! ([`Action::available`] mirrors each handler's conditions) with whatever
+//! key is bound to them, and after `ctx ` the contexts, after `ns ` the
+//! namespaces.
 
 use bmux_tui_runtime::Update;
 
@@ -35,13 +38,17 @@ impl Action {
             | Self::Filter
             | Self::PaneLayout
             | Self::PaneReset => true,
-            Self::Copy => app.context_name.is_some(),
+            Self::Copy => app.copy_text().is_some(),
+            Self::AllNamespaces => app.namespace.is_some(),
             Self::HistoryBack => !app.back.is_empty(),
             Self::HistoryForward => !app.forward.is_empty(),
             Self::TabResources => app.tab != Screen::Resources,
             Self::TabEvents => app.tab != Screen::Events,
             Self::TabPortForwards => app.tab != Screen::PortForwards,
-            Self::ToggleGraph | Self::Describe | Self::Yaml => resources,
+            Self::ToggleGraph | Self::Describe | Self::Yaml | Self::ObjectEvents => resources,
+            Self::SortNext | Self::SortReverse | Self::ToggleWide => {
+                resources && app.resources.table.is_some()
+            }
             Self::PaneMaximize
             | Self::PaneMinimize
             | Self::PaneWider
@@ -125,12 +132,152 @@ pub fn fuzzy_score(query: &str, text: &str) -> Option<i64> {
     })
 }
 
+/// The palette's mode: `ctx …` picks a context, `ns …` a namespace.
+fn picker(query: &str) -> Option<(bool, &str)> {
+    let trimmed = query.trim_start();
+    let (word, rest) = trimmed.split_once(' ').unwrap_or((trimmed, ""));
+    match word.to_ascii_lowercase().as_str() {
+        "ctx" | "context" | "contexts" => Some((true, rest.trim())),
+        "ns" if query.contains(' ') || trimmed == "ns" => Some((false, rest.trim())),
+        _ => None,
+    }
+}
+
+/// Contexts (`true`) or namespaces matching `rest`, best first.
+fn picker_items(app: &App, contexts: bool, rest: &str) -> Vec<PaletteItem> {
+    let mut scored: Vec<(i64, PaletteItem)> = Vec::new();
+    if contexts {
+        for (i, name) in app.cluster.contexts.iter().enumerate() {
+            let Some(score) = fuzzy_score(rest, name) else {
+                continue;
+            };
+            let settings = app.config.context_settings(name);
+            let mut hint = "context".to_owned();
+            if app.context_name.as_deref() == Some(name.as_str()) {
+                hint.push_str(" · current");
+            }
+            if settings.protected {
+                hint.push_str(" · protected");
+            }
+            let order = if rest.is_empty() {
+                -i64::try_from(i).unwrap_or(0)
+            } else {
+                score
+            };
+            scored.push((
+                order,
+                PaletteItem {
+                    target: PaletteTarget::Context(name.clone()),
+                    label: name.clone(),
+                    hint,
+                    key: None,
+                },
+            ));
+        }
+    } else {
+        for (i, ns) in app.sidebar_items().into_iter().enumerate() {
+            let label = ns.clone().unwrap_or_else(|| "all namespaces".to_owned());
+            let Some(score) = fuzzy_score(rest, &label) else {
+                continue;
+            };
+            let hint = if ns == app.namespace {
+                "namespace · current"
+            } else {
+                "namespace"
+            };
+            let order = if rest.is_empty() {
+                -i64::try_from(i).unwrap_or(0)
+            } else {
+                score
+            };
+            scored.push((
+                order,
+                PaletteItem {
+                    target: PaletteTarget::Namespace(ns),
+                    label,
+                    hint: hint.to_owned(),
+                    key: None,
+                },
+            ));
+        }
+    }
+    scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+    scored.into_iter().map(|(_, item)| item).collect()
+}
+
+/// Discovered kinds matching `q`: an exact plural, singular, kind, short
+/// name or alias first.
+fn kind_items(app: &App, q: &str) -> Vec<(i64, PaletteItem)> {
+    let exact = (!q.is_empty())
+        .then(|| app.cluster.find(q, &app.config.aliases))
+        .flatten();
+    let mut out = Vec::new();
+    for resource in &app.cluster.resources {
+        if !resource.supports("list") {
+            continue;
+        }
+        let name = app.kind_name(resource);
+        let score = if exact == Some(resource) {
+            Some(5_000)
+        } else if q.is_empty() {
+            Some(500)
+        } else {
+            [
+                fuzzy_score(q, &name).map(|s| s + 30),
+                resource
+                    .short_names
+                    .iter()
+                    .filter_map(|n| fuzzy_score(q, n))
+                    .max()
+                    .map(|s| s + 20),
+                fuzzy_score(q, &resource.kind),
+            ]
+            .into_iter()
+            .flatten()
+            .max()
+        };
+        let Some(score) = score else {
+            continue;
+        };
+        let mut hint = resource.kind.clone();
+        if !resource.short_names.is_empty() {
+            hint.push_str(" · ");
+            hint.push_str(&resource.short_names.join(" "));
+        }
+        if !resource.group.is_empty() {
+            hint.push_str(" · ");
+            hint.push_str(&resource.group);
+        }
+        out.push((
+            score,
+            PaletteItem {
+                target: PaletteTarget::Kind(name.clone()),
+                label: name,
+                hint,
+                key: None,
+            },
+        ));
+    }
+    // Core kinds first when nothing is typed, then by name.
+    out.sort_by(|a, b| {
+        b.0.cmp(&a.0).then_with(|| {
+            let core = |i: &PaletteItem| !i.hint.contains('.');
+            core(&b.1).cmp(&core(&a.1)).then(a.1.label.cmp(&b.1.label))
+        })
+    });
+    out
+}
+
 /// Palette matches for `query`, best first: what works here, matched on
-/// label, keywords and name, the current screen's first.
+/// label, keywords and name, the current screen's first; the discovered
+/// kinds; or, after `ctx ` / `ns `, contexts or namespaces.
 #[must_use]
 pub fn palette_items(app: &App, query: &str) -> Vec<PaletteItem> {
+    if let Some((contexts, rest)) = picker(query) {
+        return picker_items(app, contexts, rest);
+    }
     let q = query.trim();
-    let mut scored: Vec<(i64, PaletteItem)> = Vec::new();
+    let mut scored: Vec<(i64, PaletteItem)> = kind_items(app, q);
     for action in Action::ALL {
         if !action.in_palette() || !action.available(app) {
             continue;
@@ -163,9 +310,9 @@ pub fn palette_items(app: &App, query: &str) -> Vec<PaletteItem> {
             ));
         }
     }
-    // Stable: equal scores keep command order (help order).
+    // Stable: equal scores keep command order (help order), kinds after.
     scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
-    scored.truncate(200);
+    scored.truncate(400);
     scored.into_iter().map(|(_, item)| item).collect()
 }
 

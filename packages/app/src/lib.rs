@@ -15,14 +15,26 @@
 //! * `nav`: navigation and history.
 //! * `tasks`: background work as runtime commands and subscriptions; the
 //!   UI never awaits I/O directly.
+//! * [`cluster`]: connecting to a context (client, version, discovery).
+//! * [`source`]: the feeds behind the lists (the seam the reflector will
+//!   replace).
+//! * `browse`: applying the cluster's results: kinds, namespaces, contexts,
+//!   filtering, sorting, the detail.
+//! * [`filter`], [`suggest`], [`describe`]: the filter language, its
+//!   suggestions, and `kubectl describe`.
 //! * `view`: pure rendering onto a bmux `PaintCx`.
 //! * `program`: the runtime loop, terminal guard, input, tick.
 
 pub mod appearance;
+mod browse;
+pub mod cluster;
 pub mod commands;
 pub mod context;
+pub mod describe;
 mod dispatch;
 pub mod field;
+pub mod filter;
+mod filter_help;
 pub mod keymap;
 mod mouse;
 pub mod msg;
@@ -32,7 +44,9 @@ pub mod outside;
 pub mod panes;
 mod program;
 pub mod session;
+pub mod source;
 pub mod state;
+pub mod suggest;
 mod tasks;
 pub mod ui;
 mod update;
@@ -63,6 +77,10 @@ pub fn render_to_text(app: &mut App, width: u16, height: u16) -> Vec<String> {
         .collect()
 }
 
+#[cfg(test)]
+mod fixtures;
+#[cfg(test)]
+mod live_preview;
 #[cfg(test)]
 mod snapshots;
 #[cfg(test)]

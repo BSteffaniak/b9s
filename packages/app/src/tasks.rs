@@ -4,7 +4,9 @@
 //! request is a [`bmux_tui_runtime::Command`] (keyed `replace` commands
 //! cancel stale work) or a [`Subscription`] whose future reports back with a
 //! [`Msg`]. Everything runs on switchy's executor (bmux's runtime), never
-//! Tokio. No network yet: only the config watcher.
+//! Tokio. This module has the config watcher; connecting is in
+//! [`crate::cluster`], the lists' feeds in [`crate::source`], and the
+//! detail's fetches in `browse`.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};

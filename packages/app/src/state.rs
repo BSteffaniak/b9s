@@ -1,7 +1,7 @@
 //! Application state. Pure data: no terminal access, no I/O.
 //!
 //! Adapted from bdag's `state.rs`: the same shell (tabs, focus, modals,
-//! toasts, regions, history), with b9s's screens and no cluster data yet.
+//! toasts, regions, history), with b9s's screens and the cluster's data.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, OnceLock};
@@ -96,6 +96,103 @@ impl ListState {
     }
 }
 
+/// Something loaded in the background.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Loadable<T> {
+    /// Not asked for.
+    #[default]
+    Idle,
+    /// On its way.
+    Loading,
+    /// Here.
+    Ready(T),
+    /// Failed, with why.
+    Failed(String),
+}
+
+impl<T> Loadable<T> {
+    /// The value, when here.
+    #[must_use]
+    pub const fn ready(&self) -> Option<&T> {
+        match self {
+            Self::Ready(value) => Some(value),
+            _ => None,
+        }
+    }
+}
+
+/// The detail pane's tabs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DetailTab {
+    /// `kubectl describe`.
+    #[default]
+    Describe,
+    /// The object as YAML.
+    Yaml,
+    /// Its events.
+    Events,
+}
+
+impl DetailTab {
+    /// Every tab, in order.
+    pub const ALL: [Self; 3] = [Self::Describe, Self::Yaml, Self::Events];
+
+    /// Its label.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Describe => "Describe",
+            Self::Yaml => "YAML",
+            Self::Events => "Events",
+        }
+    }
+
+    /// The action that shows it.
+    #[must_use]
+    pub const fn action(self) -> crate::keymap::Action {
+        match self {
+            Self::Describe => crate::keymap::Action::Describe,
+            Self::Yaml => crate::keymap::Action::Yaml,
+            Self::Events => crate::keymap::Action::ObjectEvents,
+        }
+    }
+}
+
+/// The selected resource's detail.
+#[derive(Debug, Default)]
+pub struct Detail {
+    /// The tab shown.
+    pub tab: DetailTab,
+    /// Lines scrolled.
+    pub scroll: usize,
+    /// The object shown (its uid, or `namespace/name`).
+    pub key: Option<String>,
+    /// The object, fetched whole.
+    pub object: Loadable<b9s_kube::models::Object>,
+    /// The object as YAML (`managedFields` left out), one entry a line.
+    pub yaml: Vec<String>,
+    /// Its events, newest first.
+    pub events: Loadable<Vec<b9s_kube::models::Object>>,
+}
+
+/// How a table is sorted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sort {
+    /// The column's name (`Namespace` for the namespace column).
+    pub column: String,
+    /// Largest first.
+    pub descending: bool,
+}
+
+/// A column of the table as shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Column {
+    /// The namespace (when every namespace is shown).
+    Namespace,
+    /// The server's column at this index.
+    Cell(usize),
+}
+
 /// The resources screen.
 #[derive(Debug)]
 pub struct ResourcesState {
@@ -103,6 +200,28 @@ pub struct ResourcesState {
     pub list: ListState,
     /// The namespace sidebar.
     pub sidebar: UniformListState,
+    /// The kind asked for (`pods`, `deploy`, an alias).
+    pub kind: String,
+    /// The kind, once discovery found it.
+    pub resource: Option<b9s_kube::models::ApiResource>,
+    /// The latest table.
+    pub table: Option<b9s_kube::models::Table>,
+    /// The table's feed.
+    pub status: Option<crate::source::FeedStatus>,
+    /// When the table was listed.
+    pub fetched: Option<b9s_kube::models::Timestamp>,
+    /// Rows shown (indices into the table), filtered and sorted.
+    pub visible: Vec<usize>,
+    /// The sort.
+    pub sort: Option<Sort>,
+    /// Every column, not only the default ones.
+    pub wide: bool,
+    /// A row to select once it is listed (restored sessions).
+    pub restore: Option<String>,
+    /// The detail pane.
+    pub detail: Detail,
+    /// The filter's problems (shown with ⚠).
+    pub problems: Vec<String>,
 }
 
 impl Default for ResourcesState {
@@ -110,6 +229,50 @@ impl Default for ResourcesState {
         Self {
             list: ListState::new("name:*api*  label:app=web  status:crashloop  ns:shop"),
             sidebar: UniformListState::default(),
+            kind: "pods".to_owned(),
+            resource: None,
+            table: None,
+            status: None,
+            fetched: None,
+            visible: Vec::new(),
+            sort: None,
+            wide: false,
+            restore: None,
+            detail: Detail::default(),
+            problems: Vec::new(),
+        }
+    }
+}
+
+/// The events screen.
+#[derive(Debug)]
+pub struct EventsState {
+    /// The list.
+    pub list: ListState,
+    /// Every event listed.
+    pub items: Vec<b9s_kube::models::Object>,
+    /// The feed.
+    pub status: Option<crate::source::FeedStatus>,
+    /// When they were listed.
+    pub fetched: Option<b9s_kube::models::Timestamp>,
+    /// Shown (indices into `items`), newest first.
+    pub visible: Vec<usize>,
+    /// The detail's scroll.
+    pub scroll: usize,
+    /// The filter's problems.
+    pub problems: Vec<String>,
+}
+
+impl Default for EventsState {
+    fn default() -> Self {
+        Self {
+            list: ListState::new("type:warning  reason:BackOff  kind:Pod  obj:web"),
+            items: Vec::new(),
+            status: None,
+            fetched: None,
+            visible: Vec::new(),
+            scroll: 0,
+            problems: Vec::new(),
         }
     }
 }
@@ -132,6 +295,12 @@ pub struct PaletteItem {
 pub enum PaletteTarget {
     /// Run an action.
     Command(crate::keymap::Action),
+    /// Show a kind (its plural, or `plural.group`).
+    Kind(String),
+    /// Switch to a kubeconfig context.
+    Context(String),
+    /// Show a namespace (`None`: every namespace).
+    Namespace(Option<String>),
 }
 
 /// A modal overlay.
@@ -184,6 +353,12 @@ pub enum ListKind {
     Layout,
     /// A context menu.
     Context,
+    /// The resource table.
+    Table,
+    /// The namespace sidebar.
+    Namespaces,
+    /// The events list.
+    Events,
 }
 
 /// Rows of a list as drawn: row `i` of `rect` is item `first + i`.
@@ -224,6 +399,12 @@ pub struct Regions {
     pub strips: Vec<(crate::panes::PaneId, Rect)>,
     /// The text box with the keyboard (a click moves its cursor).
     pub field: Option<FieldRegion>,
+    /// Table column headers (a click sorts by the column).
+    pub columns: Vec<(String, Rect)>,
+    /// Filter suggestions (index 0 is the filter as typed).
+    pub suggestions: Vec<(usize, Rect)>,
+    /// The filter helper's frame.
+    pub filter_help: Option<Rect>,
 }
 
 /// Where a text box's text was drawn.
@@ -302,7 +483,7 @@ pub struct App {
     /// The resources screen.
     pub resources: ResourcesState,
     /// The events screen.
-    pub events: ListState,
+    pub events: EventsState,
     /// The port-forwards screen.
     pub port_forwards: ListState,
     /// Open modal.
@@ -331,6 +512,23 @@ pub struct App {
     pub panes: crate::panes::Panes,
     /// Key bindings (defaults under the `[keys]` table).
     pub keymap: crate::keymap::Keymap,
+    /// The cluster.
+    pub cluster: crate::cluster::Cluster,
+    /// The feeds subscribed, by identity.
+    pub feeds: std::collections::BTreeMap<crate::source::Feed, String>,
+    /// Namespaces, as listed.
+    pub namespaces: Vec<String>,
+    /// Whether a namespace was chosen (on the command line, in settings, a
+    /// saved session or by hand); otherwise the context's is used.
+    pub namespace_chosen: bool,
+    /// Sessions of contexts visited this run.
+    pub sessions: std::collections::BTreeMap<String, crate::session::Session>,
+    /// Suggestions for the filter being typed.
+    pub filter_help: crate::suggest::Help,
+    /// The highlighted suggestion (0: the filter as typed).
+    pub filter_pick: usize,
+    /// A fixed time for ages (tests and snapshots); `None`: the clock.
+    pub clock: Option<b9s_kube::models::Timestamp>,
 }
 
 impl App {
@@ -353,6 +551,7 @@ impl App {
             .map_or_else(ContextSettings::default, |name| {
                 launch.config.context_settings(name)
             });
+        let namespace_chosen = launch.namespace.is_some() || context.namespace.is_some();
         let namespace = launch.namespace.or_else(|| context.namespace.clone());
         let mut app = Self {
             config: launch.config,
@@ -368,7 +567,7 @@ impl App {
             tick: 0,
             terminal_focused: true,
             resources: ResourcesState::default(),
-            events: ListState::new("reason:BackOff  type:warning  involved:deploy/web"),
+            events: EventsState::default(),
             port_forwards: ListState::new("name or port"),
             modal: None,
             toasts: VecDeque::new(),
@@ -383,6 +582,14 @@ impl App {
             appearance: None,
             panes: launch.panes.unwrap_or_default(),
             keymap: crate::keymap::Keymap::default(),
+            cluster: crate::cluster::Cluster::default(),
+            feeds: std::collections::BTreeMap::new(),
+            namespaces: Vec::new(),
+            namespace_chosen,
+            sessions: std::collections::BTreeMap::new(),
+            filter_help: crate::suggest::Help::default(),
+            filter_pick: 0,
+            clock: None,
         };
         match crate::keymap::Keymap::new(&app.config.keys) {
             Ok(keymap) => app.keymap = keymap,
@@ -441,7 +648,7 @@ impl App {
     pub const fn list(&self) -> &ListState {
         match self.tab {
             Screen::Resources => &self.resources.list,
-            Screen::Events => &self.events,
+            Screen::Events => &self.events.list,
             Screen::PortForwards => &self.port_forwards,
         }
     }
@@ -450,7 +657,7 @@ impl App {
     pub const fn list_mut(&mut self) -> &mut ListState {
         match self.tab {
             Screen::Resources => &mut self.resources.list,
-            Screen::Events => &mut self.events,
+            Screen::Events => &mut self.events.list,
             Screen::PortForwards => &mut self.port_forwards,
         }
     }
@@ -464,7 +671,21 @@ impl App {
     /// Whether anything is loading (for the header spinner).
     #[must_use]
     pub const fn busy(&self) -> bool {
-        false
+        matches!(self.cluster.reach, crate::cluster::Reach::Connecting)
+            || matches!(
+                (self.tab, &self.resources.status, &self.events.status),
+                (
+                    Screen::Resources,
+                    Some(crate::source::FeedStatus::Listing),
+                    _
+                ) | (Screen::Events, _, Some(crate::source::FeedStatus::Listing))
+            )
+    }
+
+    /// Now, for ages.
+    #[must_use]
+    pub fn now(&self) -> b9s_kube::models::Timestamp {
+        self.clock.unwrap_or_else(b9s_kube::models::Timestamp::now)
     }
 
     /// Writes are refused: `--read-only`, or the context's `read_only`.

@@ -74,16 +74,20 @@ pub fn header(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         x += namespace_w + 2;
     }
 
-    // At the right: reachability (none yet), then the palette button.
+    // At the right: reachability and the server's version, then the
+    // palette button.
     let mut right: Vec<Span> = Vec::new();
+    if app.cluster.insecure() {
+        right.push(ui::badge("insecure TLS", theme.badge(Tone::Warning)));
+        right.push(Span::styled(" ", theme.muted().bg(raised)));
+    }
     if app.busy() {
         right.push(Span::styled(
             format!("{} ", ui::spinner(app.tick)),
             theme.accent().bg(raised),
         ));
     }
-    // TODO(b9s_kube): the cluster's version and reachability.
-    right.push(Span::styled("○ not connected  ", theme.muted().bg(raised)));
+    right.extend(reach(app));
     let button = " ☰ commands ";
     let button_w = ui::width_of(button) + 1;
     let right = Line::from_spans(right);
@@ -157,6 +161,39 @@ pub fn header(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         }
         x += w + 2;
     }
+}
+
+/// The reachability dot and what it means.
+fn reach(app: &App) -> Vec<Span> {
+    use crate::cluster::Reach;
+    use crate::source::FeedStatus;
+    let theme = app.theme;
+    let raised = color(theme.raised);
+    let feed = match app.tab {
+        Screen::Resources => app.resources.status.as_ref(),
+        Screen::Events => app.events.status.as_ref(),
+        Screen::PortForwards => None,
+    };
+    let (dot, tone, text) = match (&app.cluster.reach, feed) {
+        (Reach::Idle, _) => ("○", Tone::Muted, "not connected".to_owned()),
+        (Reach::Connecting, _) => ("◌", Tone::Warning, "connecting".to_owned()),
+        (Reach::Error(_), _) => ("●", Tone::Error, "unreachable".to_owned()),
+        (Reach::Live, Some(FeedStatus::Reconnecting(_) | FeedStatus::Failed(_))) => {
+            ("●", Tone::Warning, "reconnecting".to_owned())
+        }
+        (Reach::Live, _) => (
+            "●",
+            Tone::Success,
+            app.cluster
+                .version
+                .clone()
+                .unwrap_or_else(|| "live".to_owned()),
+        ),
+    };
+    vec![
+        Span::styled(format!("{dot} "), theme.tone_text(tone).bg(raised)),
+        Span::styled(format!("{text}  "), theme.muted().bg(raised)),
+    ]
 }
 
 pub fn status(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
@@ -234,7 +271,178 @@ fn filter_line(app: &App, area: Rect, field: &crate::field::TextField, editing: 
         Span::styled(" ", theme.text().bg(raised)),
     ];
     all.extend(spans);
+    let problems = app.filter_problems();
+    if !problems.is_empty() && !editing {
+        all.push(Span::styled(
+            format!("  ⚠ {}", problems[0]),
+            theme.tone_text(Tone::Warning).bg(raised),
+        ));
+    }
     Line::from_spans(all)
+}
+
+/// The filter helper, above the filter row: the filter as typed, its
+/// problems, and suggestions to complete with.
+#[allow(clippy::too_many_lines)] // one panel, top to bottom
+pub fn filter_help(app: &App, cx: &mut PaintCx<'_, '_>, full: Rect) {
+    if app.modal.is_some() {
+        return;
+    }
+    let Some((_, field)) = app.help_target() else {
+        return;
+    };
+    let typed = field.value().to_owned();
+    let problems = app.filter_problems();
+    let summary = match app.tab {
+        Screen::Resources => app.resources.table.as_ref().map_or_else(String::new, |t| {
+            format!("{} of {}", app.resources.visible.len(), t.rows.len())
+        }),
+        Screen::Events => format!("{} of {}", app.events.visible.len(), app.events.items.len()),
+        Screen::PortForwards => String::new(),
+    };
+    let theme = app.theme;
+    let bg = super::panel_bg(&theme);
+    let help = &app.filter_help;
+    let shown_problems = problems.len().min(2);
+    let rows = shown_problems + 1 + usize::from(!help.items.is_empty()) + help.items.len() + 1;
+    let wanted = u16::try_from(rows + 2).unwrap_or(u16::MAX);
+    let bottom = full.y + full.height.saturating_sub(2);
+    let top = full.y + 3;
+    if bottom < top + 4 {
+        return;
+    }
+    let height = wanted.min(bottom - top);
+    let area = Rect::new(
+        full.x + 1,
+        bottom - height,
+        full.width.saturating_sub(2).min(96),
+        height,
+    );
+    app.regions.borrow_mut().filter_help = Some(area);
+    ui::fill(cx, area, theme.base());
+    let title = Line::from_spans(vec![Span::styled(" Filter help ", theme.title().bg(bg))]);
+    let inner = ui::panel(cx, area, &theme, Some(&title), true, bg);
+    if inner.height < 2 {
+        return;
+    }
+    let w = inner.width.saturating_sub(2);
+    let mut y = inner.y;
+    let last = inner.y + inner.height - 1;
+    for problem in problems.iter().take(shown_problems) {
+        if y >= last {
+            return;
+        }
+        let text = ui::ellipsize(&format!("⚠ {problem}"), usize::from(w));
+        ui::put_str(
+            cx,
+            inner.x + 1,
+            y,
+            w,
+            &text,
+            theme.tone_text(Tone::Warning).bg(bg),
+        );
+        y += 1;
+    }
+    let typed = if typed.trim().is_empty() {
+        "everything (no filter)".to_owned()
+    } else {
+        typed.trim().to_owned()
+    };
+    let label_w = help
+        .items
+        .iter()
+        .map(|s| ui::width_of(&s.label))
+        .chain([ui::width_of(&typed)])
+        .max()
+        .unwrap_or(0)
+        .min(inner.width.saturating_sub(5) * 3 / 5);
+    let row = |cx: &mut PaintCx<'_, '_>, y: u16, index: usize, label: &str, detail: &str| {
+        let rect = Rect::new(inner.x, y, inner.width, 1);
+        let picked = index == app.filter_pick;
+        let plain = theme.text().bg(bg);
+        ui::fill(cx, rect, if picked { theme.selected() } else { plain });
+        ui::put_str(
+            cx,
+            inner.x,
+            y,
+            1,
+            if picked { "▸" } else { " " },
+            if picked {
+                theme.selected()
+            } else {
+                theme.accent().bg(bg)
+            },
+        );
+        let label_style = match (picked, index) {
+            (true, _) => theme.selected(),
+            (false, 0) => plain,
+            _ => theme.accent().bg(bg),
+        };
+        ui::put_str(
+            cx,
+            inner.x + 2,
+            y,
+            label_w,
+            &ui::ellipsize(label, usize::from(label_w)),
+            label_style,
+        );
+        let dx = inner.x + 2 + label_w + 2;
+        let room = inner.right().saturating_sub(dx + 1);
+        ui::put_str(
+            cx,
+            dx,
+            y,
+            room,
+            &ui::ellipsize(detail, usize::from(room)),
+            if picked {
+                theme.selected()
+            } else {
+                theme.muted().bg(bg)
+            },
+        );
+        app.regions.borrow_mut().suggestions.push((index, rect));
+        pointer::action(cx, rect);
+    };
+    if y < last {
+        let detail = if summary.is_empty() {
+            "as typed".to_owned()
+        } else {
+            format!("as typed · {summary}")
+        };
+        row(cx, y, 0, &typed, &detail);
+        y += 1;
+    }
+    if !help.items.is_empty() && y < last {
+        ui::put_str(
+            cx,
+            inner.x + 1,
+            y,
+            w,
+            &help.title,
+            theme.muted().bg(bg).add_modifier(Modifier::BOLD),
+        );
+        y += 1;
+    }
+    for (i, item) in help.items.iter().enumerate() {
+        if y >= last {
+            break;
+        }
+        row(cx, y, i + 1, &item.label, &item.detail);
+        y += 1;
+    }
+    let enter = if app.filter_pick > 0 { "use" } else { "done" };
+    let mut hints = vec![(Action::InputSubmit, enter), (Action::InputCancel, "clear")];
+    if !help.items.is_empty() {
+        hints.push((Action::FilterComplete, "complete"));
+        hints.push((Action::FilterNextSuggestion, "choose"));
+    }
+    action_hints(
+        app,
+        cx,
+        Rect::new(inner.x, last, inner.width, 1),
+        &hints,
+        bg,
+    );
 }
 
 /// The action that switches to a tab.
@@ -273,10 +481,19 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     } else {
         match (app.tab, app.focus) {
             (Screen::Resources, Focus::Sidebar) => vec![
-                (A::Open, "scope"),
+                (A::Open, "show"),
+                (A::AllNamespaces, "all"),
                 (A::Namespace, "namespace"),
                 (A::NextPane, "focus"),
                 (A::Palette, "commands"),
+                (A::Help, "help"),
+            ],
+            (Screen::Resources, Focus::Detail) => vec![
+                (A::Escape, "back"),
+                (A::Describe, "describe"),
+                (A::Yaml, "yaml"),
+                (A::ObjectEvents, "events"),
+                (A::PaneMaximize, "maximize"),
                 (A::Help, "help"),
             ],
             (_, Focus::Detail) => vec![
@@ -288,13 +505,13 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
             ],
             (Screen::Resources, _) => vec![
                 (A::Filter, "filter"),
-                (A::Open, "detail"),
+                (A::Palette, "kind"),
                 (A::Describe, "describe"),
                 (A::Yaml, "yaml"),
-                (A::ToggleGraph, "graph"),
+                (A::ObjectEvents, "events"),
+                (A::SortNext, "sort"),
                 (A::Namespace, "namespace"),
                 (A::Context, "context"),
-                (A::Palette, "commands"),
                 (A::Help, "help"),
             ],
             (Screen::Events, _) => vec![

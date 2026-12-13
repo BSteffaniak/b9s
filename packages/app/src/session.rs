@@ -1,9 +1,9 @@
 //! What b9s remembers between runs.
 //!
 //! Adapted from bdag's `session.rs`. `$XDG_STATE_HOME/b9s/state.toml` holds
-//! the pane layout (`[panes]`), and per kubeconfig context the screen, its
-//! filters and the namespace (`[sessions.<context>]`), plus whether the
-//! first-run tip was shown.
+//! the pane layout (`[panes]`), and per kubeconfig context the screen, the
+//! kind, its filters, the namespace and the selected row
+//! (`[sessions.<context>]`), plus whether the first-run tip was shown.
 //!
 //! Each part is written by reading the file, changing its own table and
 //! writing it back, so the parts never overwrite each other.
@@ -47,6 +47,12 @@ pub struct Session {
     pub resources_filter: String,
     /// The events filter.
     pub events_filter: String,
+    /// The kind shown (`pods`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// The selected row's name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub selected: Option<String>,
 }
 
 /// Read the state file (empty when missing or unreadable).
@@ -84,16 +90,23 @@ impl App {
             tab: Some(self.tab),
             namespace: self.namespace.clone(),
             resources_filter: self.resources.list.filter.value().to_owned(),
-            events_filter: self.events.filter.value().to_owned(),
+            events_filter: self.events.list.filter.value().to_owned(),
+            kind: Some(self.resources.kind.clone()),
+            selected: self
+                .selected_row_name()
+                .or_else(|| self.resources.restore.clone()),
         }
     }
 
     /// Remember where this context is (when state is saved at all).
     pub fn save_session(&mut self) {
         let Some(path) = self.panes.state_file.clone() else {
+            let (key, session) = (self.session_key().to_owned(), self.session());
+            self.sessions.insert(key, session);
             return;
         };
         let (key, session) = (self.session_key().to_owned(), self.session());
+        self.sessions.insert(key.clone(), session.clone());
         update(&path, |file| {
             file.sessions.insert(key, session.clone());
         });
@@ -116,11 +129,16 @@ impl App {
         if let Some(tab) = session.tab {
             self.tab = tab;
         }
-        if self.namespace.is_none() {
+        if !self.namespace_chosen {
             self.namespace.clone_from(&session.namespace);
         }
+        self.namespace_chosen = true;
         self.resources.list.filter.set(&session.resources_filter);
-        self.events.filter.set(&session.events_filter);
+        self.events.list.filter.set(&session.events_filter);
+        if let Some(kind) = &session.kind {
+            self.resources.kind.clone_from(kind);
+        }
+        self.resources.restore.clone_from(&session.selected);
         self.saved_session = Some(session.clone());
     }
 

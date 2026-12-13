@@ -2,7 +2,7 @@
 //!
 //! Adapted from bdag's `update.rs`: the same event routing (keys through the
 //! keymap, the pointer through the panes, then the views' regions), with
-//! b9s's screens and no cluster data yet.
+//! b9s's screens; the cluster's results are applied in `browse`.
 
 use b9s_theme::{Theme, Tone};
 use bmux_tui::event::{Event, MouseButton, MouseEventKind};
@@ -92,6 +92,22 @@ impl App {
             Msg::ConfigReloaded(result) => self.config_reloaded(result),
             Msg::Appearance => self.appearance_changed(),
             Msg::InputError(_) => Update::none(),
+            Msg::Connected {
+                generation,
+                contexts,
+                result,
+            } => self.on_connected(generation, contexts, result),
+            Msg::Feed(update) => {
+                let update = self.on_feed(*update);
+                if self.filter_help_open() {
+                    let pick = self.filter_pick;
+                    self.refresh_filter_help();
+                    self.filter_pick = pick.min(self.filter_help.items.len());
+                }
+                update
+            }
+            Msg::Object { key, result } => self.on_object(&key, result),
+            Msg::ObjectEvents { key, result } => self.on_object_events(&key, result),
         }
     }
 
@@ -102,8 +118,9 @@ impl App {
                 Tone::Warning,
                 "No kubeconfig context: set $KUBECONFIG or ~/.kube/config, or pass --context",
             );
+            return Update::redraw();
         }
-        Update::redraw()
+        self.connect()
     }
 
     /// Advance animations and expire toasts.
@@ -183,14 +200,34 @@ impl App {
             self.refresh_palette();
             return Update::redraw();
         }
-        self.list_mut().rows.selected = 0;
-        Update::redraw()
+        self.refresh_filter_help();
+        self.after_filter_change(false)
     }
 
-    pub(crate) const fn stop_editing(&mut self) {
+    /// The current screen's filter changed: filter its rows again.
+    pub(crate) fn after_filter_change(&mut self, keep: bool) -> Update<Msg> {
+        match self.tab {
+            Screen::Resources => {
+                self.refilter_resources(keep);
+                self.sync_detail().merge(Update::redraw())
+            }
+            Screen::Events => {
+                self.refilter_events(keep);
+                self.events.scroll = 0;
+                Update::redraw()
+            }
+            Screen::PortForwards => {
+                self.list_mut().rows.selected = 0;
+                Update::redraw()
+            }
+        }
+    }
+
+    pub(crate) fn stop_editing(&mut self) {
         self.resources.list.filter_editing = false;
-        self.events.filter_editing = false;
+        self.events.list.filter_editing = false;
         self.port_forwards.filter_editing = false;
+        self.refresh_filter_help();
     }
 
     pub(crate) fn switch_tab(&mut self, screen: Screen) -> Update<Msg> {
@@ -200,7 +237,9 @@ impl App {
         self.tab = screen;
         self.stop_editing();
         self.focus = Focus::List;
-        Update::redraw()
+        self.sync_feeds()
+            .merge(self.sync_detail())
+            .merge(Update::redraw())
     }
 
     pub(crate) fn cycle_focus(&mut self, forward: bool) -> Update<Msg> {
@@ -230,15 +269,33 @@ impl App {
         self.sidebar_rows > 0
     }
 
-    /// Move the focused list's cursor (nothing is listed yet).
+    /// Move the focused list's cursor (or scroll the detail).
     pub(crate) fn move_focused(&mut self, delta: isize) -> Update<Msg> {
         let rows = self.viewport_rows;
         match (self.tab, self.focus) {
             (Screen::Resources, Focus::Sidebar) => {
                 let rows = self.sidebar_rows;
-                self.resources.sidebar.move_by(delta, 0, rows);
+                let len = self.sidebar_items().len();
+                self.resources.sidebar.move_by(delta, len, rows);
             }
-            (_, Focus::Detail) => {}
+            (Screen::Resources, Focus::Detail) => {
+                let scroll = &mut self.resources.detail.scroll;
+                *scroll = scroll.saturating_add_signed(delta.clamp(-100_000, 100_000));
+            }
+            (Screen::Events, Focus::Detail) => {
+                let scroll = &mut self.events.scroll;
+                *scroll = scroll.saturating_add_signed(delta.clamp(-100_000, 100_000));
+            }
+            (Screen::Resources, _) => {
+                let len = self.resources.visible.len();
+                self.resources.list.rows.move_by(delta, len, rows);
+                return self.sync_detail().merge(Update::redraw());
+            }
+            (Screen::Events, _) => {
+                let len = self.events.visible.len();
+                self.events.list.rows.move_by(delta, len, rows);
+                self.events.scroll = 0;
+            }
             _ => self.list_mut().rows.move_by(delta, 0, rows),
         }
         Update::redraw()
@@ -247,8 +304,14 @@ impl App {
     // -- Modals -----------------------------------------------------------
 
     pub(crate) fn open_palette(&mut self) -> Update<Msg> {
+        self.open_palette_with("")
+    }
+
+    /// Open the palette with `text` typed (`ctx `, `ns `).
+    pub(crate) fn open_palette_with(&mut self, text: &str) -> Update<Msg> {
         self.modal = Some(Modal::Palette {
-            query: crate::field::TextField::new("run a command…"),
+            query: crate::field::TextField::new("a kind (po, deploy), ctx, ns, or a command…")
+                .with_value(text),
             items: Vec::new(),
             rows: bmux_tui_components::uniform_list::UniformListState::default(),
         });
@@ -272,9 +335,27 @@ impl App {
         }
     }
 
-    /// Copy the context's name (resources' names once they load).
+    /// What copying copies: the selected row's name (an event's object),
+    /// else the context's name.
+    #[must_use]
+    pub fn copy_text(&self) -> Option<String> {
+        let row = match self.tab {
+            Screen::Resources => self.selected_row_name(),
+            Screen::Events => self.selected_event().map(|e| {
+                format!(
+                    "{}/{}",
+                    e.str_at("/involvedObject/kind").unwrap_or_default(),
+                    e.str_at("/involvedObject/name").unwrap_or_default()
+                )
+            }),
+            Screen::PortForwards => None,
+        };
+        row.or_else(|| self.context_name.clone())
+    }
+
+    /// Copy the selected row's name (or the context's).
     pub(crate) fn yank(&mut self) -> Update<Msg> {
-        let Some(text) = self.context_name.clone() else {
+        let Some(text) = self.copy_text() else {
             return Update::none();
         };
         match crate::outside::copy(&text) {

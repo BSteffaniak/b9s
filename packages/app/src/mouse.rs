@@ -121,7 +121,7 @@ impl App {
                 if self.modal.is_some() {
                     self.modal_click(x, y, double)
                 } else {
-                    self.click(x, y)
+                    self.click(x, y, double)
                 }
             }
             MouseEventKind::Move if matches!(self.modal, Some(Modal::Context(_))) => {
@@ -140,11 +140,24 @@ impl App {
         }
     }
 
-    fn click(&mut self, x: u16, y: u16) -> Update<Msg> {
+    fn click(&mut self, x: u16, y: u16, double: bool) -> Update<Msg> {
         let regions = self.regions.borrow().clone();
+        // The filter helper floats over the panes.
+        if let Some((index, _)) = regions.suggestions.iter().find(|(_, r)| contains(*r, x, y)) {
+            return self.use_suggestion(*index);
+        }
         // Buttons first: some sit inside the filter's clickable stretch.
         if let Some((action, _)) = regions.keys.iter().find(|(_, r)| contains(*r, x, y)) {
             return self.dispatch_action(*action);
+        }
+        if let Some((column, _)) = regions.columns.iter().find(|(_, r)| contains(*r, x, y)) {
+            let column = column.clone();
+            return self.sort_by(&column, None);
+        }
+        if let Some(list) = regions.lists.iter().rev().find(|l| contains(l.rect, x, y))
+            && let Some(index) = row_at(list, y)
+        {
+            return self.pick(list.kind, index, double);
         }
         if let Some(update) = self.field_click(regions.field, x, y) {
             return update;
@@ -274,6 +287,35 @@ impl App {
                     .get(index)
                     .copied();
                 return row.map_or_else(Update::none, |row| self.appearance_contrast(row, None));
+            }
+            ListKind::Table | ListKind::Namespaces | ListKind::Events => {
+                let (focus, rows) = match kind {
+                    ListKind::Namespaces => (crate::state::Focus::Sidebar, self.sidebar_rows),
+                    _ => (crate::state::Focus::List, self.viewport_rows),
+                };
+                self.focus = focus;
+                let update = match kind {
+                    ListKind::Table => {
+                        let len = self.resources.visible.len();
+                        self.resources.list.rows.select(index, len, rows);
+                        self.sync_detail()
+                    }
+                    ListKind::Events => {
+                        let len = self.events.visible.len();
+                        self.events.list.rows.select(index, len, rows);
+                        self.events.scroll = 0;
+                        Update::none()
+                    }
+                    _ => {
+                        let len = self.sidebar_items().len();
+                        self.resources.sidebar.select(index, len, rows);
+                        Update::none()
+                    }
+                };
+                if activate {
+                    return update.merge(self.run_action(Action::Open));
+                }
+                return update.merge(Update::redraw());
             }
             ListKind::Palette | ListKind::Layout => {
                 if let Some(Modal::Palette { rows, .. } | Modal::Layout { rows }) =

@@ -118,10 +118,15 @@ impl App {
                 A::PaneLayout,
                 A::PaneReset,
             ],
-            Place::Pane(Focus::Sidebar) => &[A::Namespace, A::PaneClose, A::PaneLayout],
+            Place::Pane(Focus::Sidebar) => {
+                &[A::Namespace, A::AllNamespaces, A::PaneClose, A::PaneLayout]
+            }
             Place::Pane(_) => &[
                 A::Describe,
                 A::Yaml,
+                A::ObjectEvents,
+                A::SortNext,
+                A::ToggleWide,
                 A::ToggleGraph,
                 A::Filter,
                 A::Refresh,

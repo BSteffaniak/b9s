@@ -1,5 +1,4 @@
-//! Navigation and history, and the cluster actions that wait for the
-//! client.
+//! Navigation and history, and the actions that come in later milestones.
 //!
 //! Adapted from bdag's `nav.rs`: going to a target pushes where you were on
 //! the back stack. The targets are screens until resources load.
@@ -53,13 +52,9 @@ impl App {
         self.go(target)
     }
 
-    /// Say that something needs the cluster, which b9s does not reach yet.
-    // TODO(b9s_kube): run these once the client lands.
-    pub(crate) fn not_connected(&mut self, what: &str) -> Update<Msg> {
-        self.toast(
-            Tone::Info,
-            format!("{what}: not connected yet (b9s reaches the cluster in a later milestone)"),
-        );
+    /// Say that something comes in a later milestone.
+    pub(crate) fn later(&mut self, what: &str) -> Update<Msg> {
+        self.toast(Tone::Info, format!("{what} comes in a later milestone"));
         Update::redraw()
     }
 }

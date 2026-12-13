@@ -1,7 +1,7 @@
  ◆ b9s   staging  ns shop                                                                ○ not connected   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ Namespaces ────────────╮╭ ◇ Resources · shop ───────────────────────┤ ▾ ⤢ ├╮╭ Detail ────────────────────────────────╮
+╭ Namespaces ────────────╮╭ ◇ pods · shop ────────────────────────────┤ ▾ ⤢ ├╮╭ ≡ Detail ──────────────────────────────╮
 │                        ││                                                  ││                                        │
 │                        ││                                                  ││                                        │
 │                        ││                                                  ││                                        │
@@ -13,12 +13,12 @@
 │                        ││                                                  ││                                        │
 │                        ││                                                  ││                                        │
 │                        ││       ╭  Layout  ────────────────────────────────────────╮                                 │
-│           ▦            ││       │  ● Namespaces  shown                             │▐                                │
-│   No namespaces yet    ││       │  ● Detail  shown                                 │▐           ≡                    │
-│                        ││       │  ↺ Reset the layout                              │▐    Nothing selected            │
-│   Namespaces appear    ││       │                                                  │▐                                │
-│   once b9s connects    ││   Reso│  enter  show / hide   esc  close                 │▐t a resource to describe it,    │
-│     to the cluster     ││       ╰──────────────────────────────────────────────────╯▐ts YAML, events and relations   │
+│                        ││       │  ● Namespaces  shown                             │▐                                │
+│           ·            ││       │  ● Detail  shown                                 │▐           ·                    │
+│      Nothing here      ││       │  ↺ Reset the layout                              │▐      Nothing here              │
+│                        ││       │                                                  │▐                                │
+│     Waiting for a      ││       │  enter  show / hide   esc  close                 │▐ Waiting for a context          │
+│        context         ││       ╰──────────────────────────────────────────────────╯▐                                │
 │                        ││        ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀                                │
 │                        ││                                                  ││                                        │
 │                        ││                                                  ││                                        │
@@ -30,7 +30,7 @@
 │                        ││                                                  ││                                        │
 │                        ││                                                  ││                                        │
 │                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
+│                        ││   r  connect                                     ││                                        │
 ╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
  staging · shop                                                                                             theme vault
 

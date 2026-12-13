@@ -23,10 +23,20 @@
 //! keys separated by spaces; a lone uppercase letter means it with shift
 //! (`G` is `shift+g`). `b9s config keys` lists everything.
 //!
-//! Defaults follow k9s where they do not clash with bdag's shell: `d`
-//! describes, `Y` shows YAML (`y` copies, as in bdag), `V` switches to the
-//! graph, `C` switches the context and `N` the namespace (k9s's `:ctx` and
-//! `:ns` work through the palette later).
+//! Defaults follow k9s where they do not clash with bdag's shell:
+//!
+//! * `:` is k9s's command bar: the palette jumps to any kind (`:po`,
+//!   `:deploy`), `:ctx` lists contexts and `:ns` namespaces. `C` and `N`
+//!   open the palette at `ctx ` and `ns `.
+//! * `d` describes, `Y` shows YAML (`y` copies, as in bdag), `E` shows the
+//!   selected object's events (k9s's `e` is edit, kept for writes).
+//! * `0` shows every namespace, as in k9s.
+//! * `o` sorts by the next column and `O` reverses the sort (k9s's
+//!   `shift+<letter>` sorts would take the letters writes and logs need);
+//!   clicking a column header sorts by it.
+//! * `w` toggles the wide columns (`kubectl get -o wide`).
+//! * `r` refreshes now, and retries after an error.
+//! * `V` switches to the graph (a later milestone).
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -212,10 +222,10 @@ actions! {
     Context => Global, "context", "context", "Switch the Kubernetes context", "ctx cluster kubeconfig", true, ["shift+c"];
     Namespace => Global, "namespace", "namespace", "Switch the namespace", "ns scope", true, ["shift+n"];
     Appearance => Global, "appearance", "appearance", "Choose the appearance", "theme colors palette profile contrast", true, ["shift+t"];
-    Refresh => Global, "refresh", "refresh", "Refresh this screen", "reload update", true, ["r"];
+    Refresh => Global, "refresh", "refresh", "Refresh now (reconnect after an error)", "reload update retry", true, ["r"];
     HistoryBack => Global, "back", "back", "Go back", "history previous", true, ["[", "ctrl+o"];
     HistoryForward => Global, "forward", "forward", "Go forward", "history next", true, ["]"];
-    Copy => Global, "copy", "copy", "Copy the name (the context, until resources load)", "yank clipboard", true, ["y"];
+    Copy => Global, "copy", "copy", "Copy the selected name", "yank clipboard", true, ["y"];
     ContextMenu => Global, "context-menu", "menu", "What can be done with the selection (right click)", "actions context right click", false, ["shift+f10"];
     NextPane => Global, "next-pane", "focus", "Focus the next pane", "switch panel", true, ["tab"];
     PreviousPane => Global, "previous-pane", "focus back", "Focus the previous pane", "switch panel", true, ["shift+tab"];
@@ -233,6 +243,7 @@ actions! {
     PaneRight => Global, "pane-right", "focus right", "Focus the pane to the right", "window move", true, ["ctrl+w l"];
     SaveFilter => Global, "save-filter", "save filter", "Save the filter under a label (★)", "favorite bookmark star", true, ["ctrl+s"];
     SavedFilters => Global, "saved-filters", "saved filters", "Apply a saved filter (or save, or delete)", "favorites bookmarks stars", true, ["alt+f"];
+    AllNamespaces => Global, "all-namespaces", "all namespaces", "Show every namespace", "ns scope cluster", true, ["0"];
 
     // Navigation
     Up => Navigation, "up", "up", "Move up", "", false, ["k", "up"];
@@ -252,6 +263,10 @@ actions! {
     ToggleGraph => Resources, "graph", "graph", "Switch between the table and the graph", "view map relations owners", true, ["shift+v"];
     Describe => Resources, "describe", "describe", "Describe the resource", "detail info kubectl describe", true, ["d"];
     Yaml => Resources, "yaml", "yaml", "Show the resource's YAML", "manifest spec kubectl get -o yaml", true, ["shift+y"];
+    ObjectEvents => Resources, "events", "events", "Show the resource's events", "warnings history kubectl events", true, ["shift+e"];
+    SortNext => Resources, "sort", "sort", "Sort by the next column", "order column", true, ["o"];
+    SortReverse => Resources, "sort-reverse", "reverse", "Reverse the sort", "order descending ascending", true, ["shift+o"];
+    ToggleWide => Resources, "wide", "wide", "Show every column (wide) or the default ones", "columns -o wide", true, ["w"];
 
     // Menus
     MenuUp => Menu, "up", "up", "Previous entry", "", false, ["up", "ctrl+p"];

@@ -4,6 +4,10 @@
 ╭ Namespaces│  V            Switch between the table and the graph                                         │───────────╮
 │           │  d            Describe the resource                                                          │           │
 │           │  Y            Show the resource's YAML                                                       │           │
+│           │  E            Show the resource's events                                                     │           │
+│           │  o            Sort by the next column                                                        │           │
+│           │  O            Reverse the sort                                                               │           │
+│           │  w            Show every column (wide) or the default ones                                   │           │
 │           │                                                                                              │           │
 │           │ Menus and pickers ────────────────────────────────────────────────────────────────────────── │           │
 │           │  ^P  ↑        Previous entry                                                                 │           │
@@ -11,14 +15,14 @@
 │           │  pgup         Up a page                                                                      │           │
 │           │  pgdn         Down a page                                                                    │           │
 │           │  enter        Choose the entry                                                               │           │
-│           │  esc          Close                                                                          │           │
+│      Nothi│  esc          Close                                                                          │           │
 │           │                                                                                              │           │
-│           │ Menus without a text box ─────────────────────────────────────────────────────────────────── │           │
-│   No names│  k            Previous entry                                                                 │           │
+│     Waitin│ Menus without a text box ─────────────────────────────────────────────────────────────────── │t          │
+│        con│  k            Previous entry                                                                 │           │
 │           │  j            Next entry                                                                     │           │
-│   Namespac│  space        Toggle the entry                                                               │           │
-│   once b9s│                                                                                              │ibe it,    │
-│     to the│ Confirmations ────────────────────────────────────────────────────────────────────────────── │elations   │
+│           │  space        Toggle the entry                                                               │           │
+│           │                                                                                              │           │
+│           │ Confirmations ────────────────────────────────────────────────────────────────────────────── │           │
 │           │  y  enter     Confirm                                                                        │           │
 │           │  n  q  esc    Cancel                                                                         │           │
 │           │                                                                                              │           │
@@ -26,11 +30,7 @@
 │           │  k  ↑         Scroll up                                                                      │           │
 │           │  j  ↓         Scroll down                                                                    │           │
 │           │  ^U  pgup     Scroll up a page                                                               │           │
-│           │  ^D  space …  Scroll down a page                                                             │           │
-│           │  g  home      Scroll to the top                                                              │           │
-│           │  G  end       Scroll to the bottom                                                           │           │
-│           │  y            Copy the text                                                                  │           │
-│           │   j  scroll   ^D  page   q  close                                                     79/119 │           │
+│           │   j  scroll   ^D  page   q  close                                                     80/124 │           │
 ╰───────────╰──────────────────────────────────────────────────────────────────────────────────────────────╯───────────╯
  staging · shop                                                                                             theme vault
 

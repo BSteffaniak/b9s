@@ -1,24 +1,7 @@
  ◆ b9s   prod · protected  ns all namespaces                                             ○ not connected   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ Namespaces ────────────╮╭ ◇ Resources · all namespaces ─────────────┤ ▾ ⤢ ├╮╭ Detail ────────────────────────────────╮
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│           ▦            ││                                                  ││                                        │
-│   No namespaces yet    ││                        ◇                         ││                   ≡                    │
-│                        ││                 No resources yet                 ││            Nothing selected            │
-│   Namespaces appear    ││                                                  ││                                        │
-│   once b9s connects    ││   Resources will appear here once b9s connects   ││   Select a resource to describe it,    │
-│     to the cluster     ││                  to the cluster                  ││   see its YAML, events and relations   │
+╭ Namespaces ────────────╮╭ ◇ pods · all namespaces ──────────────────┤ ▾ ⤢ ├╮╭ ≡ Detail ──────────────────────────────╮
 │                        ││                                                  ││                                        │
 │                        ││                                                  ││                                        │
 │                        ││                                                  ││                                        │
@@ -31,6 +14,23 @@
 │                        ││                                                  ││                                        │
 │                        ││                                                  ││                                        │
 │                        ││                                                  ││                                        │
+│           ·            ││                                                  ││                   ·                    │
+│      Nothing here      ││                        ○                         ││              Nothing here              │
+│                        ││              Not connected to prod               ││                                        │
+│     Waiting for a      ││                                                  ││         Waiting for a context          │
+│        context         ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││   r  connect                                     ││                                        │
 ╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
  prod · all namespaces                                                                                      theme vault
-  /  filter   enter  detail   d  describe   Y  yaml   V  graph   N  namespace   C  context   :  commands   ?  help
+  /  filter   :  kind   d  describe   Y  yaml   E  events   o  sort   N  namespace   C  context   ?  help

@@ -223,3 +223,84 @@ fn snapshot_layout_menu() {
     let _ = app.on_event(&ch('r'));
     check("layout_menu", &mut app);
 }
+
+#[test]
+fn snapshot_live_pods() {
+    let mut app = app("staging");
+    crate::fixtures::live(&mut app);
+    let _ = screen(&mut app, W, H);
+    let _ = app.on_event(&ch('j'));
+    let _ = app.on_message(crate::msg::Msg::Object {
+        key: "uid-web-7d9f-abcde".to_owned(),
+        result: Ok(Box::new(crate::fixtures::web_pod())),
+    });
+    check("live_pods", &mut app);
+}
+
+#[test]
+fn snapshot_live_yaml() {
+    let mut app = app("staging");
+    crate::fixtures::live(&mut app);
+    let _ = screen(&mut app, W, H);
+    let _ = app.on_event(&ch('j'));
+    let _ = app.on_message(crate::msg::Msg::Object {
+        key: "uid-web-7d9f-abcde".to_owned(),
+        result: Ok(Box::new(crate::fixtures::web_pod())),
+    });
+    let _ = app.on_event(&ch('Y'));
+    check("live_yaml", &mut app);
+}
+
+#[test]
+fn snapshot_live_filter_help() {
+    let mut app = app("staging");
+    crate::fixtures::live(&mut app);
+    let _ = app.on_event(&ch('/'));
+    for c in "!status:".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    check("live_filter_help", &mut app);
+}
+
+#[test]
+fn snapshot_live_events() {
+    let mut app = app("staging");
+    crate::fixtures::live(&mut app);
+    let _ = app.on_event(&ch('2'));
+    crate::fixtures::feed(
+        &mut app,
+        crate::source::Feed::Events,
+        crate::source::Snapshot::Objects(crate::fixtures::events()),
+    );
+    check("live_events", &mut app);
+}
+
+#[test]
+fn snapshot_connect_error() {
+    let mut app = app("staging");
+    let _ = app.connect();
+    let generation = app.cluster.generation;
+    let _ = app.on_message(crate::msg::Msg::Connected {
+        generation,
+        contexts: Vec::new(),
+        result: Err(crate::cluster::ConnectError {
+            message: "exec plugin `example-login` failed (exit status: 1): the session has expired"
+                .to_owned(),
+            hint: "Signing in failed: sign in again with your provider's tools (an expired SSO \
+                   session is the usual cause), then retry"
+                .to_owned(),
+        }),
+    });
+    check("connect_error", &mut app);
+}
+
+#[test]
+fn snapshot_kind_palette() {
+    let mut app = app("staging");
+    crate::fixtures::live(&mut app);
+    let _ = app.on_event(&ch(':'));
+    for c in "dep".chars() {
+        let _ = app.on_event(&ch(c));
+    }
+    check("kind_palette", &mut app);
+}

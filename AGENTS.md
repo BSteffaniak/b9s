@@ -73,8 +73,9 @@ In-house wherever it is not truly necessary to use someone else's code.
 Allowed outside crates: `serde`, `serde_json`, `rustls`, `thiserror`,
 `anyhow`, `clap`, `log`, `toml`. Everything else (YAML, base64, kubeconfig,
 the Kubernetes client, temp dirs in tests) is written here or comes from
-the in-house `bmux_*`, `switchy_*` and `bcode_*` crates. Adding an outside
-crate needs the user's approval. No tokio: async work runs on switchy's
+the in-house `bmux_*`, `switchy_*` and `bcode_*` crates (whatever those
+bring in themselves is fine, e.g. `bmux_syntax_render`'s highlighter). Adding
+an outside crate directly needs the user's approval. No tokio: async work runs on switchy's
 executor through `switchy_http`'s native client.
 
 ## Code Conventions (REQUIRED)

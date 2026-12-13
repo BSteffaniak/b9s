@@ -1,23 +1,7 @@
  ◆ b9s   staging  ns shop                                                                ○ not connected   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ ◇ Resources · shop ───────────────────────────────────────────────────────────────────────────────────────────┤ ▾ ⤡ ├╮
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                          ◇                                                           │
-│                                                   No resources yet                                                   │
-│                                                                                                                      │
-│                             Resources will appear here once b9s connects to the cluster                              │
+╭ ◇ pods · shop ────────────────────────────────────────────────────────────────────────────────────────────────┤ ▾ ⤡ ├╮
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -31,6 +15,22 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
+│                                                          ○                                                           │
+│                                               Not connected to staging                                               │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│   r  connect                                                                                                         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  staging · shop                                                                                             theme vault
-  /  filter   enter  detail   d  describe   Y  yaml   V  graph   N  namespace   C  context   :  commands   ?  help
+  /  filter   :  kind   d  describe   Y  yaml   E  events   o  sort   N  namespace   C  context   ?  help

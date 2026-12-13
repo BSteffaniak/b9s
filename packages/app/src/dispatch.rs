@@ -17,7 +17,7 @@ use bmux_tui_runtime::Update;
 use crate::field::FieldOutcome;
 use crate::keymap::{Action, Resolved, Scope};
 use crate::msg::Msg;
-use crate::state::{App, Focus, Modal, PaletteTarget, Screen, Target};
+use crate::state::{App, DetailTab, Focus, Modal, PaletteTarget, Screen, Target};
 
 /// Whether a stroke types a character (no ctrl or alt).
 const fn printable(stroke: KeyStroke) -> Option<char> {
@@ -192,10 +192,11 @@ impl App {
                 self.modal = Some(Modal::Help { scroll });
                 Update::redraw()
             }
-            Action::Context => self.not_connected("Switching contexts"),
-            Action::Namespace => self.not_connected("Switching namespaces"),
+            Action::Context => self.open_palette_with("ctx "),
+            Action::Namespace => self.open_palette_with("ns "),
+            Action::AllNamespaces => self.set_namespace(None),
             Action::Appearance => self.open_appearance(),
-            Action::Refresh => self.not_connected("Refreshing"),
+            Action::Refresh => self.refresh(),
             Action::HistoryBack => self.go_back(),
             Action::HistoryForward => self.go_forward(),
             Action::Copy => self.yank(),
@@ -221,10 +222,14 @@ impl App {
             }
             Action::PaneLeft => self.focus_pane(-1),
             Action::PaneRight => self.focus_pane(1),
-            // TODO: saved filters (saved_filters.rs, favorites_ui.rs) come
-            // with the resource filter language.
+            // TODO: saving filters from the app (bdag's saved_filters.rs,
+            // favorites_ui.rs); `@label` already expands declared ones.
             Action::SaveFilter | Action::SavedFilters => {
-                self.toast(Tone::Info, "Saved filters come with the resource filter");
+                self.toast(
+                    Tone::Info,
+                    "Saving filters in b9s comes later: declare them under [filters.resources] \
+                     or [filters.events] and use @label",
+                );
                 Update::redraw()
             }
 
@@ -234,9 +239,13 @@ impl App {
             Action::Escape => self.escape(),
 
             // Resources
-            Action::ToggleGraph => self.not_connected("The graph"),
-            Action::Describe => self.not_connected("Describe"),
-            Action::Yaml => self.not_connected("YAML"),
+            Action::ToggleGraph => self.later("The graph"),
+            Action::Describe => self.show_detail(DetailTab::Describe),
+            Action::Yaml => self.show_detail(DetailTab::Yaml),
+            Action::ObjectEvents => self.show_detail(DetailTab::Events),
+            Action::SortNext => self.sort_next(1),
+            Action::SortReverse => self.sort_reverse(),
+            Action::ToggleWide => self.toggle_wide(),
 
             // Dialogs
             Action::MenuUp
@@ -264,7 +273,10 @@ impl App {
             | Action::ContrastReset => self.appearance_action(action),
 
             // Text boxes
-            Action::InputSubmit | Action::FilterNextSuggestion => self.submit_field(),
+            Action::InputSubmit => self.submit_field(),
+            Action::FilterNextSuggestion => self.pick_suggestion(1),
+            Action::FilterPreviousSuggestion => self.pick_suggestion(-1),
+            Action::FilterComplete => self.complete_filter(),
             Action::InputCancel => self.cancel_field(),
             Action::InputLeft
             | Action::InputRight
@@ -280,8 +292,6 @@ impl App {
             // filters come in later milestones).
             Action::ConfirmYes
             | Action::ConfirmNo
-            | Action::FilterComplete
-            | Action::FilterPreviousSuggestion
             | Action::SavedFilterEdit
             | Action::SavedFilterNew
             | Action::SavedFilterDelete
@@ -305,16 +315,20 @@ impl App {
     }
 
     /// Start typing into the current screen's filter.
-    const fn start_filter(&mut self) -> Update<Msg> {
+    fn start_filter(&mut self) -> Update<Msg> {
         self.list_mut().filter_editing = true;
         self.focus = Focus::List;
+        self.refresh_filter_help();
         Update::redraw()
     }
 
-    /// Leave the filter, keeping it.
-    const fn submit_field(&mut self) -> Update<Msg> {
+    /// Leave the filter, keeping it (or use the highlighted suggestion).
+    fn submit_field(&mut self) -> Update<Msg> {
         if self.modal.is_some() {
             return Update::none();
+        }
+        if self.filter_pick > 0 && self.filter_help_open() {
+            return self.use_suggestion(self.filter_pick);
         }
         self.stop_editing();
         Update::redraw()
@@ -338,15 +352,25 @@ impl App {
         self.focus_pane(if right { 1 } else { -1 })
     }
 
-    /// Open what the focused pane has selected (for now: move toward the
-    /// detail).
-    const fn open_focused(&mut self) -> Update<Msg> {
+    /// Open what the focused pane has selected: a namespace, or the
+    /// selected row's detail.
+    fn open_focused(&mut self) -> Update<Msg> {
         match (self.tab, self.focus) {
             (Screen::Resources, Focus::Sidebar) => {
+                let item = self
+                    .sidebar_items()
+                    .get(self.resources.sidebar.selected)
+                    .cloned();
                 self.focus = Focus::List;
-                Update::redraw()
+                item.map_or_else(Update::redraw, |ns| {
+                    self.set_namespace(ns).merge(Update::redraw())
+                })
             }
-            (Screen::Resources | Screen::Events, Focus::List) => {
+            (Screen::Resources, Focus::List) => {
+                let tab = self.resources.detail.tab;
+                self.show_detail(tab)
+            }
+            (Screen::Events, Focus::List) => {
                 self.focus = Focus::Detail;
                 Update::redraw()
             }
@@ -398,6 +422,11 @@ impl App {
                         self.modal = None;
                         match item.map(|i| i.target) {
                             Some(PaletteTarget::Command(command)) => self.run_command(command),
+                            Some(PaletteTarget::Kind(kind)) => self.show_kind(&kind),
+                            Some(PaletteTarget::Context(name)) => self.switch_context(&name),
+                            Some(PaletteTarget::Namespace(ns)) => {
+                                self.set_namespace(ns).merge(Update::redraw())
+                            }
                             None => Update::redraw(),
                         }
                     }
