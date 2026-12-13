@@ -4,6 +4,7 @@
 //! Adapted from bdag's `view/mod.rs`.
 
 mod appearance;
+mod assistant;
 mod chrome;
 mod detail;
 mod events;
@@ -23,6 +24,8 @@ use b9s_theme::{Theme, color};
 use bmux_tui::geometry::Rect;
 use bmux_tui::paint::PaintCx;
 use bmux_tui::style::{Color, Modifier, Style};
+
+pub use screens::ago;
 
 use crate::state::{App, Focus};
 use crate::ui;

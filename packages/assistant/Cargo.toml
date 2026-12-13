@@ -1,0 +1,83 @@
+[package]
+authors.workspace    = true
+categories           = ["command-line-utilities"]
+description          = "b9s's assistant: Bcode conversations with Kubernetes tools"
+edition.workspace    = true
+keywords             = ["kubernetes", "assistant", "llm"]
+license.workspace    = true
+name                 = "b9s_assistant"
+readme.workspace     = true
+repository.workspace = true
+version.workspace    = true
+
+[dependencies]
+b9s_assistant_models = { workspace = true }
+b9s_config_models = { workspace = true }
+b9s_graph = { workspace = true }
+b9s_kube = { workspace = true }
+b9s_logs = { workspace = true }
+b9s_yaml = { workspace = true }
+bcode_bundled_plugins = { workspace = true }
+bcode_session_bridge = { workspace = true }
+bcode_session_bridge_embedded = { workspace = true, optional = true }
+bcode_session_bridge_runtime = { workspace = true }
+log = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = [
+    "io-util",
+    "process",
+    "rt",
+    "sync",
+    "time",
+] }
+# Only its `log` feature is used: Bcode's bridge runtime and daemon report through
+# `tracing`, and without a subscriber those events become `log` records in b9s's log.
+tracing = { workspace = true, features = ["log"] }
+
+[dev-dependencies]
+# Its strict schema check: every tool input must pass it (providers reject
+# the whole turn otherwise).
+b9s_test_support       = { workspace = true }
+bcode_openai_responses = { workspace = true }
+tokio                  = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[package.metadata.cargo-machete]
+# `tracing` is enabled for its `log` feature (see above), not called directly.
+# `bcode_bundled_plugins` is linked for the features below.
+ignored = ["bcode_bundled_plugins", "tracing"]
+
+[features]
+default = ["embedded-bcode", "openai"]
+
+# Host Bcode's daemon inside b9s, for conversations without an installed
+# Bcode (or when `[assistant] runtime = "embedded"`), with Bcode's standard
+# bundled plugins.
+embedded-bcode = [
+    "bcode_bundled_plugins/static-bundled-plugins",
+    "dep:bcode_session_bridge_embedded",
+    "tokio/rt-multi-thread",
+]
+
+# Model provider plugins for the embedded Bcode (an installed Bcode uses its
+# own). `static-bundled-plugins` already includes both; these let a build
+# without `embedded-bcode` defaults pick them explicitly.
+bedrock = ["bcode_bundled_plugins/static-bundled-bedrock-provider-plugin"]
+openai = [
+    "bcode_bundled_plugins/static-bundled-openai-compatible-provider-plugin",
+]
+
+fail-on-warnings = [
+    "b9s_assistant_models/fail-on-warnings",
+    "b9s_config_models/fail-on-warnings",
+    "b9s_graph/fail-on-warnings",
+    "b9s_kube/fail-on-warnings",
+    "b9s_logs/fail-on-warnings",
+    "b9s_yaml/fail-on-warnings",
+    "bcode_bundled_plugins/fail-on-warnings",
+    "bcode_session_bridge/fail-on-warnings",
+    "bcode_session_bridge_embedded?/fail-on-warnings",
+    "bcode_session_bridge_runtime/fail-on-warnings",
+]

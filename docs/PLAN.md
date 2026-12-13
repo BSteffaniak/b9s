@@ -67,6 +67,8 @@ packages/
   config/models/ b9s_config_models  config types
   config/        b9s_config         layered loading
   graph/         b9s_graph          resource index, relations, selection, layout
+  assistant/models/ b9s_assistant_models  the app ⇄ assistant contract
+  assistant/     b9s_assistant      Bcode sessions with b9s's Kubernetes tools
   theme/         b9s_theme          palettes and styles
   app/           b9s_app            the TUI
   cli/           b9s_cli            clap, scriptable commands
@@ -95,7 +97,8 @@ context: `protected`, `read_only`, default namespace, and `extends` naming
 `[profiles.<name>]` (inheritance, cycles and depth by the library's
 `resolve_profile_cached`); `[context."*prod*"]` patterns apply before exact
 names and can only add guards. Plus aliases, `[keys]`, `[ui]` and declared
-filters. Values keep their origin (file, environment, profile) for
+filters, and `[assistant]` with each context's `assistant` access level
+(neither from project files). Values keep their origin (file, environment, profile) for
 `b9s config show --origins` and located errors. State is in the `AppDirs`
 state dir (`~/.local/state/b9s`).
 
@@ -267,6 +270,33 @@ pane, as shells have) is later.
    RBAC (`:rbac`, who can, what can, can I), apply (`:apply`, `b9s
    apply`), the Gateway API in the graph, CronJob logs, compact klog, and
    packaging (the flake's package and app, release binaries).
-9. Later: Helm hooks on rollback and uninstall; kustomize; the bcode
-   assistant; a shared app shell extracted from bdag and
-   b9s; your commands in a terminal pane (`mode = "pane"`).
+8a. ✓ The assistant (`ctrl+k`): Bcode sessions (embedded or installed,
+   through Bcode's session bridge) with b9s's Kubernetes tools, copied from
+   bdag's. Reads go to the cluster through a seam the tests fake; writes go
+   through `actions.rs` (preview with the dry run, b9s's confirmation, the
+   reply), several of the same write in one confirmation. Per-context
+   access (`off`/`read`/`full`, protected contexts `read`), checked in the
+   tools and again in the app. Secret values, revealed Secrets and Helm
+   release contents never reach the model (`<redacted, N bytes>`).
+8b. A shared shell: the panes, keymap, palette, appearance and assistant
+   glue extracted from bdag and b9s into one crate (both copy today).
+8c. Command panes: your commands, and the assistant's `exec_command`, in a
+   terminal pane (`mode = "pane"`).
+8d. The assistant without switching b9s to Tokio. Today Bcode's
+   `bcode_workflow` (through `bcode_bundled_plugins`) and its agent runtime
+   (through the embedded daemon) turn on `switchy`'s `async-tokio`, so with
+   the `assistant` feature switchy runs on its Tokio backend for the whole
+   binary (b9s's client, watches, streams and the TUI runtime included);
+   `--no-default-features` stays on switchy's native runtime. To do: gate
+   that `async-tokio` behind a feature upstream in Bcode, and/or let
+   `switchy_async` host Tokio-backed dependencies from a native host; then
+   confine Tokio to `b9s_assistant` again (its own runtime, awaited through
+   a `JoinHandle`). Also upstream: switchy's Tokio `CancellationToken` lacks
+   `run_until_cancelled` (b9s_kube's port-forward carries a local
+   equivalent). The embedded Bcode also links its whole bundled plugin
+   set, which brings `nvim-rs` (LGPL-3.0, a `deny.toml` exception) and 13
+   advisories (`rsa`, `crypto-bigint`, `curve25519-dalek`, `lopdf`,
+   `libsqlite3-sys`, `zip` 8.6; ignored in `deny.toml` with reasons): pick
+   the plugins explicitly, and drop each ignore once Bcode and sshenv move
+   past it.
+9. Later: Helm hooks on rollback and uninstall; kustomize.

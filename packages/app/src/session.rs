@@ -35,6 +35,8 @@ pub struct StateFile {
     /// Filters saved from the app, shared by every context.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub filters: Vec<crate::saved_filters::StoredFilter>,
+    /// The assistant's model and reasoning effort.
+    pub assistant: crate::assistant_pick::Remembered,
 }
 
 /// Where one context was left.

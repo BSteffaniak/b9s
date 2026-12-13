@@ -88,6 +88,7 @@ fn title(app: &App, pane: PaneId) -> String {
         PaneId::PortForwards => super::forwards::title(app),
         PaneId::Cluster => super::overview::cluster_title(app),
         PaneId::Problems => super::overview::problems_title(app),
+        PaneId::Assistant => "✦ Assistant".to_owned(),
         other => other.name().to_owned(),
     }
 }
@@ -123,6 +124,9 @@ fn detail_title(app: &App) -> String {
 
 /// Paint one pane.
 pub fn pane(app: &mut App, cx: &mut PaintCx<'_, '_>, frame: PaneFrame) {
+    if frame.id == PaneId::Assistant {
+        return super::assistant::render(app, cx, frame.rect);
+    }
     let theme = app.theme;
     let bg = panel_bg(&theme);
     let focused = app.focused_pane() == Some(frame.id);
@@ -149,7 +153,8 @@ pub fn pane(app: &mut App, cx: &mut PaintCx<'_, '_>, frame: PaneFrame) {
         | PaneId::EventDetail
         | PaneId::Logs
         | PaneId::Shell
-        | PaneId::Cluster => {}
+        | PaneId::Cluster
+        | PaneId::Assistant => {}
     }
     if inner.width == 0 || inner.height == 0 {
         return;
@@ -190,6 +195,7 @@ pub fn pane(app: &mut App, cx: &mut PaintCx<'_, '_>, frame: PaneFrame) {
         }
         PaneId::Cluster => super::overview::cluster(app, cx, inner),
         PaneId::Problems => super::overview::problems(app, cx, inner, focused),
+        PaneId::Assistant => {}
     }
 }
 

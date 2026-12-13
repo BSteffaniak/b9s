@@ -180,6 +180,28 @@ impl PortForward {
     }
 }
 
+/// Run `future` unless `stop` is cancelled first (`None` then), as
+/// switchy's own backends' `CancellationToken::run_until_cancelled` does.
+/// switchy's Tokio backend, which b9s runs on while the assistant is built
+/// in, lacks that method; this works on every backend.
+async fn until_cancelled<F: std::future::Future>(
+    stop: &CancellationToken,
+    future: F,
+) -> Option<F::Output> {
+    if stop.is_cancelled() {
+        return None;
+    }
+    let mut future = std::pin::pin!(future);
+    let mut cancelled = std::pin::pin!(stop.cancelled());
+    std::future::poll_fn(move |cx| {
+        if let std::task::Poll::Ready(output) = future.as_mut().poll(cx) {
+            return std::task::Poll::Ready(Some(output));
+        }
+        cancelled.as_mut().poll(cx).map(|()| None)
+    })
+    .await
+}
+
 async fn accept_loop(
     listener: TcpListener,
     client: Client,
@@ -189,7 +211,7 @@ async fn accept_loop(
     stop: CancellationToken,
 ) {
     loop {
-        let Some(accepted) = stop.run_until_cancelled(listener.accept()).await else {
+        let Some(accepted) = until_cancelled(&stop, listener.accept()).await else {
             return;
         };
         let stream = match accepted {
@@ -207,9 +229,11 @@ async fn accept_loop(
         let counters = Arc::clone(&counters);
         let stop = stop.clone();
         switchy_async::task::spawn(async move {
-            let result = stop
-                .run_until_cancelled(Box::pin(forward(&client, &path, port, stream, &counters)))
-                .await;
+            let result = until_cancelled(
+                &stop,
+                Box::pin(forward(&client, &path, port, stream, &counters)),
+            )
+            .await;
             if let Some(Err(message)) = result {
                 counters.error(message);
             }

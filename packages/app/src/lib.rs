@@ -38,18 +38,29 @@
 //!   editor round trip, following rollouts, revealing Secrets.
 //! * [`usercmd`]: your commands (`[commands]`): expanding, confirming,
 //!   running in the background or the foreground.
+//! * [`assistant`], `assistant_backend`, [`assistant_pick`],
+//!   `assistant_host`: the assistant's dock (Bcode conversations with b9s's
+//!   tools, feature `assistant`): its state, what the screen says, the
+//!   model and conversation pickers, and the writes it asks for (through
+//!   [`actions`], with the reply).
 //! * `view`: pure rendering onto a bmux `PaintCx`.
 //! * `program`: the runtime loop, terminal guard, input, tick.
 
 pub mod actions;
 mod ansi;
 pub mod appearance;
+pub mod assistant;
+mod assistant_backend;
+#[cfg(feature = "assistant")]
+pub mod assistant_host;
+pub mod assistant_pick;
 mod browse;
 pub mod cluster;
 pub mod commands;
 pub mod context;
 pub mod describe;
 mod dispatch;
+mod exec_run;
 pub mod favorites_ui;
 pub mod field;
 pub mod filter;
@@ -91,6 +102,48 @@ pub mod writes;
 pub use program::{TuiError, run};
 pub use state::{App, Launch};
 
+/// Stop the in-process Bcode daemon, if one was started (call after the TUI
+/// exits).
+#[cfg(feature = "assistant")]
+pub async fn shutdown() {
+    b9s_assistant::shutdown_embedded(std::time::Duration::from_secs(3)).await;
+}
+
+/// Nothing to stop without the assistant.
+#[cfg(not(feature = "assistant"))]
+#[allow(clippy::unused_async)] // same signature as the assistant build
+pub async fn shutdown() {}
+
+/// Which Bcode the assistant would use (for `b9s doctor`): `installed
+/// (<path>) (why)` or `embedded (why)`; or why there is none.
+///
+/// # Errors
+///
+/// * Why the assistant has no Bcode (off, not built in, none installed)
+pub fn assistant_bcode(
+    config: &b9s_config::AssistantConfig,
+    flag: Option<&str>,
+) -> Result<String, String> {
+    if config.disabled {
+        return Err("off ([assistant] disabled = true)".to_owned());
+    }
+    #[cfg(feature = "assistant")]
+    {
+        b9s_assistant::which_bcode(
+            config.runtime,
+            b9s_assistant::NamedExecutable {
+                flag: flag.map(b9s_assistant::expand_home),
+                configured: config.bcode.as_deref().map(b9s_assistant::expand_home),
+            },
+        )
+    }
+    #[cfg(not(feature = "assistant"))]
+    {
+        let _ = flag;
+        Err("this build has no assistant (feature `assistant`)".to_owned())
+    }
+}
+
 /// Render the app into a plain-text frame (headless; for tests and snapshots).
 #[must_use]
 pub fn render_to_text(app: &mut App, width: u16, height: u16) -> Vec<String> {
@@ -113,6 +166,8 @@ pub fn render_to_text(app: &mut App, width: u16, height: u16) -> Vec<String> {
         .collect()
 }
 
+#[cfg(all(test, feature = "assistant"))]
+mod assistant_tests;
 #[cfg(test)]
 mod command_tests;
 #[cfg(test)]

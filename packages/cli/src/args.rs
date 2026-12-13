@@ -26,6 +26,10 @@ pub struct Cli {
     /// (repeatable; later files win).
     #[arg(short = 'c', long = "config", value_name = "FILE", global = true)]
     pub config: Vec<PathBuf>,
+    /// An installed Bcode for the assistant (over `BCODE_BIN` and
+    /// `[assistant] bcode`).
+    #[arg(long, value_name = "PATH", global = true)]
+    pub bcode: Option<String>,
     /// The command (none opens the TUI).
     #[command(subcommand)]
     pub command: Option<Command>,
@@ -44,7 +48,7 @@ pub enum Command {
         json: bool,
     },
     /// Check each step of reaching the cluster: kubeconfig, sign-in,
-    /// version, discovery.
+    /// version, discovery; and which Bcode the assistant would use.
     Doctor,
     /// List saved filters (declared in configuration and saved in the TUI)
     /// for the context; `@label` uses one in another filter.

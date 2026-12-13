@@ -1,6 +1,23 @@
 [advisories]
 db-path = "~/.cargo/advisory-db"
-ignore  = []
+ignore = [
+    # All of these come from the embedded bcode's dependency tree, not from
+    # b9s's own code. Remove each once bcode / sshenv move past it (tracked
+    # in docs/PLAN.md, milestone 8d).
+    { id = "RUSTSEC-2023-0071", reason = "rsa 0.9 (Marvin) via age/sshenv_vault in bcode; no fixed release" },
+    { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5 via rsa in bcode's tree" },
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.3 AVX-512 backend, via bcode's tree" },
+    { id = "RUSTSEC-2026-0187", reason = "lopdf 0.38 via bcode's tree" },
+    { id = "RUSTSEC-2026-0459", reason = "libsqlite3-sys 0.30 via bcode's tree" },
+    { id = "RUSTSEC-2026-0367", reason = "zip 8.6 via bcode's tree" },
+    { id = "RUSTSEC-2026-0368", reason = "zip 8.6 via bcode's tree" },
+    { id = "RUSTSEC-2026-0369", reason = "zip 8.6 via bcode's tree" },
+    { id = "RUSTSEC-2026-0429", reason = "zip 8.6 via bcode's tree" },
+    { id = "RUSTSEC-2026-0545", reason = "zip 8.6 via bcode's tree" },
+    { id = "RUSTSEC-2026-0546", reason = "zip 8.6 via bcode's tree" },
+    { id = "RUSTSEC-2026-0547", reason = "zip 8.6 via bcode's tree" },
+    { id = "RUSTSEC-2026-0548", reason = "zip 8.6 via bcode's tree" },
+]
 version = 2
 
 [licenses]
@@ -11,14 +28,20 @@ allow = [
     "BSD-3-Clause",
     "BSL-1.0",
     "CDLA-Permissive-2.0",            # webpki-root-certs (Mozilla root CA data, via switchy_http/rustls)
+    "CC0-1.0",                        # notify (Bcode's file watching, via the embedded Bcode)
     "ISC",
     "MIT",
+    "MIT-0",                          # borrow-or-share (via the embedded Bcode)
     "MPL-2.0",
     "Unicode-3.0",
+    "Unicode-DFS-2016",               # ruff_unicode_names2 (Bcode's shell analysis)
     "Zlib",
 ]
 confidence-threshold = 0.8
-version = 2
+# LGPL-3.0 is copyleft, so only for the one crate that needs it: Bcode's
+# Neovim plugin (linked into the embedded Bcode).
+exceptions = [{ crate = "nvim-rs", allow = ["LGPL-3.0"] }]
+version    = 2
 
 [bans]
 multiple-versions = "warn"
@@ -32,5 +55,6 @@ unknown-registry = "deny"
 allow-git = [
     "https://github.com/BSteffaniak/bcode",
     "https://github.com/BSteffaniak/bmux",
+    "https://github.com/BSteffaniak/sshenv",
     "https://github.com/MoosicBox/MoosicBox",
 ]

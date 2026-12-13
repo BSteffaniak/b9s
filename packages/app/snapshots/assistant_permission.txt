@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                              ● v1.31.2   ☰ commands   ✦ ask
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ deployments · shop … ──╮╭ ≡ api ───────────────────╮╭ ✦ Assistant  Deep 2  $0.04┤ ▾ ⤢ × ├╮
+│   all namespaces       ││ NAME    READY    AGE     ││  Describe  YAML  Events  ││                                    │
+│   default              ││ api     1/1      3d      ││                          ││ › why is web crash-looping?        │
+│   kube-system          ││ web     1/1      3d      ││ ⠋ Loading…               ││   ✓ b9s.logs web                   │
+│   payments             ││                          ││                          ││   ✓ b9s.get web-db                 │
+│ ● shop                 ││                          ││                          ││                                    │
+│                        ││                          ││                          ││ web cannot reach its database:     │
+│                        ││                          ││                          ││ DB_HOST points at db.shop but the  │
+│                        ││                          ││                          ││ Service is postgres.               │
+│                        ││                          ││                          ││                                    │
+│                        ││                          ││                          ││ Fix the env var, then restart the  │
+│                        ││                          ││                          ││ rollout.                           │
+│                        ││                          ││                          ││                                    │
+│                        ││                          ││                          ││  ? web.fetch wants to run          │
+│                        ││                          ││                          ││    https://example.com/docs/crashl │
+│                        ││                          ││                          ││    oopbackoff                      │
+│                        ││                          ││                          ││     y  allow   a  always   n  deny │
+│                        ││                          ││                          ││                                    │
+│                        ││                          ││                          ││                                    │
+│                        ││                          ││                          ││                                    │
+│                        ││                          ││                          ││                                    │
+│                        ││                          ││                          ││                                    │
+│                        ││                          ││                          ││                                    │
+│                        ││                          ││                          ││                                    │
+│                        ││                          ││                          ││                                    │
+│                        ││                          ││                          ││                                    │
+│                        ││                          ││                          ││                                    │
+│                        ││                          ││                          ││ ────────────────────────────────── │
+│                        ││                          ││                          ││ › ask about what you see…▏         │
+│                        ││                          ││                          ││ embe…                              │
+╰────────────────────────╯╰──────────────────────────╯╰──────────────────────────╯╰────────────────────────────────────╯
+ staging · shop                                                                                             theme vault
+  y  allow   a  always   n  deny   d  never

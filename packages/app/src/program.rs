@@ -207,6 +207,7 @@ fn render_program(program: &mut B9sProgram, cx: &mut PaintCx<'_, '_>) {
 ///
 /// * [`TuiError::Io`] if the terminal cannot be initialized, drawn, or restored
 pub async fn run(app: App) -> Result<(), TuiError> {
+    crate::tasks::capture_tokio();
     let guard = Arc::new(Mutex::new(Some(TerminalGuard::enter(stdout())?)));
     // Focus reports tell b9s when the window is in the background.
     write_out(FOCUS_ON);

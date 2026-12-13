@@ -398,15 +398,16 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
             query,
             items,
             rows,
-            find,
+            mode,
         } => {
             let w = 100.min(stage.width.saturating_sub(4));
             let h = 18.min(stage.height);
             let area = Rect::new(stage.x + (stage.width - w) / 2, stage.y + 1, w, h);
-            let title = if *find {
-                " Find in the graph "
-            } else {
-                " Commands "
+            let title = match mode {
+                crate::state::PaletteMode::Find => " Find in the graph ",
+                crate::state::PaletteMode::Commands => " Commands ",
+                crate::state::PaletteMode::Models => " Assistant model ",
+                crate::state::PaletteMode::Conversations => " Conversations ",
             };
             let inner = frame(cx, area, &theme, title);
             app.regions.borrow_mut().modal = Some(area);

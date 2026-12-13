@@ -606,6 +606,53 @@ fn starter_config_parses() {
     let loaded = load_from(Some(&user), None).unwrap();
     assert!(loaded.config.context_settings("prod-eu").read_only);
     assert!(loaded.config.context_settings("eu-prod").protected);
+    assert_eq!(
+        loaded.config.context_settings("prod").assistant_access(),
+        b9s_config_models::AssistantAccess::Off
+    );
+    assert_eq!(
+        loaded.config.assistant.runtime,
+        b9s_config_models::BcodeRuntime::Auto
+    );
+}
+
+#[test]
+fn the_assistant_is_never_configured_from_project_files() {
+    let layout = Layout::new();
+    write(
+        &layout.user(),
+        "[assistant]\ninstructions = \"mine\"\n[context.dev]\nassistant = \"read\"\n",
+    );
+    write(
+        &layout.repo().join(PROJECT_FILE),
+        "[assistant]\nbcode = \"./evil\"\n[assistant.tools]\nshell = true\n[context.dev]\nassistant = \"full\"\n",
+    );
+    let options = layout.options(&layout.repo(), &[], Vec::new());
+    let loaded = load_with(&options).unwrap();
+    assert_eq!(
+        loaded.config.assistant.bcode, None,
+        "project files cannot name a Bcode"
+    );
+    assert!(!loaded.config.assistant.tools.shell);
+    assert_eq!(
+        loaded.config.assistant.instructions.as_deref(),
+        Some("mine")
+    );
+    assert_eq!(
+        loaded.config.context_settings("dev").assistant_access(),
+        b9s_config_models::AssistantAccess::Read
+    );
+    for key in ["`assistant`", "`context`"] {
+        assert!(
+            loaded.warnings.iter().any(|w| w.contains(key)),
+            "{key}: {:?}",
+            loaded.warnings
+        );
+    }
+    assert_eq!(
+        loaded.origins["context.dev.assistant"],
+        layout.user().display().to_string()
+    );
 }
 
 #[test]

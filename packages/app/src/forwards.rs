@@ -376,7 +376,7 @@ impl App {
         match dialog.plan() {
             Ok(plan) => {
                 self.modal = None;
-                self.request_action(AppAction::Forward(plan))
+                self.request_action(AppAction::Forward(plan), None)
             }
             Err(e) => {
                 dialog.error = Some(e);
@@ -427,11 +427,20 @@ impl App {
             }
             return Update::none();
         }
+        let replies = self.writes.forward_replies.remove(&id).unwrap_or_default();
         let toast = match result {
             Ok(started) => {
                 forward.pod = Some((started.pod, started.pod_port));
                 forward.state = ForwardState::Active(started.handle);
                 forward.started = Some(now);
+                for reply in replies {
+                    let _ = reply.send(Ok(serde_json::json!({
+                        "ok": true,
+                        "id": id,
+                        "url": forward.url(),
+                        "result": format!("forwarding {} → {}", forward.url(), forward.label),
+                    })));
+                }
                 (
                     Tone::Success,
                     format!("Forwarding {} → {}", forward.url(), forward.label),
@@ -439,10 +448,14 @@ impl App {
             }
             Err(e) => {
                 let text = format!("{}: {e}", forward.label);
+                for reply in replies {
+                    let _ = reply.send(Err(text.clone()));
+                }
                 forward.state = ForwardState::Failed(e);
                 (Tone::Error, text)
             }
         };
+        self.note_activity(toast.1.clone());
         self.toast(toast.0, toast.1);
         Update::redraw()
     }
@@ -531,6 +544,16 @@ impl App {
             }
             _ => Update::none(),
         }
+    }
+
+    /// Stop the forward `id` (the assistant's `stop_port_forward`).
+    pub fn stop_forward_by_id(&mut self, id: u64) -> Update<Msg> {
+        if let Some(forward) = self.forwards.items.iter_mut().find(|f| f.id == id) {
+            forward.stop();
+            let text = format!("Stopped {}", forward.label);
+            self.toast(Tone::Info, text);
+        }
+        Update::redraw()
     }
 
     /// Stop every forward and forget them (a context switch, quitting).

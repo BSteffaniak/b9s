@@ -1197,10 +1197,13 @@ impl App {
         };
         let (targets, notes) = uninstall_targets(detail, &self.cluster.resources);
         let release = detail.release.label();
-        self.request_action(AppAction::Write(Write {
-            kind: WriteKind::Uninstall { release, notes },
-            targets,
-        }))
+        self.request_action(
+            AppAction::Write(Write {
+                kind: WriteKind::Uninstall { release, notes },
+                targets,
+            }),
+            None,
+        )
     }
 
     /// Choose the revision to roll the loaded release back to.
@@ -1249,10 +1252,13 @@ impl App {
             return Update::none();
         };
         match rollback_plan(detail, to, &self.cluster.resources, now) {
-            Ok(plan) => self.request_action(AppAction::Write(Write {
-                kind: WriteKind::Rollback(Box::new(plan)),
-                targets: Vec::new(),
-            })),
+            Ok(plan) => self.request_action(
+                AppAction::Write(Write {
+                    kind: WriteKind::Rollback(Box::new(plan)),
+                    targets: Vec::new(),
+                }),
+                None,
+            ),
             Err(why) => {
                 self.toast(Tone::Warning, why);
                 Update::redraw()

@@ -144,6 +144,8 @@ pub struct Writes {
     pub edit_dir: Option<PathBuf>,
     /// The last background command's title and output.
     pub last_output: Option<(String, Vec<String>)>,
+    /// The assistant's calls waiting for a forward to start, by its id.
+    pub forward_replies: BTreeMap<u64, Vec<b9s_assistant_models::Reply>>,
 }
 
 /// Whether `action` applies to `target`.
@@ -302,7 +304,7 @@ impl App {
 
     /// Preview and confirm a write.
     fn request_write(&mut self, kind: WriteKind, targets: Vec<Target>) -> Update<Msg> {
-        self.request_action(AppAction::Write(Write { kind, targets }))
+        self.request_action(AppAction::Write(Write { kind, targets }), None)
     }
 
     /// A write action's key.
@@ -682,8 +684,15 @@ impl App {
     // -- Results --------------------------------------------------------------
 
     /// Carry a confirmed write out.
-    pub(crate) fn start_write(&mut self, write: Write) -> Update<Msg> {
+    pub(crate) fn start_write(
+        &mut self,
+        write: Write,
+        replies: Vec<b9s_assistant_models::Reply>,
+    ) -> Update<Msg> {
         let Some(api) = self.write_api() else {
+            for reply in replies {
+                let _ = reply.send(Err("not connected".to_owned()));
+            }
             self.toast(Tone::Warning, "not connected");
             return Update::redraw();
         };
@@ -693,14 +702,48 @@ impl App {
             Some(Msg::Written {
                 write: Box::new(write),
                 outcomes,
+                replies,
             })
         }))
     }
 
-    /// A write finished: sum it up, list failures, follow what it started.
-    pub fn on_written(&mut self, write: &Write, outcomes: Vec<Outcome>) -> Update<Msg> {
+    /// A write finished: sum it up, list failures, follow what it started,
+    /// and tell the assistant when it asked.
+    pub fn on_written(
+        &mut self,
+        write: &Write,
+        outcomes: Vec<Outcome>,
+        replies: Vec<b9s_assistant_models::Reply>,
+    ) -> Update<Msg> {
         let total = outcomes.len();
         let failed: Vec<&Outcome> = outcomes.iter().filter(|o| o.result.is_err()).collect();
+        let summary: Vec<String> = outcomes
+            .iter()
+            .map(|o| match &o.result {
+                Ok(text) => format!("{}: {text}", o.label),
+                Err(e) => format!("{}: failed: {e}", o.label),
+            })
+            .collect();
+        self.note_activity(format!(
+            "{} → {}",
+            write.title(),
+            if failed.is_empty() {
+                "done".to_owned()
+            } else {
+                format!("{} of {total} failed", failed.len())
+            }
+        ));
+        for reply in replies {
+            let _ = reply.send(if failed.is_empty() {
+                Ok(serde_json::json!({ "ok": true, "result": summary }))
+            } else {
+                Err(format!(
+                    "{} of {total} failed: {}",
+                    failed.len(),
+                    summary.join("; ")
+                ))
+            });
+        }
         if matches!(write.kind, WriteKind::Edit(_))
             && outcomes.iter().any(|o| o.conflict)
             && let Some(target) = write.targets.first().cloned()
@@ -712,7 +755,7 @@ impl App {
                     target.label()
                 ),
             );
-            return self.request_action(AppAction::Reopen(target));
+            return self.request_action(AppAction::Reopen(target), None);
         }
         match (failed.len(), outcomes.as_slice()) {
             (0, [one]) => {
@@ -894,10 +937,13 @@ impl App {
             self.toast(Tone::Info, "Reveal works on Secrets: select one");
             return Update::redraw();
         };
-        self.request_action(AppAction::Reveal {
-            key: target.key,
-            name: format!("secret/{}", target.name),
-        })
+        self.request_action(
+            AppAction::Reveal {
+                key: target.key,
+                name: format!("secret/{}", target.name),
+            },
+            None,
+        )
     }
 
     /// Show the Secret's values (the detail's YAML) for a while.
@@ -925,7 +971,7 @@ impl App {
         let name = self
             .detail_target()
             .map_or_else(|| "the Secret".to_owned(), |t| format!("secret/{}", t.name));
-        self.request_action(AppAction::CopySecret { name })
+        self.request_action(AppAction::CopySecret { name }, None)
     }
 
     /// Copy the revealed Secret's values (`key=value` lines).

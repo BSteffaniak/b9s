@@ -89,10 +89,18 @@ pub fn launch(context: &str) -> Launch {
 
 /// An app on `context`.
 pub fn app(context: &str) -> App {
-    App::new(launch(context))
+    let mut app = App::new(launch(context));
+    // The same frames and palette with or without the assistant built in.
+    app.assistant.status = crate::assistant::Status::Off("frames".to_owned());
+    app
 }
 
 pub fn screen(app: &mut App, w: u16, h: u16) -> String {
+    // The same frame with or without the assistant built in (its header
+    // button shows only when it is on).
+    if app.assistant.status == crate::assistant::Status::Idle {
+        app.assistant.status = crate::assistant::Status::Off("frames".to_owned());
+    }
     render_to_text(app, w, h).join("\n")
 }
 

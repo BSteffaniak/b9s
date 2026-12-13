@@ -104,8 +104,17 @@ pub fn header(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         ));
     }
     right.extend(reach(app));
-    let button = " ☰ commands ";
-    let button_w = ui::width_of(button) + 1;
+    // Buttons at the far right: the palette, then the assistant.
+    let mut buttons: Vec<(Action, String)> = vec![(Action::Palette, " ☰ commands ".to_owned())];
+    if !matches!(app.assistant.status, crate::assistant::Status::Off(_)) {
+        let key = app
+            .keymap
+            .key(Action::Assistant)
+            .filter(|_| !app.assistant.open)
+            .map_or_else(String::new, |k| format!("{k} "));
+        buttons.push((Action::Assistant, format!(" ✦ ask {key}")));
+    }
+    let button_w: u16 = buttons.iter().map(|(_, t)| ui::width_of(t) + 1).sum();
     let right = Line::from_spans(right);
     let rw = ui::line_width(&right);
     if rw + button_w + x < top.right() {
@@ -125,10 +134,13 @@ pub fn header(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         }
     }
     if button_w + x < top.right() {
-        let bx = top.right() - button_w;
-        let w = ui::width_of(button);
-        ui::put_str(cx, bx, top.y, w, button, theme.key());
-        press(app, cx, Action::Palette, Rect::new(bx, top.y, w, 1));
+        let mut bx = top.right() - button_w;
+        for (action, text) in &buttons {
+            let w = ui::width_of(text);
+            ui::put_str(cx, bx, top.y, w, text, theme.key());
+            press(app, cx, *action, Rect::new(bx, top.y, w, 1));
+            bx += w + 1;
+        }
     }
 
     // Tabs.
@@ -623,6 +635,31 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     }
     let actions: Vec<(A, &str)> = if app.modal.is_some() {
         Vec::new()
+    } else if app.assistant_typing() {
+        if app.assistant.pending_permission().is_some() {
+            vec![
+                (A::PermissionAllow, "allow"),
+                (A::PermissionAlways, "always"),
+                (A::PermissionDeny, "deny"),
+                (A::PermissionNever, "never"),
+            ]
+        } else {
+            vec![
+                (A::AssistantSend, "send"),
+                (
+                    A::AssistantEscape,
+                    if app.assistant.busy() {
+                        "stop"
+                    } else {
+                        "leave"
+                    },
+                ),
+                (A::AssistantNew, "new"),
+                (A::AssistantHistory, "history"),
+                (A::AssistantModel, "model"),
+                (A::AssistantScrollUp, "scroll"),
+            ]
+        }
     } else if app.log_searching() {
         vec![
             (A::InputSubmit, "done"),

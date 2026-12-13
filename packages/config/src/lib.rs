@@ -66,9 +66,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub use b9s_config_models::{
-    ColorMode, CommandMode, Config, ContextSettings, DeclaredFilters, FilterScreen, GlyphMode,
-    LogFormatKind, LogFormatRule, LogsConfig, ProtectedPolicy, SavedFilter, UiConfig, UserCommand,
-    WrapMode, commands, filters, glob_matches, is_pattern,
+    AssistantAccess, AssistantConfig, AssistantTools, BcodeRuntime, ColorMode, CommandMode, Config,
+    ContextSettings, DeclaredFilters, FilterScreen, GlyphMode, LogFormatKind, LogFormatRule,
+    LogsConfig, ProtectedPolicy, SavedFilter, UiConfig, UserCommand, WrapMode, commands, filters,
+    glob_matches, is_pattern,
 };
 pub use bmux_config_composition::{AppDirs, Platform};
 use bmux_config_composition::{
@@ -833,6 +834,7 @@ pub const fn starter_config() -> &'static str {
 # protected = true   # writes need the context name typed
 # read_only = true   # refuse every write
 # namespace = "shop" # open in this namespace
+# assistant = "off"  # the assistant: "off", "read" or "full" (protected: "read" unless set)
 
 # Profiles: settings several contexts share. A profile may extend others.
 # [profiles.guarded]
@@ -848,6 +850,22 @@ pub const fn starter_config() -> &'static str {
 # the exact entry, and a guard a pattern turns on stays on.
 # [context."*prod*"]
 # protected = true
+
+# The assistant (ctrl+k): Bcode conversations with b9s's Kubernetes tools.
+# Reads go straight to the cluster (Secret values never reach the model);
+# writes always open b9s's confirmation. Not read from project files.
+# [assistant]
+# disabled = false
+# runtime = "auto"             # "auto", "installed" or "embedded"
+# bcode = "~/bin/bcode"        # an installed Bcode (else --bcode or BCODE_BIN)
+# instructions = "Namespaces ending in -canary take 5% of traffic."
+# instructions_file = "~/notes/clusters.md"
+# [assistant.tools]            # Bcode's own tools beside b9s's
+# file_reads = true
+# file_writes = false
+# shell = false                # kubectl in a shell would skip b9s's confirmations
+# web = true
+# extra = []                   # more Bcode tools by name
 
 # Extra names for kinds in the palette (short names like `po` always work).
 # [aliases]

@@ -44,6 +44,9 @@
             "x86_64-unknown-linux-gnu"
             "aarch64-unknown-linux-gnu"
             "x86_64-pc-windows-msvc"
+            # The embedded Bcode links bmux_mermaid_render, whose build script
+            # compiles a wasm guest (as in bdag).
+            "wasm32-unknown-unknown"
           ];
         };
 
@@ -77,8 +80,9 @@
           # an upstream crate, set its hash to `pkgs.lib.fakeHash` and paste
           # the hash `nix build` reports.
           outputHashes = {
-            "bcode_config_layers-0.0.1-alpha.0" = "sha256-w9fKKFMrlCedTQchMK9MYFVaTdVYWuR9OWHEWnDWDQ4=";
+            "bcode_config_layers-0.0.1-alpha.0" = "sha256-YBjuUW7+MSBVjuFOP+eMkl5Zj0cv16aeMgIbOjBIdTs=";
             "bmux_arrange-0.0.1-alpha.4" = "sha256-MGfqF8qm6hgDa0KjPZ9FZslUt5dxc5bftHDCcL7bI8k=";
+            "sshenv_vault-0.0.1-alpha.6" = "sha256-NS/jhIlz2wHLe1nkIANG4QACuNN12RBKd7b8+IF1x78=";
             "switchy_async-0.5.0" = "sha256-rKQ2So6B88xcxq3Nx7sjhY9sM8U/xMRypmyHGPgCMSQ=";
           };
         };
@@ -160,6 +164,41 @@
               done
             '';
 
+        # bmux_mermaid_render's build script compiles a wasm guest with a nested
+        # Cargo build that needs the network. As its packaging notes describe,
+        # build the guest separately from the vendored crate sources and hand
+        # the module to the main build through BMUX_MERMAID_WASM_PATH (as in bdag).
+        mermaidGuest =
+          let
+            render = "${cargoDeps}/bmux_mermaid_render-${lockedVersion "bmux_mermaid_render"}";
+            fonts = "${cargoDeps}/bmux_fonts-${lockedVersion "bmux_fonts"}";
+          in
+          rustPlatform.buildRustPackage {
+            pname = "bmux-mermaid-guest";
+            version = lockedVersion "bmux_mermaid_render";
+            src = pkgs.runCommand "bmux-mermaid-guest-src" { } ''
+              mkdir -p $out/src
+              cp ${render}/guest/Cargo.toml.in $out/Cargo.toml
+              cp ${render}/guest/Cargo.lock.in $out/Cargo.lock
+              cp ${render}/guest/src/lib.rs $out/src/lib.rs
+              cp ${fonts}/assets/diagram/BmuxDiagram-Regular.ttf $out/
+            '';
+            # Changes only when bmux changes the guest's Cargo.lock.in.
+            cargoHash = "sha256-xphvAMwUKgPyR343JVzDCEBwS3JocedYzLwHSACMvt4=";
+            buildPhase = ''
+              runHook preBuild
+              cargo build --frozen --release --target wasm32-unknown-unknown
+              runHook postBuild
+            '';
+            installPhase = ''
+              runHook preInstall
+              install -Dm644 target/wasm32-unknown-unknown/release/bmux_mermaid_guest.wasm \
+                $out/bmux_mermaid_guest.wasm
+              runHook postInstall
+            '';
+            doCheck = false;
+          };
+
         b9s = rustPlatform.buildRustPackage {
           pname = "b9s";
           version = lockedVersion "b9s";
@@ -200,6 +239,7 @@
             zlib
             zstd
           ];
+          env.BMUX_MERMAID_WASM_PATH = "${mermaidGuest}/bmux_mermaid_guest.wasm";
           # CI runs the workspace tests in the dev shell.
           doCheck = false;
           meta = {

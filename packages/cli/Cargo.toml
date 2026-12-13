@@ -28,7 +28,10 @@ switchy_async = { workspace = true, features = ["native"] }
 b9s_test_support = { workspace = true }
 
 [features]
-default = []
+default = ["assistant"]
+
+# The docked Bcode assistant.
+assistant = ["b9s_app/assistant"]
 
 fail-on-warnings = [
     "b9s_app/fail-on-warnings",

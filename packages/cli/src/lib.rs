@@ -114,8 +114,12 @@ async fn tui(
         appearance,
         panes: Some(b9s_app::panes::Panes::load()),
         config_source: Some(options),
+        bcode: cli.bcode.clone(),
     };
     let app = b9s_app::App::new(launch);
-    Box::pin(b9s_app::run(app)).await?;
+    let result = Box::pin(b9s_app::run(app)).await;
+    // Stop the embedded Bcode (if it started) once the TUI is gone.
+    b9s_app::shutdown().await;
+    result?;
     Ok(())
 }

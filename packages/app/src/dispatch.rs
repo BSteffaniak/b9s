@@ -74,6 +74,13 @@ impl App {
                 scopes.extend([Scope::Filter, Scope::FilterEditor, Scope::Input]);
             }
             Some(Modal::FilterEditor(_)) => scopes.extend([Scope::FilterEditor, Scope::Input]),
+            None if self.focus == Focus::Assistant && self.assistant.open => {
+                if self.assistant.pending_permission().is_some() {
+                    scopes.extend([Scope::Permission, Scope::Global]);
+                } else {
+                    scopes.extend([Scope::Assistant, Scope::Input, Scope::Global]);
+                }
+            }
             None if self.log_searching() => {
                 scopes.extend([Scope::Filter, Scope::Input, Scope::Global]);
             }
@@ -132,7 +139,10 @@ impl App {
             ) => true,
             Some(Modal::Confirm(confirm)) => confirm.typed.is_some(),
             Some(_) => false,
-            None => self.editing(),
+            None => {
+                self.editing()
+                    || (self.assistant_typing() && self.assistant.pending_permission().is_none())
+            }
         }
     }
 
@@ -266,6 +276,23 @@ impl App {
             Action::CommandOutput => self.show_command_output(),
             Action::WhoCan | Action::WhatCan | Action::CanI => self.rbac_action(action),
             Action::Apply => self.open_palette_with("apply "),
+            Action::Assistant => self.toggle_assistant(),
+            Action::AssistantSend
+            | Action::AssistantEscape
+            | Action::AssistantNew
+            | Action::AssistantHistory
+            | Action::AssistantModel
+            | Action::AssistantEffort
+            | Action::AssistantThinking
+            | Action::AssistantOpen
+            | Action::AssistantWider
+            | Action::AssistantNarrower
+            | Action::AssistantScrollUp
+            | Action::AssistantScrollDown
+            | Action::PermissionAllow
+            | Action::PermissionAlways
+            | Action::PermissionDeny
+            | Action::PermissionNever => self.assistant_action(action),
             Action::HelmHistory
             | Action::HelmValues
             | Action::HelmManifest
@@ -486,6 +513,8 @@ impl App {
             | Action::ListMenuToggle
             | Action::MenuConfirm
             | Action::MenuClose => self.menu_action(action),
+            Action::MenuDelete => self.delete_highlighted_conversation(),
+            Action::MenuEffort => self.picker_effort(),
             Action::ScrollUp
             | Action::ScrollDown
             | Action::ScrollPageUp
@@ -697,6 +726,9 @@ impl App {
                             }
                             Some(PaletteTarget::Node(key)) => self.go_to_node(key),
                             Some(PaletteTarget::Apply(path)) => self.load_apply(&path),
+                            Some(PaletteTarget::Model(index)) => self.choose_model(index),
+                            Some(PaletteTarget::Conversation(id)) => self.assistant_open(id),
+                            Some(PaletteTarget::NewConversation) => self.assistant_new(),
                             None => Update::redraw(),
                         }
                     }
@@ -815,5 +847,71 @@ impl App {
         };
         crate::update::step_cursor(scroll, delta, len);
         Update::redraw()
+    }
+}
+
+impl App {
+    /// The assistant dock's actions (copied from bdag's `dispatch.rs`).
+    fn assistant_action(&mut self, action: Action) -> Update<Msg> {
+        if let Some(request_id) = self.assistant.pending_permission() {
+            let answer = match action {
+                Action::PermissionAllow => Some((true, false)),
+                Action::PermissionAlways => Some((true, true)),
+                Action::PermissionDeny => Some((false, false)),
+                Action::PermissionNever => Some((false, true)),
+                _ => None,
+            };
+            return answer.map_or_else(Update::none, |(approve, remember)| {
+                self.assistant_resolve(request_id, approve, remember)
+            });
+        }
+        match action {
+            Action::AssistantSend => {
+                let text = self.assistant.composer.value().trim().to_owned();
+                if text.is_empty() {
+                    return Update::none();
+                }
+                self.assistant.composer.clear();
+                self.assistant.scroll = 0;
+                self.assistant_submit(text)
+            }
+            Action::AssistantEscape => {
+                if self.assistant.busy() && self.assistant.composer.is_empty() {
+                    return self.assistant_cancel();
+                }
+                self.focus = Focus::List;
+                Update::redraw()
+            }
+            Action::AssistantNew => self.assistant_new(),
+            Action::AssistantHistory => self.assistant_history(),
+            Action::AssistantModel => self.open_model_picker(),
+            Action::AssistantEffort => self.cycle_effort(),
+            Action::AssistantThinking => {
+                self.assistant.show_reasoning = !self.assistant.show_reasoning;
+                self.assistant.reasoning_open.clear();
+                Update::redraw()
+            }
+            Action::AssistantOpen => {
+                let id = self.assistant.composer.take();
+                self.assistant_open(id.trim().to_owned())
+            }
+            Action::AssistantWider => {
+                self.assistant.width = self.assistant.width.saturating_add(4).min(140);
+                Update::redraw()
+            }
+            Action::AssistantNarrower => {
+                self.assistant.width = self.assistant.width.saturating_sub(4).max(36);
+                Update::redraw()
+            }
+            Action::AssistantScrollUp => {
+                self.assistant.scroll += 10;
+                Update::redraw()
+            }
+            Action::AssistantScrollDown => {
+                self.assistant.scroll = self.assistant.scroll.saturating_sub(10);
+                Update::redraw()
+            }
+            _ => Update::none(),
+        }
     }
 }

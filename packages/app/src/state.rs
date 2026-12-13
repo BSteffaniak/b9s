@@ -87,6 +87,8 @@ pub enum Focus {
     /// The shell sessions popped out into their own pane (or, from
     /// [`App::keys_focus`], the detail pane's Shell tab with a session).
     Shell,
+    /// The assistant's dock.
+    Assistant,
 }
 
 /// A screen's list: its filter and rows.
@@ -420,6 +422,26 @@ pub enum PaletteTarget {
         /// Its label.
         label: String,
     },
+    /// Use an assistant model (`None`: Bcode's default).
+    Model(Option<usize>),
+    /// Open a saved conversation.
+    Conversation(String),
+    /// Start a new conversation.
+    NewConversation,
+}
+
+/// What the palette lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PaletteMode {
+    /// Kinds, contexts, namespaces and commands.
+    #[default]
+    Commands,
+    /// Objects in the graph, to go to.
+    Find,
+    /// The assistant's models.
+    Models,
+    /// The assistant's saved conversations.
+    Conversations,
 }
 
 /// A modal overlay.
@@ -438,8 +460,8 @@ pub enum Modal {
         items: Vec<PaletteItem>,
         /// Selection.
         rows: UniformListState,
-        /// Finding an object in the graph rather than running a command.
-        find: bool,
+        /// What it lists.
+        mode: PaletteMode,
     },
     /// The appearance picker.
     Appearance(Box<crate::appearance::Picker>),
@@ -560,6 +582,8 @@ pub struct Regions {
     pub graph: Option<Rect>,
     /// Logs bodies (a click picks a line, a double click expands it).
     pub logs: Vec<(crate::logs::LogsSlot, Rect)>,
+    /// The assistant's reasoning folds (transcript item index).
+    pub reasoning: Vec<(usize, Rect)>,
 }
 
 /// Where a text box's text was drawn.
@@ -606,6 +630,8 @@ pub struct Launch {
     /// Where the config came from, to reload it when it changes (`None`:
     /// not watched).
     pub config_source: Option<b9s_config::LoadOptions>,
+    /// `--bcode`: an installed Bcode for the assistant.
+    pub bcode: Option<String>,
 }
 
 /// The whole application.
@@ -712,6 +738,12 @@ pub struct App {
     pub editor: Option<String>,
     /// What writes left running: followed rollouts, a revealed Secret.
     pub writes: crate::write_ui::Writes,
+    /// The assistant's dock.
+    pub assistant: crate::assistant::Panel,
+    /// `--bcode`, for the assistant.
+    pub launch_bcode: Option<String>,
+    /// What the user did this session, newest first (for the assistant).
+    pub activity: VecDeque<(b9s_kube::models::Timestamp, String)>,
 }
 
 impl App {
@@ -736,7 +768,11 @@ impl App {
             });
         let namespace_chosen = launch.namespace.is_some() || context.namespace.is_some();
         let namespace = launch.namespace.or_else(|| context.namespace.clone());
+        let assistant = crate::assistant::Panel::new(&launch.config);
         let mut app = Self {
+            assistant,
+            launch_bcode: launch.bcode,
+            activity: VecDeque::new(),
             config: launch.config,
             context_name: launch.context,
             context,
@@ -798,6 +834,7 @@ impl App {
         if let Some(path) = app.panes.state_file.clone() {
             let file = crate::session::read(&path);
             app.saved_filters.clone_from(&file.filters);
+            app.assistant.remembered.clone_from(&file.assistant);
             if let Some(session) = file.sessions.get(app.session_key()) {
                 app.restore_session(session);
             }

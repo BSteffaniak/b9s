@@ -18,6 +18,9 @@ path = "src/main.rs"
 b9s_cli = { workspace = true }
 
 [features]
-default = []
+default = ["assistant"]
+
+# The docked Bcode assistant.
+assistant = ["b9s_cli/assistant"]
 
 fail-on-warnings = ["b9s_cli/fail-on-warnings"]

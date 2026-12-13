@@ -348,13 +348,16 @@ impl App {
             SessionKind::Exec => self.config.ui.shell.clone(),
             SessionKind::Attach => Vec::new(),
         };
-        self.request_action(AppAction::Session(ExecPlan {
-            kind,
-            namespace,
-            pod,
-            container,
-            command,
-        }))
+        self.request_action(
+            AppAction::Session(ExecPlan {
+                kind,
+                namespace,
+                pod,
+                container,
+                command,
+            }),
+            None,
+        )
     }
 
     /// Start a session (confirmed).
@@ -542,7 +545,7 @@ impl App {
                         ..ShellPane::default()
                     });
                 }
-                return close.merge(self.request_action(AppAction::Session(plan)));
+                return close.merge(self.request_action(AppAction::Session(plan), None));
             }
             Action::ShellClose => return self.close_session(index),
             Action::ShellPopOut => return self.pop_session(index),

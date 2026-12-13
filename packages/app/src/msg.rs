@@ -104,6 +104,8 @@ pub enum Msg {
         write: Box<crate::writes::Write>,
         /// How each target went.
         outcomes: Vec<crate::writes::Outcome>,
+        /// The assistant's calls waiting for it.
+        replies: Vec<b9s_assistant_models::Reply>,
     },
     /// A followed workload (or Job) as it is now (`None`: gone).
     Followed {
@@ -161,5 +163,27 @@ pub enum Msg {
         path: String,
         /// The objects, or why not.
         result: Result<Vec<crate::writes::Target>, String>,
+    },
+    /// The assistant reported something.
+    Assistant(b9s_assistant_models::AssistantEvent),
+    /// Attaching the assistant finished.
+    #[cfg(feature = "assistant")]
+    AssistantAttached(Result<b9s_assistant::Assistant, String>),
+    /// An action the assistant asked for is ready to preview or confirm.
+    #[cfg(feature = "assistant")]
+    AssistantPrepared {
+        /// Perform it (else preview it).
+        act: bool,
+        /// b9s's action, or why not.
+        prepared: Result<Box<crate::assistant_host::Prepared>, String>,
+        /// Where the answer goes.
+        reply: b9s_assistant_models::Reply,
+    },
+    /// A command the assistant ran in a container finished.
+    Executed {
+        /// What ran.
+        label: String,
+        /// Its exit code, or why it could not run.
+        result: Result<Option<i32>, String>,
     },
 }

@@ -75,6 +75,9 @@ pub struct FakeServer {
 impl FakeServer {
     pub fn start(handler: impl Fn(&Recorded) -> Answer + Send + Sync + 'static) -> Self {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        // Tokio (switchy's backend while the assistant is built in) refuses
+        // a blocking socket; switchy's native backend takes either.
+        listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
         let requests = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&requests);

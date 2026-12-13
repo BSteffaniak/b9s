@@ -104,6 +104,11 @@ pub fn contexts(cli: &Cli, loaded: &Loaded, json: bool) -> Result<()> {
 ///
 /// * A step fails (after it is reported)
 pub async fn doctor(cli: &Cli, loaded: &Loaded) -> Result<()> {
+    // The assistant's Bcode first: it needs no cluster.
+    match b9s_app::assistant_bcode(&loaded.config.assistant, cli.bcode.as_deref()) {
+        Ok(which) => eprintln!("  {GREEN}✓{RESET} {:<16} {which}", "assistant"),
+        Err(why) => eprintln!("  {DIM}-{RESET} {:<16} {why}", "assistant"),
+    }
     let config = step("kubeconfig", || async {
         let config = kubeconfig()?;
         let files: Vec<String> = config

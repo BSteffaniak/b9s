@@ -63,6 +63,7 @@ impl Action {
                 app.cluster.live() && crate::rbac_ui::feed_kinds(&app.cluster.resources).len() == 4
             }
             Self::CanI => app.cluster.live(),
+            Self::Assistant => !matches!(app.assistant.status, crate::assistant::Status::Off(_)),
             Self::Apply => app.cluster.live() && !app.read_only(),
             Self::HelmHistory | Self::HelmValues | Self::HelmManifest | Self::HelmDiff => {
                 resources && app.release_target().is_some()
@@ -257,6 +258,9 @@ impl App {
     /// The keymap scope that describes what is on screen (where help opens).
     #[must_use]
     pub fn help_scope(&self) -> Scope {
+        if self.assistant_typing() {
+            return Scope::Assistant;
+        }
         match self.tab {
             Screen::Resources if self.keys_focus() == Focus::Logs => Scope::Logs,
             Screen::Resources if self.keys_focus() == Focus::Shell => Scope::Shell,

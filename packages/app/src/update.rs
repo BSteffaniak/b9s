@@ -67,6 +67,8 @@ impl App {
             self.context = config.context_settings(name);
         }
         self.config = config;
+        // The context's access level may have changed.
+        self.assistant_env_changed();
         notes.extend(loaded.warnings);
         if notes.is_empty() {
             self.toast(Tone::Success, "Config reloaded");
@@ -122,7 +124,11 @@ impl App {
             } => self.on_fetched(purpose, *target, result),
             Msg::ForwardStarted { id, result } => self.forward_started(id, result),
             Msg::Checked { id, checked } => self.on_checked(id, checked),
-            Msg::Written { write, outcomes } => self.on_written(&write, outcomes),
+            Msg::Written {
+                write,
+                outcomes,
+                replies,
+            } => self.on_written(&write, outcomes, replies),
             Msg::Followed { id, object } => self.on_followed(id, object.map(|o| *o)),
             Msg::WriteFetched {
                 purpose,
@@ -140,6 +146,16 @@ impl App {
             Msg::Rbac { question, result } => self.on_rbac(&question, result),
             Msg::CanI { asked, result } => self.on_can_i(&asked, *result),
             Msg::ApplyLoaded { path, result } => self.on_apply_loaded(&path, result),
+            Msg::Assistant(event) => self.on_assistant_event(event),
+            #[cfg(feature = "assistant")]
+            Msg::AssistantAttached(result) => self.assistant_attached(result),
+            #[cfg(feature = "assistant")]
+            Msg::AssistantPrepared {
+                act,
+                prepared,
+                reply,
+            } => self.on_assistant_prepared(act, prepared, reply),
+            Msg::Executed { label, result } => self.on_executed(&label, result),
         }
     }
 
@@ -244,6 +260,12 @@ impl App {
         self.list().filter_editing || self.log_searching()
     }
 
+    /// Whether the assistant's composer has the keyboard.
+    #[must_use]
+    pub fn assistant_typing(&self) -> bool {
+        self.modal.is_none() && self.focus == Focus::Assistant && self.assistant.open
+    }
+
     /// Whether the logs' search has the keyboard.
     #[must_use]
     pub fn log_searching(&self) -> bool {
@@ -260,6 +282,9 @@ impl App {
                 Some(Modal::Prompt { field, .. }) => Some(field),
                 _ => None,
             };
+        }
+        if self.assistant_typing() {
+            return Some(&mut self.assistant.composer);
         }
         if let Some(slot) = self.searching_slot() {
             return self.logs_view_mut(slot).map(|view| &mut view.search);
@@ -284,7 +309,7 @@ impl App {
             dialog.edited();
             return Update::redraw();
         }
-        if self.modal.is_some() {
+        if self.modal.is_some() || self.assistant_typing() {
             return Update::redraw();
         }
         if self.log_searching() {
@@ -340,7 +365,9 @@ impl App {
         let leaving = self.tab == Screen::Resources;
         self.tab = screen;
         self.stop_editing();
-        self.focus = Focus::List;
+        if self.focus != Focus::Assistant {
+            self.focus = Focus::List;
+        }
         // The Logs tab streams only while it is on screen.
         let logs = if leaving {
             self.close_logs_in(crate::logs::LogsSlot::Tab)
@@ -384,6 +411,14 @@ impl App {
     pub(crate) fn move_focused(&mut self, delta: isize) -> Update<Msg> {
         let rows = self.viewport_rows;
         match (self.tab, self.focus) {
+            (_, Focus::Assistant) => {
+                if delta < 0 {
+                    self.assistant.scroll += delta.unsigned_abs();
+                } else {
+                    self.assistant.scroll =
+                        self.assistant.scroll.saturating_sub(delta.unsigned_abs());
+                }
+            }
             (Screen::Resources, Focus::Sidebar) => {
                 let rows = self.sidebar_rows;
                 let len = self.sidebar_items().len();
@@ -452,7 +487,7 @@ impl App {
                 .with_value(text),
             items: Vec::new(),
             rows: bmux_tui_components::uniform_list::UniformListState::default(),
-            find: false,
+            mode: crate::state::PaletteMode::Commands,
         });
         self.refresh_palette();
         Update::redraw()
@@ -460,14 +495,15 @@ impl App {
 
     /// Rebuild palette matches for the current query.
     pub fn refresh_palette(&mut self) {
-        let (query, find) = match &self.modal {
-            Some(Modal::Palette { query, find, .. }) => (query.value().to_owned(), *find),
+        let (query, mode) = match &self.modal {
+            Some(Modal::Palette { query, mode, .. }) => (query.value().to_owned(), *mode),
             _ => return,
         };
-        let items = if find {
-            self.find_items(&query)
-        } else {
-            crate::commands::palette_items(self, &query)
+        let items = match mode {
+            crate::state::PaletteMode::Find => self.find_items(&query),
+            crate::state::PaletteMode::Commands => crate::commands::palette_items(self, &query),
+            crate::state::PaletteMode::Models => self.model_items(&query),
+            crate::state::PaletteMode::Conversations => self.conversation_items(&query),
         };
         if let Some(Modal::Palette {
             items: slot, rows, ..

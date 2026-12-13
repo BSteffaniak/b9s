@@ -1,6 +1,8 @@
 [workspace]
 members = [
     "packages/app",
+    "packages/assistant",
+    "packages/assistant/models",
     "packages/b9s",
     "packages/cli",
     "packages/config",
@@ -25,17 +27,19 @@ version    = "0.1.0"
 
 [workspace.dependencies]
 # Internal
-b9s_app           = { version = "0.1.0", default-features = false, path = "packages/app" }
-b9s_cli           = { version = "0.1.0", default-features = false, path = "packages/cli" }
-b9s_config        = { version = "0.1.0", default-features = false, path = "packages/config" }
-b9s_config_models = { version = "0.1.0", default-features = false, path = "packages/config/models" }
-b9s_graph         = { version = "0.1.0", default-features = false, path = "packages/graph" }
-b9s_kube          = { version = "0.1.0", default-features = false, path = "packages/kube" }
-b9s_kube_models   = { version = "0.1.0", default-features = false, path = "packages/kube/models" }
-b9s_logs          = { version = "0.1.0", default-features = false, path = "packages/logs" }
-b9s_test_support  = { version = "0.1.0", default-features = false, path = "packages/test_support" }
-b9s_theme         = { version = "0.1.0", default-features = false, path = "packages/theme" }
-b9s_yaml          = { version = "0.1.0", default-features = false, path = "packages/yaml" }
+b9s_app              = { version = "0.1.0", default-features = false, path = "packages/app" }
+b9s_assistant        = { version = "0.1.0", default-features = false, path = "packages/assistant" }
+b9s_assistant_models = { version = "0.1.0", default-features = false, path = "packages/assistant/models" }
+b9s_cli              = { version = "0.1.0", default-features = false, path = "packages/cli" }
+b9s_config           = { version = "0.1.0", default-features = false, path = "packages/config" }
+b9s_config_models    = { version = "0.1.0", default-features = false, path = "packages/config/models" }
+b9s_graph            = { version = "0.1.0", default-features = false, path = "packages/graph" }
+b9s_kube             = { version = "0.1.0", default-features = false, path = "packages/kube" }
+b9s_kube_models      = { version = "0.1.0", default-features = false, path = "packages/kube/models" }
+b9s_logs             = { version = "0.1.0", default-features = false, path = "packages/logs" }
+b9s_test_support     = { version = "0.1.0", default-features = false, path = "packages/test_support" }
+b9s_theme            = { version = "0.1.0", default-features = false, path = "packages/theme" }
+b9s_yaml             = { version = "0.1.0", default-features = false, path = "packages/yaml" }
 
 # Upstream bmux (git master; Cargo.lock pins revisions)
 bmux_arrange            = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
@@ -44,6 +48,7 @@ bmux_color              = { version = "0.0.1-alpha.4", default-features = false,
 bmux_config_composition = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_deflate            = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_keyboard           = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_markdown           = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_syntax_render      = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_tui                = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_tui_components     = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
@@ -55,9 +60,14 @@ switchy_http  = { version = "0.5.0", default-features = false, git = "https://gi
 switchy_regex = { version = "0.5.0", default-features = false, git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
 
 # Upstream bcode (git master; Cargo.lock pins revisions)
-bcode_config_layers = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
-bcode_keymap        = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
-bcode_tui_theme     = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_bundled_plugins         = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_config_layers           = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_keymap                  = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_openai_responses        = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_session_bridge          = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_session_bridge_embedded = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_session_bridge_runtime  = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
+bcode_tui_theme               = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
 
 # External. Keep this list short: anything that is not truly necessary is
 # written in-house (see AGENTS.md).
@@ -78,6 +88,10 @@ rustls = { version = "0.23.46", default-features = false, features = [
     "std",
     "tls12",
 ] }
+schemars = { version = "1.2.1", default-features = false, features = [
+    "derive",
+    "std",
+] }
 serde = { version = "1.0.229", default-features = false, features = [
     "derive",
     "std",
@@ -86,12 +100,14 @@ serde_json = { version = "1.0.154", default-features = false, features = [
     "std",
 ] }
 thiserror = { version = "2.0.21", default-features = false, features = ["std"] }
+tokio = { version = "1.54.1", default-features = false }
 toml = { version = "1.2.3", default-features = false, features = [
     "display",
     "parse",
     "serde",
     "std",
 ] }
+tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 
 [profile.release]
 codegen-units = 16
@@ -118,8 +134,56 @@ opt-level = 3
 # master with its own [patch.crates-io]; patches do not propagate, so this
 # holds the entries from bcode's section that b9s's build uses.
 [patch.crates-io]
-bmux_color              = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_config_composition = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_keyboard           = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_tui                = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_tui_components     = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_attach_image_protocol   = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_codec                   = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_color                   = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_config_composition      = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_fonts                   = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_html                    = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_html_models             = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_html_view               = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_image                   = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_ipc                     = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_keyboard                = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_markdown                = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_mermaid_render          = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_perf_telemetry          = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_plugin                  = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_plugin_runtime          = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_plugin_schema           = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_plugin_sdk              = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_pty                     = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_syntax_render           = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_terminal                = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_terminal_grid           = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_terminal_protocol       = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_text_edit               = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_tui                     = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_tui_components          = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_tui_runtime             = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+hyperchad_actions            = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+hyperchad_color              = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+hyperchad_markdown           = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+hyperchad_transformer        = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+hyperchad_transformer_models = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+moosicbox_arb                = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+moosicbox_assert             = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+moosicbox_env_utils          = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+moosicbox_json_utils         = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+moosicbox_profiles           = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+sshenv_vault                 = { git = "https://github.com/BSteffaniak/sshenv", branch = "master" }
+sshenv_vault_models          = { git = "https://github.com/BSteffaniak/sshenv", branch = "master" }
+switchy                      = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+switchy_async                = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+switchy_async_macros         = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+switchy_database             = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+switchy_database_connection  = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+switchy_env                  = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+switchy_fs                   = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+switchy_http                 = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+switchy_http_models          = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+switchy_random               = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+switchy_schema               = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+switchy_tcp                  = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+switchy_time                 = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+switchy_uuid                 = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }

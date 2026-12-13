@@ -16,7 +16,7 @@
 │           │  a            Attach to the pod's main process (kubectl attach -it)                          │           │
 │           │  f            Forward a local port to the pod, service or workload                           │           │
 │      Nothi│  ^D  delete   Delete the resource (or the marked ones)                                       │           │
-│           │  ^K           Force-delete: grace period 0, without waiting for it to stop                   │           │
+│           │  alt+k        Force-delete: grace period 0, without waiting for it to stop                   │           │
 │     Waitin│  e            Edit the resource in $EDITOR (kubectl edit)                                    │t          │
 │        con│  alt+s        Scale the workload (replicas)                                                  │           │
 │           │  R            Restart the workload's pods (kubectl rollout restart)                          │           │
@@ -30,7 +30,7 @@
 │           │  alt+e        Evict the pod (its disruption budgets allowing)                                │           │
 │           │  x            Show the Secret's values for 60 s (this Secret only)                           │           │
 │           │  alt+h        Show the Helm release's revisions                                              │           │
-│           │   j  scroll   ^D  page   q  close                                                     86/240 │           │
+│           │   j  scroll   ^D  page   q  close                                                     87/263 │           │
 ╰───────────╰──────────────────────────────────────────────────────────────────────────────────────────────╯───────────╯
  staging · shop                                                                                             theme vault
 

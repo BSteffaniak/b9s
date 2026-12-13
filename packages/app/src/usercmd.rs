@@ -500,7 +500,7 @@ impl App {
             );
             return Update::redraw();
         }
-        self.request_action(AppAction::Command(Box::new(run)))
+        self.request_action(AppAction::Command(Box::new(run)), None)
     }
 
     /// The confirmation's lines for a command.

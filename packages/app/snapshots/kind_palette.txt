@@ -4,7 +4,7 @@
 ╭ ▦ Namesp│ › dep▏                                                                                           │─────────╮
 │   all na│                                                                                                  │ Shell   │
 │   defaul│ › deployments                                                        Deployment · deploy · apps  │         │
-│   kube-s│ › Force-delete: grace period 0, without waiting for it to stop                    resources  ^K  │         │
+│   kube-s│ › Force-delete: grace period 0, without waiting for it to stop                 resources  alt+k  │         │
 │   paymen│ › Layout: show or hide panes                                                       global  ^W r  │         │
 │ ● shop  │ › Go to Overview: nodes, pods, what is wrong                                          global  4  │         │
 │         │ › Forward a local port to the pod, service or workload                             resources  f  │         │

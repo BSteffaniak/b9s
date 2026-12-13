@@ -47,6 +47,8 @@ fn measure() -> Measures {
     let mut m = Measures::default();
     let mut counts = BTreeMap::new();
     let mut app = App::new(launch());
+    // The same frames with or without the assistant built in.
+    app.assistant.status = b9s_app::assistant::Status::Off("perf".to_owned());
     connect(&mut app);
     let shift_v = Event::Key(KeyStroke {
         key: KeyCode::Char('v'),

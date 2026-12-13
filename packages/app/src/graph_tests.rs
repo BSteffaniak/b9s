@@ -354,7 +354,13 @@ fn edge_kinds_toggle() {
 fn find_flies_to_an_object() {
     let mut app = graph_app();
     press(&mut app, &ctrl('f'));
-    assert!(matches!(app.modal, Some(Modal::Palette { find: true, .. })));
+    assert!(matches!(
+        app.modal,
+        Some(Modal::Palette {
+            mode: crate::state::PaletteMode::Find,
+            ..
+        })
+    ));
     type_in(&mut app, "db-0");
     press(&mut app, &key(KeyCode::Enter));
     assert!(app.modal.is_none());

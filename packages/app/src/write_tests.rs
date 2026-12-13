@@ -28,7 +28,7 @@ use crate::writes::{self, ApiFuture, KubeApi, Target, Write, WriteKind};
 const W: u16 = 120;
 const H: u16 = 36;
 
-fn block_on<F: std::future::Future>(future: F) -> F::Output {
+pub fn block_on<F: std::future::Future>(future: F) -> F::Output {
     switchy_async::Builder::new()
         .build()
         .expect("runtime")
@@ -81,7 +81,7 @@ impl FakeApi {
         self.calls.lock().unwrap().clone()
     }
 
-    fn put(&self, plural: &str, object: Object) {
+    pub(crate) fn put(&self, plural: &str, object: Object) {
         let key = format!(
             "{plural}/{}/{}",
             object.namespace().unwrap_or_default(),
@@ -463,7 +463,7 @@ fn column(name: &str) -> TableColumn {
 }
 
 /// A Deployment, whole (as the reflector's table rows carry it).
-fn deployment(name: &str, replicas: u64, containers: &[(&str, &str)]) -> Object {
+pub fn deployment(name: &str, replicas: u64, containers: &[(&str, &str)]) -> Object {
     Object(json!({
         "apiVersion": "apps/v1",
         "kind": "Deployment",
@@ -493,7 +493,7 @@ fn pod(name: &str) -> Object {
 }
 
 /// Show `kind` with `objects` as its table (Name, Ready, Age).
-fn list(app: &mut App, kind: &str, objects: &[Object]) {
+pub fn list(app: &mut App, kind: &str, objects: &[Object]) {
     let _ = app.show_kind(kind);
     let rows = objects
         .iter()
@@ -514,7 +514,7 @@ fn list(app: &mut App, kind: &str, objects: &[Object]) {
 }
 
 /// Connected to `context` with a fake cluster behind writes.
-fn connected(context: &str, fake: FakeApi) -> (App, Arc<FakeApi>) {
+pub fn connected(context: &str, fake: FakeApi) -> (App, Arc<FakeApi>) {
     connected_with(launch(context), fake)
 }
 
@@ -560,14 +560,14 @@ fn select(app: &mut App, name: &str) {
     app.resources.list.rows.selected = position;
 }
 
-fn confirm(app: &App) -> &crate::actions::Confirm {
+pub fn confirm(app: &App) -> &crate::actions::Confirm {
     match &app.modal {
         Some(Modal::Confirm(confirm)) => confirm,
         other => panic!("no confirmation: {other:?}"),
     }
 }
 
-fn pending_write(app: &App) -> (u64, Write) {
+pub fn pending_write(app: &App) -> (u64, Write) {
     let confirm = confirm(app);
     match &confirm.action {
         AppAction::Write(write) => (confirm.id, write.clone()),
@@ -604,6 +604,7 @@ fn confirm_and_run(app: &mut App, fake: &FakeApi, yes: &Event) {
     let _ = app.on_message(Msg::Written {
         write: Box::new(write),
         outcomes,
+        replies: Vec::new(),
     });
 }
 
@@ -670,7 +671,7 @@ fn delete_previews_the_dry_run_and_cascade_then_deletes() {
 fn force_delete_warns_and_sends_grace_zero() {
     let (mut app, fake) = connected("staging", FakeApi::default());
     on_web(&mut app, &fake);
-    press(&mut app, &ctrl('k'));
+    press(&mut app, &alt('k'));
     let lines: Vec<String> = confirm(&app).lines.iter().map(|l| l.text.clone()).collect();
     assert!(lines.iter().any(|l| l.starts_with("FORCE")), "{lines:?}");
     assert_eq!(confirm(&app).title, "Force-delete deployment/web");
@@ -1316,6 +1317,7 @@ fn confirm_and_run_reopen(app: &mut App, fake: &FakeApi) {
     let _ = app.on_message(Msg::Written {
         write: Box::new(write),
         outcomes,
+        replies: Vec::new(),
     });
 }
 

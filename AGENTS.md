@@ -41,8 +41,10 @@ building.
 | `b9s_config_models` | config types | do I/O |
 | `b9s_config` | layered loading (`bmux_config_composition`), project-file restrictions | talk to the cluster |
 | `b9s_graph` | resource index, relations, selection syntax, what the graph lays out (through `bmux_arrange`) | do I/O, draw anything |
+| `b9s_assistant_models` | the contract between the app and the assistant (screen, targets, actions, transcripts) | do I/O |
+| `b9s_assistant` | Bcode's session bridge, the `b9s.ops` profile, the `b9s.*` tools, redaction | write to the cluster (writes go through the app's confirmation), render anything |
 | `b9s_theme` | palettes and styles | depend on app state |
-| `b9s_app` | TUI state, update, views, runtime loop | await network work in `update` (use runtime commands) |
+| `b9s_app` | TUI state, update, views, runtime loop, the assistant's dock and host side | await network work in `update` (use runtime commands) |
 | `b9s_cli` | clap, dispatch, scriptable output | contain logic the TUI also needs |
 | `b9s` | `main()` only | anything else |
 
@@ -66,6 +68,17 @@ building.
 - A Helm release's decoded contents (values, manifests) stay in memory:
   never written to disk or the session, never logged (`Debug` impls name
   the release only).
+- The assistant never receives Secret data: a Secret's `data`/`stringData`
+  values (each becomes `<redacted, N bytes>`, keys kept), a Secret revealed in
+  the detail, Helm release values and manifests, or a dry run's diff of
+  either. Every tool result passes through
+  `b9s_assistant::tools::redact`; the app redacts what it renders for the
+  assistant and withholds such previews. Test new tools and context with a
+  Secret holding `hunter2`.
+- The assistant's writes go through `b9s_app::actions` like the user's
+  (`request_action` with a reply), always ask, and are refused below the
+  context's `assistant = "full"`; `off` refuses every tool. Both the tools
+  and the app check the level.
 - Views are pure functions of `App`; layout facts written back (visible row
   counts) are the only exception.
 - Every theme must pass the contrast test in `b9s_theme`.
@@ -80,12 +93,23 @@ building.
 
 In-house wherever it is not truly necessary to use someone else's code.
 Allowed outside crates: `serde`, `serde_json`, `rustls`, `thiserror`,
-`anyhow`, `clap`, `log`, `toml`. Everything else (YAML, base64, kubeconfig,
-the Kubernetes client, temp dirs in tests) is written here or comes from
-the in-house `bmux_*`, `switchy_*` and `bcode_*` crates (whatever those
-bring in themselves is fine, e.g. `bmux_syntax_render`'s highlighter). Adding
-an outside crate directly needs the user's approval. No tokio: async work runs on switchy's
-executor through `switchy_http`'s native client.
+`anyhow`, `clap`, `log`, `toml`, `schemars` (the assistant's tool schemas),
+`tracing` (only for its `log` feature: Bcode reports through it), and
+`tokio`, only in `b9s_assistant`, `b9s_assistant_models` (its reply
+channel) and the app's assistant glue (`tasks::on_tokio`). Everything else
+(YAML, base64, kubeconfig, the Kubernetes client, temp dirs in tests) is
+written here or comes from the in-house `bmux_*`, `switchy_*` and `bcode_*`
+crates (whatever those bring in themselves is fine, e.g.
+`bmux_syntax_render`'s highlighter, Bcode's tree). Adding an outside crate
+directly needs the user's approval. Async work runs on switchy's executor
+through `switchy_http`'s client.
+
+Temporary exception (docs/PLAN.md milestone 8d): with the `assistant`
+feature (on by default), Bcode's crates turn on switchy's Tokio backend, so
+switchy runs on Tokio for the whole binary; `--no-default-features` builds
+stay on switchy's native runtime. Code must work on both (no
+backend-specific switchy APIs; check `cargo test -p b9s_kube -p b9s_app
+--no-default-features` as well as the workspace).
 
 ## Code Conventions (REQUIRED)
 
@@ -105,7 +129,9 @@ Every crate root starts with:
 
 ## Required Checks
 
-1. `cargo clippy --workspace --all-targets -- -D warnings`
+1. `cargo clippy --workspace --all-targets -- -D warnings` (and
+   `cargo build -p b9s_app --no-default-features`: the build without the
+   assistant)
 2. `cargo nextest run --no-fail-fast` (or `cargo test --workspace`)
 3. `cargo fmt --all -- --check`
 4. `taplo fmt --check`

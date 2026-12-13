@@ -372,6 +372,7 @@ impl App {
         crate::synthetic::add(&mut self.cluster.resources);
         self.cluster.reach = Reach::Live;
         self.resolve_kind();
+        self.assistant_env_changed();
         self.sync_feeds().merge(Update::redraw())
     }
 
@@ -445,7 +446,10 @@ impl App {
             self.tab = tab;
         }
         self.toast(Tone::Info, format!("Context {name}"));
-        streams.merge(self.connect())
+        let update = streams.merge(self.connect());
+        // The tools follow the context (with no cluster until it connects).
+        self.assistant_env_changed();
+        update
     }
 
     // -- Feeds --------------------------------------------------------------
@@ -781,6 +785,7 @@ impl App {
             return Update::none();
         }
         self.namespace = namespace;
+        self.assistant_env_changed();
         self.clear_table();
         self.resources.graph.forget_graph();
         self.events.items.clear();

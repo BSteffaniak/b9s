@@ -63,6 +63,9 @@ pub struct Config {
     /// how it runs. See [`UserCommand`].
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub commands: BTreeMap<String, UserCommand>,
+    /// The docked assistant (`[assistant]`): which Bcode, notes for the
+    /// model, Bcode's own tools beside b9s's. Not read from project files.
+    pub assistant: AssistantConfig,
 }
 
 impl Config {
@@ -89,6 +92,10 @@ impl Config {
         for (_, settings) in patterns.into_iter().chain(exact) {
             out.protected |= settings.protected;
             out.read_only |= settings.read_only;
+            // The assistant's access only narrows, like the other guards.
+            if let Some(level) = settings.assistant {
+                out.assistant = Some(out.assistant.map_or(level, |was| was.min(level)));
+            }
             if settings.namespace.is_some() {
                 out.namespace.clone_from(&settings.namespace);
             }
@@ -161,6 +168,159 @@ pub struct ContextSettings {
     /// loading this only records where the settings came from.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub extends: Vec<String>,
+    /// What the assistant may do here: `off`, `read` or `full`. Unset,
+    /// protected contexts get `read` and others `full` (see
+    /// [`ContextSettings::assistant_access`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assistant: Option<AssistantAccess>,
+}
+
+impl ContextSettings {
+    /// The assistant's access here: the configured level, else `read` in a
+    /// protected context and `full` elsewhere.
+    #[must_use]
+    pub fn assistant_access(&self) -> AssistantAccess {
+        self.assistant.unwrap_or(if self.protected {
+            AssistantAccess::Read
+        } else {
+            AssistantAccess::Full
+        })
+    }
+}
+
+/// What the assistant may do in a context. Ordered: `off < read < full`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AssistantAccess {
+    /// Nothing: the assistant's tools refuse every call here.
+    Off,
+    /// Its read tools; every write is refused.
+    Read,
+    /// Reads, and writes through b9s's confirmations.
+    Full,
+}
+
+impl AssistantAccess {
+    /// `off`, `read` or `full`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Read => "read",
+            Self::Full => "full",
+        }
+    }
+}
+
+/// How the assistant reaches Bcode.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BcodeRuntime {
+    /// The installed Bcode named explicitly (`--bcode`, `BCODE_BIN`,
+    /// `[assistant] bcode`), else the one built into b9s.
+    #[default]
+    Auto,
+    /// Always the installed Bcode.
+    Installed,
+    /// Always the in-process Bcode.
+    Embedded,
+}
+
+/// Assistant settings (`[assistant]`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AssistantConfig {
+    /// Turn the assistant off entirely.
+    pub disabled: bool,
+    /// Which Bcode to use.
+    pub runtime: BcodeRuntime,
+    /// An installed Bcode executable (`~` allowed).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bcode: Option<String>,
+    /// Notes about your clusters for the assistant (what namespaces and
+    /// apps are, conventions, what to watch out for), appended to its
+    /// instructions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
+    /// A file with more notes (`~` allowed), appended after `instructions`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instructions_file: Option<String>,
+    /// Which of Bcode's own tools the assistant may use beside b9s's.
+    pub tools: AssistantTools,
+}
+
+/// Groups of Bcode's tools the assistant may use (`[assistant.tools]`).
+/// Every call is still subject to Bcode's permission policy: Bcode asks in
+/// the panel before anything its rules don't allow.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+#[allow(clippy::struct_excessive_bools)] // independent switches, one config key each
+pub struct AssistantTools {
+    /// Read, list, find and grep files in the working directory.
+    pub file_reads: bool,
+    /// Write and edit files.
+    pub file_writes: bool,
+    /// Run shell commands (off by default: kubectl there would bypass
+    /// b9s's confirmations).
+    pub shell: bool,
+    /// Fetch and search the web.
+    pub web: bool,
+    /// Other Bcode tools by exact name (`git.clone`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub extra: Vec<String>,
+}
+
+impl Default for AssistantTools {
+    fn default() -> Self {
+        Self {
+            file_reads: true,
+            file_writes: false,
+            shell: false,
+            web: true,
+            extra: Vec::new(),
+        }
+    }
+}
+
+impl AssistantTools {
+    /// The Bcode tool names these groups and `extra` select, sorted.
+    #[must_use]
+    pub fn names(&self) -> Vec<String> {
+        let mut out: Vec<String> = [
+            (
+                self.file_reads,
+                &[
+                    "filesystem.read",
+                    "filesystem.list",
+                    "filesystem.find",
+                    "filesystem.grep",
+                    "filesystem.stat",
+                    "filesystem.exists",
+                ][..],
+            ),
+            (
+                self.file_writes,
+                &[
+                    "filesystem.write",
+                    "filesystem.edit",
+                    "filesystem.multi_edit",
+                ][..],
+            ),
+            (self.shell, &["shell.run"][..]),
+            (
+                self.web,
+                &["web.fetch", "web.search", "web.inspect", "web.status"][..],
+            ),
+        ]
+        .into_iter()
+        .filter(|(on, _)| *on)
+        .flat_map(|(_, names)| names.iter().map(|n| (*n).to_owned()))
+        .chain(self.extra.iter().cloned())
+        .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
 }
 
 /// UI behavior.
@@ -269,6 +429,60 @@ mod tests {
         assert!(config.default_context.is_none());
         assert!(config.context.is_empty());
         assert_eq!(config.context_settings("dev"), ContextSettings::default());
+    }
+
+    #[test]
+    fn assistant_access_defaults_by_protection_and_only_narrows() {
+        let config: Config = toml::from_str(
+            r#"
+            [assistant]
+            runtime = "embedded"
+            [assistant.tools]
+            shell = true
+            [context."*prod*"]
+            protected = true
+            [context.prod-eu]
+            assistant = "off"
+            [context."*-dev"]
+            assistant = "read"
+            [context.team-dev]
+            assistant = "full"
+            "#,
+        )
+        .unwrap();
+        assert_eq!(config.assistant.runtime, BcodeRuntime::Embedded);
+        assert!(
+            config
+                .assistant
+                .tools
+                .names()
+                .contains(&"shell.run".to_owned())
+        );
+        assert!(
+            !config
+                .assistant
+                .tools
+                .names()
+                .contains(&"filesystem.write".to_owned())
+        );
+        assert_eq!(
+            config.context_settings("prod").assistant_access(),
+            AssistantAccess::Read
+        );
+        assert_eq!(
+            config.context_settings("prod-eu").assistant_access(),
+            AssistantAccess::Off
+        );
+        assert_eq!(
+            config.context_settings("dev").assistant_access(),
+            AssistantAccess::Full
+        );
+        // A pattern's `read` is not widened by the exact entry's `full`.
+        assert_eq!(
+            config.context_settings("team-dev").assistant_access(),
+            AssistantAccess::Read
+        );
+        assert!(AssistantAccess::Off < AssistantAccess::Read);
     }
 
     #[test]

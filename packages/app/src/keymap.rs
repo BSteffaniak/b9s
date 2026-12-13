@@ -65,8 +65,8 @@
 //!   `alt+u` shows the last background command's whole output.
 //! * Writes (each previews the server's dry run and asks first; see
 //!   `actions`), on the marked rows or graph marks when there are any:
-//!   `ctrl+d` (or `delete`) deletes and `ctrl+k` kills (force, grace 0), as
-//!   in k9s; `e` edits in `$EDITOR`; `alt+s` scales (k9s's `s` is the shell
+//!   `ctrl+d` (or `delete`) deletes and `alt+k` kills (force, grace 0; k9s's
+//!   `ctrl+k` opens the assistant here); `e` edits in `$EDITOR`; `alt+s` scales (k9s's `s` is the shell
 //!   here, `S` the mark range); `R` restarts a rollout; `i` sets an image;
 //!   `alt+l` labels and `alt+a` annotates; `t` runs a `CronJob` now (in the
 //!   graph `t` traces, so it comes from the palette or the right-click menu
@@ -86,6 +86,13 @@
 //! * RBAC: `alt+w` who can, `alt+c` what can (a subject), `alt+i` can I
 //!   (asks the server); `:rbac` lists every rule. `A` applies a manifest
 //!   file or directory (`:apply <path>`).
+//! * `ctrl+k` opens the assistant's dock (as in bdag) and focuses it; in the
+//!   dock `enter` sends, `esc` stops the answer (or leaves the dock),
+//!   `alt+n` starts a new conversation, `alt+h` picks a saved one, `alt+m`
+//!   the model, `shift+tab` the reasoning effort, `alt+t` shows reasoning,
+//!   `pageup`/`pagedown` scroll. While Bcode asks permission: `y`/`enter`
+//!   allows once, `a` always, `n`/`esc` denies, `d` never. Inside text
+//!   boxes `ctrl+k` still deletes to the end.
 //! * `r` refreshes now, and retries after an error.
 //! * `V` switches between the table and the graph. In the graph, as in
 //!   bdag: `hjkl` move to the nearest object, `HJKL` pan, `+`/`-` zoom,
@@ -144,13 +151,17 @@ pub enum Scope {
     SavedFilters,
     /// The saved filter editor.
     FilterEditor,
+    /// The assistant's dock (its composer).
+    Assistant,
+    /// A Bcode permission prompt in the assistant's dock.
+    Permission,
     /// Always active, even in text boxes and dialogs.
     Always,
 }
 
 impl Scope {
     /// Every scope, in help order.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 22] = [
         Self::Global,
         Self::Navigation,
         Self::Resources,
@@ -170,6 +181,8 @@ impl Scope {
         Self::Filter,
         Self::SavedFilters,
         Self::FilterEditor,
+        Self::Assistant,
+        Self::Permission,
         Self::Always,
     ];
 
@@ -196,6 +209,8 @@ impl Scope {
             Self::Filter => "filter",
             Self::SavedFilters => "saved-filters",
             Self::FilterEditor => "filter-editor",
+            Self::Assistant => "assistant",
+            Self::Permission => "permission",
             Self::Always => "always",
         }
     }
@@ -223,6 +238,8 @@ impl Scope {
             Self::Filter => "Filters",
             Self::SavedFilters => "Saved filters",
             Self::FilterEditor => "Saved filter editor",
+            Self::Assistant => "Assistant",
+            Self::Permission => "Assistant permissions",
             Self::Always => "Always",
         }
     }
@@ -373,6 +390,7 @@ actions! {
     WhoCan => Global, "who-can", "who can", "Who can: the subjects RBAC lets do something (verb resource [-n ns])", "rbac access permissions authorization kubectl auth who-can", true, ["alt+w"];
     WhatCan => Global, "what-can", "what can", "What can a user, group or `ServiceAccount` do (RBAC)", "rbac access permissions subject rules", true, ["alt+c"];
     CanI => Global, "can-i", "can I", "Can I: ask the server what you may do (kubectl auth can-i)", "rbac access permissions self review authorization", true, ["alt+i"];
+    Assistant => Global, "assistant", "ask", "Open or close the assistant (Bcode, with b9s's tools)", "ask chat ai agent bcode llm", true, ["ctrl+k"];
     Apply => Global, "apply", "apply", "Apply a manifest file or directory (server-side apply as b9s)", "kubectl apply manifest yaml create update", true, ["shift+a"];
 
     // Navigation
@@ -405,7 +423,7 @@ actions! {
     Attach => Resources, "attach", "attach", "Attach to the pod's main process (kubectl attach -it)", "console tty stdin", true, ["a"];
     PortForward => Resources, "port-forward", "forward", "Forward a local port to the pod, service or workload", "pf tunnel kubectl port-forward", true, ["f"];
     Delete => Resources, "delete", "delete", "Delete the resource (or the marked ones)", "remove rm destroy kubectl delete", true, ["ctrl+d", "delete"];
-    Kill => Resources, "kill", "kill", "Force-delete: grace period 0, without waiting for it to stop", "force delete kill now", true, ["ctrl+k"];
+    Kill => Resources, "kill", "kill", "Force-delete: grace period 0, without waiting for it to stop", "force delete kill now", true, ["alt+k"];
     Edit => Resources, "edit", "edit", "Edit the resource in $EDITOR (kubectl edit)", "change modify vim yaml kubectl edit", true, ["e"];
     Scale => Resources, "scale", "scale", "Scale the workload (replicas)", "replicas size kubectl scale", true, ["alt+s"];
     RolloutRestart => Resources, "restart", "restart", "Restart the workload's pods (kubectl rollout restart)", "rollout redeploy bounce", true, ["shift+r"];
@@ -501,6 +519,8 @@ actions! {
     MenuPageDown => Menu, "page-down", "page down", "Down a page", "", false, ["pagedown"];
     MenuConfirm => Menu, "confirm", "choose", "Choose the entry", "", false, ["enter"];
     MenuClose => Menu, "close", "close", "Close", "", false, ["escape"];
+    MenuEffort => Menu, "effort", "effort", "Next reasoning effort (the assistant's model picker)", "", false, ["tab"];
+    MenuDelete => Menu, "delete", "delete", "Delete the entry (an assistant conversation; press twice)", "", false, ["alt+d"];
     ListMenuUp => ListMenu, "up", "up", "Previous entry", "", false, ["k"];
     ListMenuDown => ListMenu, "down", "down", "Next entry", "", false, ["j"];
     ListMenuToggle => ListMenu, "toggle", "toggle", "Toggle the entry", "", false, ["space"];
@@ -558,6 +578,24 @@ actions! {
     EditorNextField => FilterEditor, "next-field", "next field", "The next field", "", false, ["tab"];
     EditorPreviousField => FilterEditor, "previous-field", "previous field", "The previous field", "", false, ["shift+tab"];
     EditorDelete => FilterEditor, "delete", "delete", "Delete this saved filter", "", false, ["alt+d"];
+
+    // Assistant
+    AssistantSend => Assistant, "send", "send", "Send the message", "", false, ["enter"];
+    AssistantEscape => Assistant, "escape", "stop / leave", "Stop the answer, or leave the dock", "", false, ["escape"];
+    AssistantNew => Assistant, "new", "new", "Start a new conversation", "", false, ["alt+n"];
+    AssistantHistory => Assistant, "history", "conversations", "Open or delete a past conversation", "", false, ["alt+h"];
+    AssistantModel => Assistant, "model", "model", "Choose the model", "", false, ["alt+m"];
+    AssistantThinking => Assistant, "thinking", "thinking", "Show or hide the model's reasoning", "", false, ["alt+t"];
+    AssistantEffort => Assistant, "effort", "effort", "Next reasoning effort for the model", "", false, ["shift+tab"];
+    AssistantOpen => Assistant, "open", "open", "Open the conversation whose id is typed", "", false, ["alt+o"];
+    AssistantWider => Assistant, "wider", "wider", "Widen the dock", "", false, ["alt+left"];
+    AssistantNarrower => Assistant, "narrower", "narrower", "Narrow the dock", "", false, ["alt+right"];
+    AssistantScrollUp => Assistant, "scroll-up", "scroll", "Scroll the conversation up", "", false, ["pageup"];
+    AssistantScrollDown => Assistant, "scroll-down", "scroll", "Scroll the conversation down", "", false, ["pagedown"];
+    PermissionAllow => Permission, "allow", "allow", "Allow once", "", false, ["y", "enter"];
+    PermissionAlways => Permission, "always", "always", "Always allow", "", false, ["a"];
+    PermissionDeny => Permission, "deny", "deny", "Deny once", "", false, ["n", "escape"];
+    PermissionNever => Permission, "never", "never", "Never allow", "", false, ["d"];
 }
 
 impl Action {

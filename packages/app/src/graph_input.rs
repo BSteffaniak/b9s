@@ -969,7 +969,7 @@ impl App {
             query: crate::field::TextField::new("find an object in the graph"),
             items: Vec::new(),
             rows: bmux_tui_components::uniform_list::UniformListState::default(),
-            find: true,
+            mode: crate::state::PaletteMode::Find,
         });
         self.refresh_palette();
         Update::redraw()

@@ -3,7 +3,7 @@
 //!
 //! Each screen lays its panes out side by side in one BMUX panel group
 //! (`panel_group`, `panel_window`): the namespace sidebar, the list, the
-//! detail. [`PanelWindows`] keeps which panes are minimized (to a strip) and
+//! detail, and the assistant's dock on the right of every screen. [`PanelWindows`] keeps which panes are minimized (to a strip) and
 //! which is maximized; closed panes leave the layout until reopened. Sizes
 //! are the user's (drag a divider, or `ctrl+w <` / `>`), saved per
 //! arrangement of panes, as is the rest of the window state.
@@ -60,6 +60,8 @@ pub enum PaneId {
     Cluster,
     /// The overview's problems and warnings.
     Problems,
+    /// The assistant's dock (every screen, on the right, while open).
+    Assistant,
 }
 
 impl PaneId {
@@ -77,6 +79,7 @@ impl PaneId {
             Self::Shell => "Shell",
             Self::Cluster => "Cluster",
             Self::Problems => "Problems",
+            Self::Assistant => "Assistant",
         }
     }
 
@@ -89,6 +92,7 @@ impl PaneId {
             Self::ResourceDetail | Self::EventDetail | Self::Cluster => Focus::Detail,
             Self::Logs => Focus::Logs,
             Self::Shell => Focus::Shell,
+            Self::Assistant => Focus::Assistant,
         }
     }
 
@@ -105,6 +109,7 @@ impl PaneId {
     const fn min_cells(self) -> u16 {
         match self {
             Self::Namespaces => 18,
+            Self::Assistant => 36,
             _ => 28,
         }
     }
@@ -351,6 +356,10 @@ impl App {
                 PaneId::Problems
             }
         };
+        // The assistant docks on the right of every screen (as in bdag).
+        if self.assistant.open && body.width >= 70 {
+            panes.push(PaneId::Assistant);
+        }
         (panes, main)
     }
 
@@ -365,7 +374,12 @@ impl App {
     }
 
     /// Default lengths for `panes` filling `width`.
-    fn default_lengths(&self, panes: &[PaneId], main: PaneId, width: u16) -> Vec<u16> {
+    fn default_lengths(&self, panes: &[PaneId], main: PaneId, full: u16) -> Vec<u16> {
+        let assistant = panes.contains(&PaneId::Assistant).then(|| {
+            let max = full.saturating_mul(55) / 100;
+            self.assistant.width.clamp(36, max.max(36))
+        });
+        let width = full.saturating_sub(assistant.unwrap_or(0));
         let sidebar = if panes.contains(&PaneId::Namespaces) {
             26
         } else {
@@ -396,6 +410,7 @@ impl App {
         let other = |pane: &PaneId| match pane {
             PaneId::Namespaces => sidebar,
             PaneId::Logs | PaneId::Shell => stream_w,
+            PaneId::Assistant => assistant.unwrap_or(0),
             _ => detail_w,
         };
         let others: u16 = panes.iter().filter(|p| **p != main).map(other).sum();
@@ -403,7 +418,7 @@ impl App {
             .iter()
             .map(|pane| {
                 if *pane == main {
-                    width.saturating_sub(others)
+                    full.saturating_sub(others)
                 } else {
                     other(pane)
                 }
@@ -585,6 +600,13 @@ impl App {
     /// the detail's Logs tab stops with the detail).
     fn close_pane(&mut self, pane: PaneId) -> Update<Msg> {
         let update = match pane {
+            PaneId::Assistant => {
+                self.assistant.open = false;
+                if self.focus == Focus::Assistant {
+                    self.focus = Focus::List;
+                }
+                return Update::redraw();
+            }
             PaneId::Logs => return self.close_logs_in(crate::logs::LogsSlot::Popped),
             PaneId::Shell => return self.close_popped_sessions(),
             PaneId::ResourceDetail => self.close_logs_in(crate::logs::LogsSlot::Tab),

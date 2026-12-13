@@ -10,7 +10,7 @@ with any cluster kubectl reaches, and needs no kubectl.
 b9s                       # the TUI (default context from your config, else the kubeconfig's)
 b9s --context staging     # another context; protected contexts need the name typed for writes
 b9s -n shop --read-only   # a namespace, and refuse every write this session
-b9s doctor                # check each step of reaching the cluster
+b9s doctor                # check each step of reaching the cluster (and which Bcode the assistant uses)
 b9s get pods -A           # the server's columns, scriptable
 ```
 
@@ -59,8 +59,9 @@ lowest first:
    working directory, nearest last (outside a repository, only the working
    directory's). A project file may set only `aliases`, `default_context`,
    `filters`, `logs`, `theme` and `ui`; anything else (guards, key bindings, your
-   commands) is ignored with a warning, so a checked-out repository can't
-   loosen a guard or add a command.
+   commands, `[assistant]` and a context's `assistant` level) is ignored with a
+   warning, so a checked-out repository can't loosen a guard, add a command, or
+   name a program for the assistant to run.
 5. `$B9S_CONFIG_TOML`: TOML text, so any key can come from the environment
 6. `--config FILE`, repeatable
 
@@ -85,6 +86,7 @@ read_only = true        # refuse every write
 [context.prod-eu]
 extends = ["locked"]
 namespace = "shop"      # open in this namespace
+assistant = "off"       # the assistant here: "off", "read" or "full"
 
 # `*` and `?` match context names. Matching patterns apply before the exact
 # entry, and a guard a pattern turns on stays on.
@@ -386,7 +388,7 @@ outside it, and the answer says so.
 another manager owns is a conflict: the preview names the manager and the
 field and blocks confirming until `alt+f` forces it.
 
-**Writes and protected contexts.** Delete (`ctrl+d`, `ctrl+k` to force),
+**Writes and protected contexts.** Delete (`ctrl+d`, `alt+k` to force),
 edit in `$EDITOR` (`e`), scale (`alt+s`), rollout restart (`R`), set image
 (`i`), label and annotate (`alt+l`, `alt+a`), trigger a CronJob (`t`),
 cordon, uncordon and drain a node (`c`, `u`, `alt+d`), evict a pod
@@ -436,6 +438,83 @@ lines of output (`alt+u` shows all of it). A command asks first unless
 commands with `confirm = false`, which are declared safe. Commands are never
 read from project files.
 
+**The assistant.** `ctrl+k` docks an assistant on the right of every
+screen: Bcode conversations (the Bcode built into b9s, or an installed one)
+with b9s's Kubernetes tools. Ask "why is web crash-looping?" and it reads
+what you are looking at, then the objects, events, logs and graph it needs,
+and answers; when it proposes a fix, the fix goes through b9s's own
+preview → confirm → execute, with the context's name typed where the
+context is protected.
+
+- Keys (all rebindable, scopes `assistant` and `permission`): `ctrl+k`
+  opens and closes the dock (inside a text box `ctrl+k` still deletes to the
+  end; Kill moved to `alt+k`); `enter` sends; `esc` stops the answer, or
+  leaves the dock; `alt+n` a new conversation; `alt+h` past conversations
+  (`alt+d` twice deletes one); `alt+m` the model (`tab` there steps its
+  reasoning effort); `shift+tab` the effort; `alt+t` shows the model's
+  reasoning; `pageup`/`pagedown` scroll; `alt+←`/`alt+→` resize. When Bcode
+  asks permission for one of its own tools, the dock opens on the prompt:
+  `y`/`enter` allows once, `a` always, `n`/`esc` denies, `d` never.
+- Reads (`b9s.*`, Bcode never asks for these): the screen, open (take your
+  screen to a kind, an object's Detail tab, the graph with a selection; never
+  another context), list kinds, list (with selectors or a b9s filter), get
+  (YAML, `managedFields` dropped), describe, events (warnings first), logs
+  (a pod, a workload's or CronJob's pods; levels parsed as the Logs tab
+  parses them, with a logs query), related (graph selection syntax,
+  `+deploy/web+`), problems (the overview's), metrics, who can / what can /
+  can I, Helm releases and their history, saved filters, port-forwards.
+- Writes, each previewed with the server's dry run and confirmed by you in
+  b9s (several of the same write asked for together share one
+  confirmation): delete, scale, rollout restart, set image, label, annotate,
+  patch (a JSON merge patch, shown as a diff), apply, trigger a CronJob,
+  cordon, uncordon, drain, evict, start and stop a port-forward, Helm
+  rollback and uninstall, and running a command in a container (asked every
+  time, like a shell; its output goes back to the assistant).
+- What the model sees: a short summary of the screen with each message (the
+  context and whether it is protected, the namespace, tab, kind and filter,
+  the selected object, the Detail tab, the logs' query and level counts,
+  marked rows, what you did recently), the log lines in view when the Logs
+  tab is open, and what its tools return. **Never sent:** Secret values
+  (keys stay; each value becomes `<redacted, N bytes>`, in every tool's
+  result and in what the app describes), a Secret you revealed in the
+  detail, Helm release values and manifests, and dry-run diffs of Secrets
+  and Helm releases. The variables your kubeconfig's exec plugins get, and
+  any whose name marks a credential (`*_TOKEN`, `*SECRET*`, `*PASSWORD*`,
+  cloud keys), are withheld from Bcode and every command it runs. **Sent:**
+  ConfigMaps, logs, events and every other object as the API returns it,
+  and a command's output when you confirmed running it.
+- Access per context: `[context.<name>] assistant = "off" | "read" |
+  "full"` (patterns too; like the other guards a narrower entry can only
+  narrow it). Protected contexts default to `read`, others to `full`. At
+  `read` every write is refused; at `off` every tool is, so nothing from
+  that context reaches the model. b9s checks the level twice: in the tools,
+  and again in the app before it shows a confirmation.
+
+```toml
+[assistant]
+disabled = false
+runtime = "auto"            # "auto" (an installed Bcode you name, else the built-in one), "installed", "embedded"
+bcode = "~/bin/bcode"       # an installed Bcode (over it: --bcode, then BCODE_BIN)
+instructions = "Namespaces ending in -canary take 5% of traffic."
+instructions_file = "~/notes/clusters.md"
+
+[assistant.tools]           # Bcode's own tools beside b9s's (Bcode's permission rules still apply)
+file_reads = true           # read the working directory (manifests, charts)
+file_writes = false
+shell = false               # kubectl in a shell would skip b9s's confirmations
+web = true
+extra = []                  # more Bcode tools by name
+
+[context."*prod*"]
+assistant = "read"
+```
+
+Conversations are Bcode sessions: they are kept by Bcode (`alt+h` lists
+b9s's), open in `bcode tui` too, and use Bcode's models and sign-in. The
+model and effort you choose are remembered. `b9s doctor` says which Bcode the
+assistant would use. Built without the `assistant` feature
+(`--no-default-features`), b9s has no dock.
+
 **Panes.** Every panel is a window: drag the border between two to resize,
 use the title-row controls (`┤ ▾ ⤢ × ├`: minimize to a strip, maximize,
 close), or double-click a title to maximize. `ctrl+w o` maximizes, `z`
@@ -466,13 +545,14 @@ filters, the selected row).
 | Command | What |
 |---|---|
 | `b9s contexts` | the kubeconfig's contexts, the one b9s opens marked `*` (`--json`) |
-| `b9s doctor` | each step of reaching the cluster: kubeconfig, sign-in, version, discovery |
+| `b9s doctor` | which Bcode the assistant uses, then each step of reaching the cluster: kubeconfig, sign-in, version, discovery |
 | `b9s get <kind> [name]` | like `kubectl get`: `-A`, `-l app=web`, `--field-selector`, `-o table\|wide\|json\|yaml\|name` |
 | `b9s apply <path>` | server-side apply as b9s after printing the dry run (create, configure with its diff, unchanged); `--dry-run` stops there, `--force-conflicts` takes other managers' fields; `--read-only` refuses, and a protected context needs `--confirm-context <name>` |
 | `b9s filters` | saved filters for the context (`--all`, `--json`) |
 | `b9s config path\|init\|show\|keys` | the config's paths, a starter config, the merged config (`--origins`), every key binding and your commands |
 
-Every command takes `--context`, `-n`, `--read-only` and `--config`.
+Every command takes `--context`, `-n`, `--read-only`, `--config` and
+`--bcode` (an installed Bcode for the assistant).
 
 ## Development
 

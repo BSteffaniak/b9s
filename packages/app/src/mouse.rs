@@ -214,6 +214,14 @@ impl App {
         if let Some((screen, _)) = regions.tabs.iter().find(|(_, r)| contains(*r, x, y)) {
             return self.open_target(crate::state::Target::Screen(*screen));
         }
+        if let Some((item, _)) = regions.reasoning.iter().find(|(_, r)| contains(*r, x, y)) {
+            let item = *item;
+            if !self.assistant.reasoning_open.remove(&item) {
+                self.assistant.reasoning_open.insert(item);
+            }
+            self.focus = crate::state::Focus::Assistant;
+            return Update::redraw();
+        }
         if let Some((focus, _)) = regions.panes.iter().rev().find(|(_, r)| contains(*r, x, y)) {
             self.focus = *focus;
         }
