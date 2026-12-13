@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                ○ not connected   ☰ commands
+ 1 ◇ Resourc╭  Keys  ──────────────────────────────────────────────────────────────────────────────────────╮
+─━━━━━━━━━━━│ Resources ────────────────────────────────────────────────────────────────────────────────── │────────────
+╭ Namespaces│  V            Switch between the table and the graph                                         │───────────╮
+│           │  d            Describe the resource                                                          │           │
+│           │  Y            Show the resource's YAML                                                       │           │
+│           │                                                                                              │           │
+│           │ Menus and pickers ────────────────────────────────────────────────────────────────────────── │           │
+│           │  ^P  ↑        Previous entry                                                                 │           │
+│           │  ^N  ↓        Next entry                                                                     │           │
+│           │  pgup         Up a page                                                                      │           │
+│           │  pgdn         Down a page                                                                    │           │
+│           │  enter        Choose the entry                                                               │           │
+│           │  esc          Close                                                                          │           │
+│           │                                                                                              │           │
+│           │ Menus without a text box ─────────────────────────────────────────────────────────────────── │           │
+│   No names│  k            Previous entry                                                                 │           │
+│           │  j            Next entry                                                                     │           │
+│   Namespac│  space        Toggle the entry                                                               │           │
+│   once b9s│                                                                                              │ibe it,    │
+│     to the│ Confirmations ────────────────────────────────────────────────────────────────────────────── │elations   │
+│           │  y  enter     Confirm                                                                        │           │
+│           │  n  q  esc    Cancel                                                                         │           │
+│           │                                                                                              │           │
+│           │ Scrollable text ──────────────────────────────────────────────────────────────────────────── │           │
+│           │  k  ↑         Scroll up                                                                      │           │
+│           │  j  ↓         Scroll down                                                                    │           │
+│           │  ^U  pgup     Scroll up a page                                                               │           │
+│           │  ^D  space …  Scroll down a page                                                             │           │
+│           │  g  home      Scroll to the top                                                              │           │
+│           │  G  end       Scroll to the bottom                                                           │           │
+│           │  y            Copy the text                                                                  │           │
+│           │   j  scroll   ^D  page   q  close                                                     79/119 │           │
+╰───────────╰──────────────────────────────────────────────────────────────────────────────────────────────╯───────────╯
+ staging · shop                                                                                             theme vault
+

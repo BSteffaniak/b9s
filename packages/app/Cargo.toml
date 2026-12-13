@@ -11,8 +11,46 @@ repository.workspace = true
 version.workspace    = true
 
 [dependencies]
+b9s_config = { workspace = true }
+b9s_theme = { workspace = true }
+bcode_config_layers = { workspace = true }
+bcode_keymap = { workspace = true }
+bcode_tui_theme = { workspace = true }
+bmux_clipboard = { workspace = true }
+bmux_keyboard = { workspace = true }
+bmux_tui = { workspace = true, features = ["terminal-io"] }
+bmux_tui_components = { workspace = true, features = [
+    "empty-state",
+    "panel-window",
+    "uniform-list",
+] }
+bmux_tui_runtime = { workspace = true, features = ["terminal-io"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+switchy_async = { workspace = true, features = ["time"] }
+thiserror = { workspace = true }
+toml = { workspace = true }
+
+# switchy's own runtime, as bmux's runtime uses (Windows keeps bmux's choice).
+[target.'cfg(not(windows))'.dependencies]
+switchy_async = { workspace = true, features = ["native"] }
+
+[dev-dependencies]
+b9s_test_support = { workspace = true }
 
 [features]
 default = []
 
-fail-on-warnings = []
+fail-on-warnings = [
+    "b9s_config/fail-on-warnings",
+    "b9s_theme/fail-on-warnings",
+    "bcode_config_layers/fail-on-warnings",
+    "bcode_keymap/fail-on-warnings",
+    "bcode_tui_theme/fail-on-warnings",
+    "bmux_clipboard/fail-on-warnings",
+    "bmux_keyboard/fail-on-warnings",
+    "bmux_tui/fail-on-warnings",
+    "bmux_tui_components/fail-on-warnings",
+    "bmux_tui_runtime/fail-on-warnings",
+    "switchy_async/fail-on-warnings",
+]

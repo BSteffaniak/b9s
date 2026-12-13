@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                ○ not connected   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
+─────────────────━━━━━━━━━━━────────────────────────────────────────────────────────────────────────────────────────────
+╭ Events ───────────────────────────────────────────────────────┤ ▾ ⤢ ├╮╭ Event detail ────────────────────────────────╮
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                  ▤                                   ││                      ≡                       │
+│                            No events yet                             ││               Nothing selected               │
+│                                                                      ││                                              │
+│       Events will appear here once b9s connects to the cluster       ││   Select an event to see what it is about    │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+╰──────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────╯
+ staging · shop                                                                                 [ back (1)  theme vault
+  /  filter   enter  detail   N  namespace   :  commands   ?  help

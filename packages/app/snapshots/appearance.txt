@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                ○ not connected   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
+─━╭  Appearance · terminal-native  ──────────────────────────────────────────────────────────────────────────────────╮──
+╭ │  ● Follow Bcode  Terminal Native · theme d…    ◆ b9s  staging   ns shop                                          │▐╮
+│ │  Palette                                       1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards                    │▐│
+│ │    Amber                                      ╭ ◇ Pods ────────────────────────────────────────────────────────╮ │▐│
+│ │    Amber Terminal                             │ ● web-7d9f8c6b5-x2kqz                     Running              │ │▐│
+│ │    Aurora                                     │ ● web-7d9f8c6b5-p9tln                     CrashLoopBackOff     │ │▐│
+│ │    Ayu                                        │ ● worker-5c4b7f9d8-q7wmr                  ContainerCreating    │ │▐│
+│ │    Ayu Mirage                                 │ ○ migrate-28937415-zx4vb                  Completed            │ │▐│
+│ │    b9s Aurora  explicit                       │                                                                │ │▐│
+│ │    b9s Midnight  explicit                     ╰────────────────────────────────────────────────────────────────╯ │▐│
+│ │    b9s Paper  explicit                                                                                           │▐│
+│ │    b9s Vault  explicit                         ╭────────────────────────╮    ━━━━━━━━━━━━━━━━━━━━━━━━━━          │▐│
+│ │    Bcode                                       │▎● svc/web              │    │▎● deploy/web           │          │▐│
+│ │    Bcode Dark                                  │  routes to 2 pods      │──▸ │  1/2 ready · 14 restart│          │▐│
+│ │    Bcode Light                                 ╰────────────────────────╯    ╰────────────────────────╯          │▐│
+│ │    Blueprint                                                                                                     │▐│
+│ │    Blueprint Studio                            ✓ success  ! warning  ✗ error  ● info  ◆ special                  │▐│
+│ │    Brutal Modus                                 d  describe   :  commands                                        │▐│
+│ │    Catppuccin Frappé                                                                                             │▐│
+│ │    Catppuccin Latte                                                                                              │▐│
+│ │    Catppuccin Macchiato                                                                                          │▐│
+│ │    Catppuccin Mocha                                                                                              │▐│
+│ │ b9s follows Bcode's appearance                                                                                   │▐│
+│ │  enter  apply   esc  cancel   f  follow Bcode   tab  contrast & color   l  adjust   0  reset                     │▐│
+│ │                                                                                                                  │▐│
+│ │   Contrast        ████████████████████████████▊                                                           1.00×  │▐│
+│ │   Minimum                                                                                                   off  │▐│
+│ │   Vibrance        ████████████████████████████████████████████                                             0.00  │▐│
+│ │   Richness                                                                                                 0.00  │▐│
+│ │   Background tint ███████████████████████████████████████████▌                                            1.00×  │▐│
+│ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯▐│
+╰──▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀╯
+ staging · shop                                                                                   theme terminal-native
+

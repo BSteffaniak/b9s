@@ -15,8 +15,9 @@ name = "b9s"
 path = "src/main.rs"
 
 [dependencies]
+b9s_cli = { workspace = true }
 
 [features]
 default = []
 
-fail-on-warnings = []
+fail-on-warnings = ["b9s_cli/fail-on-warnings"]

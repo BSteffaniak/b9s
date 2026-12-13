@@ -1,0 +1,475 @@
+//! Application state. Pure data: no terminal access, no I/O.
+//!
+//! Adapted from bdag's `state.rs`: the same shell (tabs, focus, modals,
+//! toasts, regions, history), with b9s's screens and no cluster data yet.
+
+use std::collections::VecDeque;
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
+
+use b9s_config::{Config, ContextSettings};
+use b9s_theme::{Theme, Tone};
+use bmux_tui::geometry::Rect;
+use bmux_tui_components::uniform_list::UniformListState;
+use bmux_tui_runtime::RuntimeHandle;
+use serde::{Deserialize, Serialize};
+
+use crate::field::TextField;
+use crate::msg::Msg;
+
+/// A late-bound handle to the runtime, for background producers.
+pub type Hub = Arc<OnceLock<RuntimeHandle<Msg>>>;
+
+/// A top-level screen (a tab).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Screen {
+    /// Resource tables (any kind), with a namespace sidebar and a detail.
+    Resources,
+    /// Cluster events.
+    Events,
+    /// Port-forwards started from b9s.
+    PortForwards,
+}
+
+/// Tabs in display order.
+pub const TABS: [Screen; 3] = [Screen::Resources, Screen::Events, Screen::PortForwards];
+
+/// Display label of a tab.
+#[must_use]
+pub const fn tab_label(screen: Screen) -> &'static str {
+    match screen {
+        Screen::Resources => "Resources",
+        Screen::Events => "Events",
+        Screen::PortForwards => "Port forwards",
+    }
+}
+
+/// Glyph of a tab.
+#[must_use]
+pub const fn tab_icon(screen: Screen) -> &'static str {
+    match screen {
+        Screen::Resources => "◇",
+        Screen::Events => "▤",
+        Screen::PortForwards => "⇄",
+    }
+}
+
+/// Somewhere history can go back to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    /// A screen.
+    Screen(Screen),
+}
+
+/// Which pane has the keyboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Focus {
+    /// The resources screen's namespace sidebar.
+    Sidebar,
+    /// The main list.
+    List,
+    /// The detail pane.
+    Detail,
+}
+
+/// A screen's list: its filter and rows.
+#[derive(Debug)]
+pub struct ListState {
+    /// The filter.
+    pub filter: TextField,
+    /// Typing into the filter.
+    pub filter_editing: bool,
+    /// List state.
+    pub rows: UniformListState,
+}
+
+impl ListState {
+    /// An empty list whose filter shows `placeholder`.
+    #[must_use]
+    pub fn new(placeholder: &str) -> Self {
+        Self {
+            filter: TextField::new(placeholder),
+            filter_editing: false,
+            rows: UniformListState::default(),
+        }
+    }
+}
+
+/// The resources screen.
+#[derive(Debug)]
+pub struct ResourcesState {
+    /// The table.
+    pub list: ListState,
+    /// The namespace sidebar.
+    pub sidebar: UniformListState,
+}
+
+impl Default for ResourcesState {
+    fn default() -> Self {
+        Self {
+            list: ListState::new("name:*api*  label:app=web  status:crashloop  ns:shop"),
+            sidebar: UniformListState::default(),
+        }
+    }
+}
+
+/// A palette entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PaletteItem {
+    /// What it opens.
+    pub target: PaletteTarget,
+    /// Main text.
+    pub label: String,
+    /// Dim text after the label.
+    pub hint: String,
+    /// The key bound to the same action (commands).
+    pub key: Option<String>,
+}
+
+/// What a palette entry does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PaletteTarget {
+    /// Run an action.
+    Command(crate::keymap::Action),
+}
+
+/// A modal overlay.
+#[derive(Debug)]
+pub enum Modal {
+    /// Every command and key.
+    Help {
+        /// Scroll offset.
+        scroll: usize,
+    },
+    /// Run a command.
+    Palette {
+        /// Query.
+        query: TextField,
+        /// Matching items.
+        items: Vec<PaletteItem>,
+        /// Selection.
+        rows: UniformListState,
+    },
+    /// The appearance picker.
+    Appearance(Box<crate::appearance::Picker>),
+    /// Panes of this screen: reopen closed ones, reset the layout.
+    Layout {
+        /// Selection.
+        rows: UniformListState,
+    },
+    /// What can be done with the thing under the pointer (right click).
+    Context(crate::context::ContextMenu),
+    /// A scrollable text.
+    Text {
+        /// Title.
+        title: String,
+        /// Lines.
+        lines: Vec<String>,
+        /// Scroll offset.
+        scroll: usize,
+    },
+}
+
+/// A list the mouse can pick rows from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ListKind {
+    /// Palette results.
+    Palette,
+    /// Appearance picker rows.
+    Appearance,
+    /// Appearance picker contrast rows (item = index in `ContrastRow::ALL`).
+    Contrast,
+    /// The layout menu.
+    Layout,
+    /// A context menu.
+    Context,
+}
+
+/// Rows of a list as drawn: row `i` of `rect` is item `first + i`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ListRegion {
+    /// Which list.
+    pub kind: ListKind,
+    /// Its rows.
+    pub rect: Rect,
+    /// The item in the top row.
+    pub first: usize,
+    /// Items in the list.
+    pub len: usize,
+}
+
+/// What the last frame drew where, for mouse routing (layout write-back).
+#[derive(Debug, Default, Clone)]
+pub struct Regions {
+    /// Top-level tabs.
+    pub tabs: Vec<(Screen, Rect)>,
+    /// Buttons that run an action (key hints, header buttons).
+    pub keys: Vec<(crate::keymap::Action, Rect)>,
+    /// Focusable panes.
+    pub panes: Vec<(Focus, Rect)>,
+    /// Lists with one item per row.
+    pub lists: Vec<ListRegion>,
+    /// The open modal's frame (a press outside closes it).
+    pub modal: Option<Rect>,
+    /// Window controls on title rows.
+    pub window_controls: Vec<(
+        crate::panes::PaneId,
+        bmux_tui_components::panel_window::WindowControl,
+        Rect,
+    )>,
+    /// Pane title rows (double-click maximizes).
+    pub titles: Vec<(crate::panes::PaneId, Rect)>,
+    /// Minimized panes (a click restores).
+    pub strips: Vec<(crate::panes::PaneId, Rect)>,
+    /// The text box with the keyboard (a click moves its cursor).
+    pub field: Option<FieldRegion>,
+}
+
+/// Where a text box's text was drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FieldRegion {
+    /// The first cell of the text.
+    pub x: u16,
+    /// Its row.
+    pub y: u16,
+    /// Cells it may take.
+    pub width: u16,
+    /// Cells of text before the cursor bar (`None`: no bar drawn).
+    pub bar: Option<u16>,
+}
+
+/// A transient message.
+#[derive(Debug, Clone)]
+pub struct Toast {
+    /// Tone.
+    pub tone: Tone,
+    /// Text.
+    pub text: String,
+    /// Tick at which it disappears.
+    pub expires_at: u64,
+}
+
+/// What the TUI was started with.
+#[derive(Debug, Clone, Default)]
+pub struct Launch {
+    /// Merged config.
+    pub config: Config,
+    /// The kubeconfig context (`None`: no kubeconfig or no current context).
+    pub context: Option<String>,
+    /// The namespace asked for on the command line (over the context's).
+    pub namespace: Option<String>,
+    /// `--read-only`: refuse every write this session.
+    pub read_only: bool,
+    /// Config warnings to show once.
+    pub warnings: Vec<String>,
+    /// bcode's appearance for b9s (`None`: b9s's default theme).
+    pub appearance: Option<crate::appearance::Appearance>,
+    /// Saved window state (`None`: defaults, not saved).
+    pub panes: Option<crate::panes::Panes>,
+    /// Where the config came from, to reload it when it changes (`None`:
+    /// not watched).
+    pub config_source: Option<b9s_config::LoadOptions>,
+}
+
+/// The whole application.
+#[derive(Debug)]
+pub struct App {
+    /// Config.
+    pub config: Config,
+    /// The kubeconfig context (`None`: none chosen).
+    pub context_name: Option<String>,
+    /// b9s's settings for the context.
+    pub context: ContextSettings,
+    /// The namespace shown (`None`: every namespace).
+    pub namespace: Option<String>,
+    /// `--read-only` was given.
+    pub read_only_flag: bool,
+    /// Colors.
+    pub theme: Theme,
+    /// How the terminal shows frames (colors, glyphs).
+    pub output: crate::output::Output,
+    /// Where the config came from (watched for changes).
+    pub config_source: Option<b9s_config::LoadOptions>,
+    /// Active tab.
+    pub tab: Screen,
+    /// Keyboard focus.
+    pub focus: Focus,
+    /// Animation ticks.
+    pub tick: u64,
+    /// The terminal window has focus.
+    pub terminal_focused: bool,
+    /// The resources screen.
+    pub resources: ResourcesState,
+    /// The events screen.
+    pub events: ListState,
+    /// The port-forwards screen.
+    pub port_forwards: ListState,
+    /// Open modal.
+    pub modal: Option<Modal>,
+    /// Toasts, oldest first.
+    pub toasts: VecDeque<Toast>,
+    /// Back stack.
+    pub back: Vec<Target>,
+    /// Forward stack.
+    pub forward: Vec<Target>,
+    /// List rows visible (layout write-back).
+    pub viewport_rows: usize,
+    /// Sidebar rows visible (layout write-back; 0 while it is not shown).
+    pub sidebar_rows: usize,
+    /// Late-bound runtime handle.
+    pub hub: Hub,
+    /// The session as last written (saved again only when it changes).
+    pub saved_session: Option<crate::session::Session>,
+    /// Clickable areas from the last frame.
+    pub regions: std::cell::RefCell<Regions>,
+    /// The last left click (time and cell), for double clicks.
+    pub last_click: Option<(Instant, u16, u16)>,
+    /// bcode's appearance for b9s.
+    pub appearance: Option<crate::appearance::Appearance>,
+    /// Pane layout and window state.
+    pub panes: crate::panes::Panes,
+    /// Key bindings (defaults under the `[keys]` table).
+    pub keymap: crate::keymap::Keymap,
+}
+
+impl App {
+    /// A new app for `launch` (no cluster yet).
+    #[must_use]
+    pub fn new(launch: Launch) -> Self {
+        let theme = launch.appearance.as_ref().map_or_else(
+            || {
+                launch
+                    .config
+                    .theme
+                    .as_deref()
+                    .map_or_else(Theme::default, Theme::by_name)
+            },
+            crate::appearance::Appearance::theme,
+        );
+        let context = launch
+            .context
+            .as_deref()
+            .map_or_else(ContextSettings::default, |name| {
+                launch.config.context_settings(name)
+            });
+        let namespace = launch.namespace.or_else(|| context.namespace.clone());
+        let mut app = Self {
+            config: launch.config,
+            context_name: launch.context,
+            context,
+            namespace,
+            read_only_flag: launch.read_only,
+            theme,
+            output: crate::output::Output::default(),
+            config_source: launch.config_source,
+            tab: Screen::Resources,
+            focus: Focus::List,
+            tick: 0,
+            terminal_focused: true,
+            resources: ResourcesState::default(),
+            events: ListState::new("reason:BackOff  type:warning  involved:deploy/web"),
+            port_forwards: ListState::new("name or port"),
+            modal: None,
+            toasts: VecDeque::new(),
+            back: Vec::new(),
+            forward: Vec::new(),
+            viewport_rows: 20,
+            sidebar_rows: 20,
+            hub: Arc::new(OnceLock::new()),
+            saved_session: None,
+            regions: std::cell::RefCell::new(Regions::default()),
+            last_click: None,
+            appearance: None,
+            panes: launch.panes.unwrap_or_default(),
+            keymap: crate::keymap::Keymap::default(),
+        };
+        match crate::keymap::Keymap::new(&app.config.keys) {
+            Ok(keymap) => app.keymap = keymap,
+            Err(error) => app.toast(
+                Tone::Warning,
+                format!("Key bindings: {error} (using the defaults)"),
+            ),
+        }
+        // Back where this context was left.
+        if let Some(path) = app.panes.state_file.clone() {
+            let file = crate::session::read(&path);
+            if let Some(session) = file.sessions.get(app.session_key()) {
+                app.restore_session(session);
+            }
+            app.first_run_tip(file.tip_shown);
+        }
+        for warning in launch.warnings {
+            app.toast(Tone::Warning, warning);
+        }
+        if let Some(appearance) = launch.appearance {
+            for problem in &appearance.diagnostics {
+                app.toast(Tone::Warning, problem.clone());
+            }
+            app.appearance = Some(appearance);
+        }
+        app
+    }
+
+    /// Show a toast for a few seconds.
+    pub fn toast(&mut self, tone: Tone, text: impl Into<String>) {
+        let secs = if tone == Tone::Error { 8 } else { 4 };
+        self.toasts.push_back(Toast {
+            tone,
+            text: text.into(),
+            expires_at: self.tick + secs * crate::update::TICKS_PER_SEC,
+        });
+        while self.toasts.len() > 4 {
+            self.toasts.pop_front();
+        }
+    }
+
+    /// The context's name for display (`no context` when none).
+    #[must_use]
+    pub fn context_label(&self) -> &str {
+        self.context_name.as_deref().unwrap_or("no context")
+    }
+
+    /// The namespace for display (`all namespaces` when none).
+    #[must_use]
+    pub fn namespace_label(&self) -> &str {
+        self.namespace.as_deref().unwrap_or("all namespaces")
+    }
+
+    /// The current screen's list.
+    #[must_use]
+    pub const fn list(&self) -> &ListState {
+        match self.tab {
+            Screen::Resources => &self.resources.list,
+            Screen::Events => &self.events,
+            Screen::PortForwards => &self.port_forwards,
+        }
+    }
+
+    /// The current screen's list, to change.
+    pub const fn list_mut(&mut self) -> &mut ListState {
+        match self.tab {
+            Screen::Resources => &mut self.resources.list,
+            Screen::Events => &mut self.events,
+            Screen::PortForwards => &mut self.port_forwards,
+        }
+    }
+
+    /// The current target (for history).
+    #[must_use]
+    pub const fn current_target(&self) -> Target {
+        Target::Screen(self.tab)
+    }
+
+    /// Whether anything is loading (for the header spinner).
+    #[must_use]
+    pub const fn busy(&self) -> bool {
+        false
+    }
+
+    /// Writes are refused: `--read-only`, or the context's `read_only`.
+    #[must_use]
+    pub const fn read_only(&self) -> bool {
+        self.read_only_flag || self.context.read_only
+    }
+}

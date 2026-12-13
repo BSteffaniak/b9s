@@ -1,0 +1,307 @@
+//! Input handling and message application.
+//!
+//! Adapted from bdag's `update.rs`: the same event routing (keys through the
+//! keymap, the pointer through the panes, then the views' regions), with
+//! b9s's screens and no cluster data yet.
+
+use b9s_theme::{Theme, Tone};
+use bmux_tui::event::{Event, MouseButton, MouseEventKind};
+use bmux_tui_runtime::Update;
+
+use crate::msg::Msg;
+use crate::state::{App, Focus, Modal, Screen};
+
+/// Ticks per second (the tick timer fires every 125 ms).
+pub const TICKS_PER_SEC: u64 = 8;
+
+/// Move a plain cursor within `len`.
+pub fn step_cursor(cursor: &mut usize, delta: isize, len: usize) {
+    if len == 0 {
+        *cursor = 0;
+        return;
+    }
+    let max = isize::try_from(len - 1).unwrap_or(isize::MAX);
+    let next = isize::try_from(*cursor).unwrap_or(0).saturating_add(delta);
+    *cursor = usize::try_from(next.clamp(0, max)).unwrap_or(0);
+}
+
+impl App {
+    /// The config files changed: apply what can change while running (key
+    /// bindings, UI settings, the context's settings, the theme pin).
+    pub fn config_reloaded(
+        &mut self,
+        result: Result<Box<b9s_config::Loaded>, String>,
+    ) -> Update<Msg> {
+        let loaded = match result {
+            Ok(loaded) => loaded,
+            Err(e) => {
+                self.toast(Tone::Error, format!("Config not reloaded: {e}"));
+                return Update::redraw();
+            }
+        };
+        let loaded = *loaded;
+        let config = loaded.config;
+        let mut notes = Vec::new();
+        match crate::keymap::Keymap::new(&config.keys) {
+            Ok(keymap) => self.keymap = keymap,
+            Err(e) => notes.push(format!("key bindings: {e}")),
+        }
+        if config.ui != self.config.ui {
+            let depth = self.output.depth;
+            self.output = crate::output::Output::detect(&config.ui);
+            // The encoder's color depth is fixed for the session.
+            self.output.depth = if config.ui.color == b9s_config::ColorMode::None {
+                bmux_tui::capabilities::TerminalColorDepth::Monochrome
+            } else {
+                depth
+            };
+        }
+        if self.appearance.is_none() && config.theme != self.config.theme {
+            self.theme = config
+                .theme
+                .as_deref()
+                .map_or_else(Theme::default, Theme::by_name);
+        }
+        if let Some(name) = &self.context_name {
+            self.context = config.context_settings(name);
+        }
+        self.config = config;
+        notes.extend(loaded.warnings);
+        if notes.is_empty() {
+            self.toast(Tone::Success, "Config reloaded");
+        } else {
+            self.toast(
+                Tone::Warning,
+                format!("Config reloaded · {}", notes.join(" · ")),
+            );
+        }
+        Update::redraw()
+    }
+
+    /// Handle a runtime message.
+    pub fn on_message(&mut self, msg: Msg) -> Update<Msg> {
+        match msg {
+            Msg::Start => {
+                let watch = self.config_source.clone().map(crate::tasks::watch_config);
+                let update = self.start();
+                match watch {
+                    Some(watch) => update.with_subscription(watch),
+                    None => update,
+                }
+            }
+            Msg::ConfigReloaded(result) => self.config_reloaded(result),
+            Msg::Appearance => self.appearance_changed(),
+            Msg::InputError(_) => Update::none(),
+        }
+    }
+
+    /// First work after the runtime starts.
+    pub fn start(&mut self) -> Update<Msg> {
+        if self.context_name.is_none() {
+            self.toast(
+                Tone::Warning,
+                "No kubeconfig context: set $KUBECONFIG or ~/.kube/config, or pass --context",
+            );
+        }
+        Update::redraw()
+    }
+
+    /// Advance animations and expire toasts.
+    pub fn on_tick(&mut self) -> Update<Msg> {
+        self.tick += 1;
+        let before = self.toasts.len();
+        let tick = self.tick;
+        self.toasts.retain(|t| t.expires_at > tick);
+        // Save where things are now and then, so a closed terminal keeps it.
+        if tick.is_multiple_of(5 * TICKS_PER_SEC) {
+            self.save_session_if_changed();
+        }
+        if before != self.toasts.len() || self.busy() {
+            Update::redraw()
+        } else {
+            Update::none()
+        }
+    }
+
+    /// Handle a terminal event. Returns `None` to quit.
+    pub fn on_event(&mut self, event: &Event) -> Option<Update<Msg>> {
+        match event {
+            Event::Key(key) => self.on_key(*key),
+            Event::Paste(text) => Some(self.on_paste(text)),
+            // A right click opens a context menu (again, at a new spot).
+            Event::Mouse(mouse)
+                if mouse.kind == MouseEventKind::Down(MouseButton::Right)
+                    && matches!(self.modal, None | Some(Modal::Context(_))) =>
+            {
+                Some(self.open_context_menu(mouse.position.x, mouse.position.y))
+            }
+            Event::Mouse(mouse) => {
+                let (consumed, hover) = self.on_pane_mouse(mouse);
+                Some(consumed.unwrap_or_else(|| self.on_mouse(mouse).merge(hover)))
+            }
+            Event::Resize(_) => Some(Update::redraw()),
+            Event::Focus(bmux_tui::event::FocusEvent::Lost) => {
+                self.terminal_focused = false;
+                Some(Update::none())
+            }
+            Event::Focus(bmux_tui::event::FocusEvent::Gained) => {
+                self.terminal_focused = true;
+                Some(Update::redraw())
+            }
+            _ => Some(Update::none()),
+        }
+    }
+
+    fn on_paste(&mut self, text: &str) -> Update<Msg> {
+        if let Some(field) = self.active_field() {
+            field.insert_str(text.trim());
+            return self.after_field_change();
+        }
+        Update::none()
+    }
+
+    /// Whether a screen's filter has the keyboard.
+    #[must_use]
+    pub const fn editing(&self) -> bool {
+        self.list().filter_editing
+    }
+
+    pub(crate) fn active_field(&mut self) -> Option<&mut crate::field::TextField> {
+        if self.modal.is_some() {
+            return match &mut self.modal {
+                Some(Modal::Palette { query, .. }) => Some(query),
+                _ => None,
+            };
+        }
+        let list = self.list_mut();
+        list.filter_editing.then_some(&mut list.filter)
+    }
+
+    /// React to a filter or query edit.
+    pub(crate) fn after_field_change(&mut self) -> Update<Msg> {
+        if matches!(self.modal, Some(Modal::Palette { .. })) {
+            self.refresh_palette();
+            return Update::redraw();
+        }
+        self.list_mut().rows.selected = 0;
+        Update::redraw()
+    }
+
+    pub(crate) const fn stop_editing(&mut self) {
+        self.resources.list.filter_editing = false;
+        self.events.filter_editing = false;
+        self.port_forwards.filter_editing = false;
+    }
+
+    pub(crate) fn switch_tab(&mut self, screen: Screen) -> Update<Msg> {
+        if self.tab == screen {
+            return Update::none();
+        }
+        self.tab = screen;
+        self.stop_editing();
+        self.focus = Focus::List;
+        Update::redraw()
+    }
+
+    pub(crate) fn cycle_focus(&mut self, forward: bool) -> Update<Msg> {
+        let order: Vec<Focus> = self
+            .panes
+            .frames
+            .iter()
+            .filter(|f| f.rect.width > 0 && !f.shape.minimized())
+            .map(|f| f.id.focus())
+            .collect();
+        if order.is_empty() {
+            return Update::none();
+        }
+        let i = order.iter().position(|f| *f == self.focus).unwrap_or(0);
+        let next = if forward {
+            (i + 1) % order.len()
+        } else {
+            (i + order.len() - 1) % order.len()
+        };
+        self.focus = order[next];
+        Update::redraw()
+    }
+
+    /// Whether the namespace sidebar is visible at the last drawn width.
+    #[must_use]
+    pub const fn layout_has_sidebar(&self) -> bool {
+        self.sidebar_rows > 0
+    }
+
+    /// Move the focused list's cursor (nothing is listed yet).
+    pub(crate) fn move_focused(&mut self, delta: isize) -> Update<Msg> {
+        let rows = self.viewport_rows;
+        match (self.tab, self.focus) {
+            (Screen::Resources, Focus::Sidebar) => {
+                let rows = self.sidebar_rows;
+                self.resources.sidebar.move_by(delta, 0, rows);
+            }
+            (_, Focus::Detail) => {}
+            _ => self.list_mut().rows.move_by(delta, 0, rows),
+        }
+        Update::redraw()
+    }
+
+    // -- Modals -----------------------------------------------------------
+
+    pub(crate) fn open_palette(&mut self) -> Update<Msg> {
+        self.modal = Some(Modal::Palette {
+            query: crate::field::TextField::new("run a command…"),
+            items: Vec::new(),
+            rows: bmux_tui_components::uniform_list::UniformListState::default(),
+        });
+        self.refresh_palette();
+        Update::redraw()
+    }
+
+    /// Rebuild palette matches for the current query.
+    pub fn refresh_palette(&mut self) {
+        let query = match &self.modal {
+            Some(Modal::Palette { query, .. }) => query.value().to_owned(),
+            _ => return,
+        };
+        let items = crate::commands::palette_items(self, &query);
+        if let Some(Modal::Palette {
+            items: slot, rows, ..
+        }) = self.modal.as_mut()
+        {
+            *slot = items;
+            rows.selected = 0;
+        }
+    }
+
+    /// Copy the context's name (resources' names once they load).
+    pub(crate) fn yank(&mut self) -> Update<Msg> {
+        let Some(text) = self.context_name.clone() else {
+            return Update::none();
+        };
+        match crate::outside::copy(&text) {
+            Ok(()) => self.toast(Tone::Success, format!("Copied {text}")),
+            Err(e) => self.toast(Tone::Error, format!("Clipboard: {e}")),
+        }
+        Update::redraw()
+    }
+
+    /// Use a theme (tests).
+    pub const fn set_theme(&mut self, theme: Theme) {
+        self.theme = theme;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cursor_steps_clamp() {
+        let mut c = 0;
+        step_cursor(&mut c, 5, 3);
+        assert_eq!(c, 2);
+        step_cursor(&mut c, isize::MIN / 2, 3);
+        assert_eq!(c, 0);
+        step_cursor(&mut c, 1, 0);
+        assert_eq!(c, 0);
+    }
+}

@@ -1,0 +1,225 @@
+// Copied from bdag (packages/app/src/snapshots.rs); keep in sync until the shared shell is extracted.
+//! Golden frames: each screen rendered headless at a fixed size and
+//! compared with `snapshots/<name>.txt`.
+//!
+//! Times that depend on when or where the tests run (`3d ago`, clock
+//! times, dates) are normalized first. After an intended change, run with
+//! `B9S_UPDATE_SNAPSHOTS=1` to rewrite the files, and review the diff.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::PathBuf;
+
+use bmux_keyboard::KeyCode;
+
+use crate::state::{App, Launch};
+use crate::tests::{app, ch, ctrl, key, screen, test_config};
+
+const W: u16 = 120;
+const H: u16 = 36;
+
+fn path(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("snapshots")
+        .join(format!("{name}.txt"))
+}
+
+/// Replace what changes with the clock: `12d ago`, `20:46:40`, `2026-12-01`.
+pub fn normalize(frame: &str) -> String {
+    frame
+        .lines()
+        .map(|line| {
+            let chars: Vec<char> = line.chars().collect();
+            let mut out = String::with_capacity(line.len());
+            let mut i = 0;
+            while i < chars.len() {
+                let rest = &chars[i..];
+                let digits =
+                    |n: usize| rest.len() >= n && rest[..n].iter().all(char::is_ascii_digit);
+                let at = |k: usize, c: char| rest.get(k) == Some(&c);
+                // hh:mm:ss
+                if digits(2)
+                    && at(2, ':')
+                    && rest[3..].len() >= 5
+                    && rest[3..5].iter().all(char::is_ascii_digit)
+                    && at(5, ':')
+                    && rest[6..].len() >= 2
+                    && rest[6..8].iter().all(char::is_ascii_digit)
+                {
+                    out.push_str("hh:mm:ss");
+                    i += 8;
+                    continue;
+                }
+                // yyyy-mm-dd
+                if digits(4)
+                    && at(4, '-')
+                    && rest.len() >= 10
+                    && rest[5..7].iter().all(char::is_ascii_digit)
+                    && at(7, '-')
+                    && rest[8..10].iter().all(char::is_ascii_digit)
+                {
+                    out.push_str("yyyy-mm-dd");
+                    i += 10;
+                    continue;
+                }
+                // <n><unit> ago
+                if rest.first().is_some_and(char::is_ascii_digit) {
+                    let n = rest.iter().take_while(|c| c.is_ascii_digit()).count();
+                    let unit = rest[n..]
+                        .iter()
+                        .take_while(|c| c.is_ascii_alphabetic())
+                        .count();
+                    let tail: String = rest[n + unit..].iter().take(4).collect();
+                    if unit > 0 && tail == " ago" {
+                        // Same width, so the columns after it stay put.
+                        let width = n + unit + 4;
+                        let _ = write!(out, "{:<width$}", "N ago");
+                        i += width;
+                        continue;
+                    }
+                }
+                out.push(chars[i]);
+                i += 1;
+            }
+            out.trim_end().to_owned()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n"
+}
+
+fn check(name: &str, app: &mut App) {
+    let frame = normalize(&screen(app, W, H));
+    let file = path(name);
+    if std::env::var_os("B9S_UPDATE_SNAPSHOTS").is_some() {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, &frame).unwrap();
+        return;
+    }
+    let expected = std::fs::read_to_string(&file).unwrap_or_else(|_| {
+        panic!(
+            "no snapshot {}: run with B9S_UPDATE_SNAPSHOTS=1 to create it\n{frame}",
+            file.display()
+        )
+    });
+    if expected != frame {
+        let diff: Vec<String> = expected
+            .lines()
+            .zip(frame.lines())
+            .enumerate()
+            .filter(|(_, (a, b))| a != b)
+            .take(6)
+            .map(|(i, (a, b))| format!("line {}:\n  - {a}\n  + {b}", i + 1))
+            .collect();
+        panic!(
+            "{name} changed (B9S_UPDATE_SNAPSHOTS=1 rewrites it):\n{}\n\nnow:\n{frame}",
+            diff.join("\n")
+        );
+    }
+}
+
+#[test]
+fn normalizing_hides_the_clock() {
+    assert_eq!(
+        normalize("at 20:46:40 on 2026-12-01, 12d ago · 3m ago  \nnext"),
+        "at hh:mm:ss on yyyy-mm-dd, N ago   · N ago\nnext\n"
+    );
+    assert_eq!(normalize("30s · ×2"), "30s · ×2\n");
+}
+
+#[test]
+fn snapshot_resources() {
+    let mut app = app("staging");
+    check("resources", &mut app);
+}
+
+#[test]
+fn snapshot_events_and_port_forwards() {
+    let mut app = app("staging");
+    let _ = app.on_event(&ch('2'));
+    check("events", &mut app);
+    let _ = app.on_event(&ch('3'));
+    check("port_forwards", &mut app);
+}
+
+#[test]
+fn snapshot_help() {
+    let mut app = app("staging");
+    let _ = app.on_event(&ch('?'));
+    check("help", &mut app);
+}
+
+#[test]
+fn snapshot_palette() {
+    let mut app = app("staging");
+    let _ = app.on_event(&ch(':'));
+    check("palette", &mut app);
+}
+
+#[test]
+fn snapshot_appearance_picker() {
+    let dir = b9s_test_support::TempDir::new();
+    let palettes = dir.path().join("palettes");
+    std::fs::create_dir_all(&palettes).unwrap();
+    for (id, text) in b9s_theme::bcode::builtin_palettes() {
+        std::fs::write(palettes.join(format!("{id}.toml")), text).unwrap();
+    }
+    let mut sources = bcode_tui_theme::appearance::AppearanceSources {
+        user_config_dir: dir.path().join("config"),
+        project_root: dir.path().join("project"),
+        ..Default::default()
+    };
+    sources.configured.paths = vec![palettes];
+    let appearance =
+        crate::appearance::Appearance::with_sources(sources, dir.path().join("tui.toml"));
+    let mut app = App::new(Launch {
+        appearance: Some(appearance),
+        ..crate::tests::launch("staging")
+    });
+    let _ = app.on_event(&ch('T'));
+    assert!(matches!(
+        app.modal,
+        Some(crate::state::Modal::Appearance(_))
+    ));
+    check("appearance", &mut app);
+    let _ = app.on_event(&key(KeyCode::Escape));
+    assert!(app.modal.is_none());
+}
+
+#[test]
+fn snapshot_pane_maximized() {
+    let mut app = app("staging");
+    let _ = screen(&mut app, W, H);
+    let _ = app.on_event(&ctrl('w'));
+    let _ = app.on_event(&ch('o'));
+    check("pane_maximized", &mut app);
+}
+
+#[test]
+fn snapshot_rebound_keys() {
+    let mut config = test_config();
+    config.keys = toml::from_str::<BTreeMap<String, BTreeMap<String, String>>>(
+        "[resources]\nx = \"describe\"\n[global]\n\"ctrl+f\" = \"filter\"\n",
+    )
+    .unwrap();
+    let mut app = App::new(Launch {
+        config,
+        context: Some("staging".to_owned()),
+        ..Launch::default()
+    });
+    check("rebound_keys", &mut app);
+}
+
+#[test]
+fn snapshot_protected_context() {
+    let mut app = app("prod");
+    check("protected_context", &mut app);
+}
+
+#[test]
+fn snapshot_layout_menu() {
+    let mut app = app("staging");
+    let _ = app.on_event(&ctrl('w'));
+    let _ = app.on_event(&ch('r'));
+    check("layout_menu", &mut app);
+}

@@ -2,8 +2,8 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 #![allow(clippy::multiple_crate_versions)]
 
-//! The `b9s` executable: `main()` only.
+//! `b9s`: a terminal client for Kubernetes. `main()` only.
 
-fn main() {
-    println!("b9s {}", env!("CARGO_PKG_VERSION"));
+fn main() -> std::process::ExitCode {
+    b9s_cli::run()
 }

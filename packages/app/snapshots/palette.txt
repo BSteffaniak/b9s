@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                ○ not connected   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
+─━━━━━━━━━╭  Commands  ──────────────────────────────────────────────────────────────────────────────────────╮──────────
+╭ Namespac│ › ▏run a command…                                                                                │─────────╮
+│         │                                                                                                  │         │
+│         │ › Switch between the table and the graph                                          resources  V ┃ │         │
+│         │ › Describe the resource                                                           resources  d ┃ │         │
+│         │ › Show the resource's YAML                                                        resources  Y ┃ │         │
+│         │ › Quit b9s                                                                           global  q ┃ │         │
+│         │ › Go to Events                                                                       global  2 ┃ │         │
+│         │ › Go to Port forwards                                                                global  3 ┃ │         │
+│         │ › Show every key                                                                     global  ? ┃ │         │
+│         │ › Switch the Kubernetes context                                                      global  C ┃ │         │
+│         │ › Switch the namespace                                                               global  N ┃ │         │
+│         │ › Choose the appearance                                                              global  T ┃ │         │
+│         │ › Refresh this screen                                                                global  r ┃ │         │
+│   No nam│ › Copy the name (the context, until resources load)                                  global  y │ │         │
+│         │ › Focus the next pane                                                              global  tab │ │         │
+│   Namesp│ › Focus the previous pane                                                    global  shift+tab │ │         │
+│   once b╰──────────────────────────────────────────────────────────────────────────────────────────────────╯e it,    │
+│     to the cluster     ││                  to the cluster                  ││   see its YAML, events and relations   │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+ staging · shop                                                                                             theme vault
+

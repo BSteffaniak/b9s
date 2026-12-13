@@ -11,8 +11,25 @@ repository.workspace = true
 version.workspace    = true
 
 [dependencies]
+anyhow        = { workspace = true }
+b9s_app       = { workspace = true }
+b9s_config    = { workspace = true }
+clap          = { workspace = true }
+serde_json    = { workspace = true }
+switchy_async = { workspace = true, features = ["rt-multi-thread"] }
+
+# switchy's own runtime, as bmux's runtime uses (Windows keeps bmux's choice).
+[target.'cfg(not(windows))'.dependencies]
+switchy_async = { workspace = true, features = ["native"] }
+
+[dev-dependencies]
+b9s_test_support = { workspace = true }
 
 [features]
 default = []
 
-fail-on-warnings = []
+fail-on-warnings = [
+    "b9s_app/fail-on-warnings",
+    "b9s_config/fail-on-warnings",
+    "switchy_async/fail-on-warnings",
+]

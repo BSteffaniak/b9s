@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                ○ not connected   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ Namespaces ────────────╮╭ ◇ Resources · shop ───────────────────────┤ ▾ ⤢ ├╮╭ Detail ────────────────────────────────╮
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│           ▦            ││                                                  ││                                        │
+│   No namespaces yet    ││                        ◇                         ││                   ≡                    │
+│                        ││                 No resources yet                 ││            Nothing selected            │
+│   Namespaces appear    ││                                                  ││                                        │
+│   once b9s connects    ││   Resources will appear here once b9s connects   ││   Select a resource to describe it,    │
+│     to the cluster     ││                  to the cluster                  ││   see its YAML, events and relations   │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+ staging · shop                                                                                             theme vault
+  /  filter   enter  detail   d  describe   Y  yaml   V  graph   N  namespace   C  context   :  commands   ?  help
