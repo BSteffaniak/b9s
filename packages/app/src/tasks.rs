@@ -56,6 +56,30 @@ pub fn watch_config(options: b9s_config::LoadOptions) -> Subscription<Msg> {
     )
 }
 
+/// Lay out a large graph off the UI thread (its key says which layout it
+/// is, so a stale one is dropped when it arrives).
+pub fn graph_layout(
+    graph: std::sync::Arc<b9s_graph::ResourceGraph>,
+    members: std::collections::BTreeSet<b9s_graph::NodeIndex>,
+    folded: std::collections::BTreeSet<b9s_graph::Cluster>,
+    options: b9s_graph::LayoutOptions,
+) -> bmux_tui_runtime::Command<Msg> {
+    bmux_tui_runtime::Command::replace(
+        bmux_tui_runtime::CommandKey::new("graph-layout"),
+        async move {
+            switchy_async::task::spawn_blocking(move || {
+                let layout = b9s_graph::layout(&graph, &members, &folded, &options);
+                Msg::GraphLayout {
+                    graph,
+                    layout: std::sync::Arc::new(layout),
+                }
+            })
+            .await
+            .ok()
+        },
+    )
+}
+
 /// Modification times of every config file (and fragment) that exists.
 fn config_fingerprint(options: &b9s_config::LoadOptions) -> Vec<(PathBuf, Option<SystemTime>)> {
     let stamp = |path: &Path| {

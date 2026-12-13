@@ -34,6 +34,7 @@ const fn feed_note(status: Option<&FeedStatus>) -> Option<&'static str> {
 /// The pane's title.
 fn title(app: &App, pane: PaneId) -> String {
     match pane {
+        PaneId::Resources if app.graph_active() => super::graph::title(app),
         PaneId::Resources => {
             let kind = app
                 .resources
@@ -82,8 +83,8 @@ fn title(app: &App, pane: PaneId) -> String {
             format!("▦ Namespaces · {}", app.namespaces.len())
         }
         PaneId::ResourceDetail => app
-            .selected_row_name()
-            .map_or_else(|| "≡ Detail".to_owned(), |n| format!("≡ {n}")),
+            .detail_target()
+            .map_or_else(|| "≡ Detail".to_owned(), |t| format!("≡ {}", t.title)),
         other => other.name().to_owned(),
     }
 }
@@ -120,6 +121,7 @@ pub fn pane(app: &mut App, cx: &mut PaintCx<'_, '_>, frame: PaneFrame) {
     }
     match frame.id {
         PaneId::Namespaces => super::table::sidebar(app, cx, inner, focused),
+        PaneId::Resources if app.graph_active() => super::graph::render(app, cx, inner, focused),
         PaneId::Resources => super::table::resources(app, cx, inner, focused),
         PaneId::ResourceDetail => super::detail::resource(app, cx, inner, focused),
         PaneId::Events => super::events::list(app, cx, inner, focused),
@@ -251,6 +253,7 @@ fn blocked(app: &App, pane: PaneId) -> Option<Notice> {
 /// Connected, but the pane's data is not there (yet).
 fn live_blocked(app: &App, pane: PaneId) -> Option<Notice> {
     match pane {
+        PaneId::Resources if app.graph_active() => graph_blocked(app),
         PaneId::Resources => {
             let kind = app
                 .resources
@@ -310,7 +313,7 @@ fn live_blocked(app: &App, pane: PaneId) -> Option<Notice> {
             )),
             _ => None,
         },
-        PaneId::ResourceDetail if app.selected_row().is_none() => Some(Notice::plain(
+        PaneId::ResourceDetail if app.detail_target().is_none() => Some(Notice::plain(
             "≡",
             "Nothing selected",
             "Select a resource to describe it, see its YAML and its events",
@@ -326,6 +329,31 @@ fn live_blocked(app: &App, pane: PaneId) -> Option<Notice> {
             "Listing them (or not allowed to)",
         )),
         _ => None,
+    }
+}
+
+/// Why the graph has nothing to show yet, if it does not.
+fn graph_blocked(app: &App) -> Option<Notice> {
+    let view = &app.resources.graph;
+    if view.graph.is_some() {
+        return None;
+    }
+    match &view.status {
+        Some(FeedStatus::Failed(e) | FeedStatus::Reconnecting(e)) => Some(Notice::error(
+            "Can't list the graph's kinds",
+            e,
+            &list_hint(e),
+        )),
+        _ if app.graph_kinds().is_empty() => Some(Notice::plain(
+            "◇",
+            "Nothing to graph",
+            "The server lists none of the kinds the graph relates",
+        )),
+        _ => Some(Notice::plain(
+            ui::spinner(app.tick),
+            "Listing what the graph relates",
+            &format!("in {}", app.namespace_label()),
+        )),
     }
 }
 

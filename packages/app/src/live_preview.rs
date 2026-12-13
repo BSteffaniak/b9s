@@ -9,7 +9,10 @@
 //! the context's) through the feeds' reflectors
 //! ([`crate::source::first_update`]), fetches the
 //! first row, and prints a 160×45 frame of the table and of its Describe
-//! tab. Only GET requests; never run it against a protected context.
+//! tab. With `B9S_PREVIEW_GRAPH=1` it then switches to the graph, lists
+//! every kind it relates once (Secrets and `ConfigMaps` as metadata only)
+//! and prints a frame of it with the pane maximized. Only GET requests;
+//! never run it against a protected context.
 
 use crate::msg::Msg;
 use crate::source::Feed;
@@ -79,5 +82,22 @@ fn live_preview() {
         .map_err(|e| e.to_string());
     let _ = app.on_message(Msg::Object { key, result });
     println!("── Describe ──");
+    println!("{}", crate::render_to_text(&mut app, W, H).join("\n"));
+
+    if std::env::var_os("B9S_PREVIEW_GRAPH").is_none() {
+        return;
+    }
+    let _ = app.toggle_graph();
+    let spec = app
+        .wanted_feeds()
+        .into_iter()
+        .find(|s| s.feed == Feed::Graph)
+        .expect("the graph's feed");
+    let update = runtime.block_on(crate::source::first_graph(&spec));
+    let _ = app.on_message(Msg::Feed(Box::new(update)));
+    let _ = crate::render_to_text(&mut app, W, H);
+    let _ = app.run_action(crate::keymap::Action::PaneMaximize);
+    let _ = crate::render_to_text(&mut app, W, H);
+    println!("── Graph ──");
     println!("{}", crate::render_to_text(&mut app, W, H).join("\n"));
 }

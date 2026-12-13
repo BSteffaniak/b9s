@@ -25,6 +25,8 @@
 //! * [`saved_filters`], [`favorites_ui`]: saved filters (`@label`), their
 //!   panel and editor.
 //! * `marks`: marking several rows of the resource table.
+//! * [`graph_view`], `graph_input`: the resource graph (`V`): what it
+//!   shows, its plane (camera, layout, paint state), keys and mouse.
 //! * `view`: pure rendering onto a bmux `PaintCx`.
 //! * `program`: the runtime loop, terminal guard, input, tick.
 
@@ -39,6 +41,8 @@ pub mod favorites_ui;
 pub mod field;
 pub mod filter;
 mod filter_help;
+mod graph_input;
+pub mod graph_view;
 pub mod keymap;
 mod marks;
 mod mouse;
@@ -85,6 +89,8 @@ pub fn render_to_text(app: &mut App, width: u16, height: u16) -> Vec<String> {
 
 #[cfg(test)]
 mod fixtures;
+#[cfg(test)]
+mod graph_tests;
 #[cfg(test)]
 mod live_preview;
 #[cfg(test)]

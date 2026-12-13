@@ -7,8 +7,13 @@ use b9s_kube::{Client, Kubeconfig};
 use serde_json::{Value, json};
 
 use crate::msg::Msg;
-use crate::source::{Feed, FeedStatus, FeedUpdate, Snapshot};
+use crate::source::{Feed, FeedStatus, FeedUpdate, GraphSnapshot, Snapshot};
 use crate::state::App;
+
+/// `b9s_graph`'s test objects: the `shop` namespace, and a large synthetic
+/// cluster.
+#[path = "../../graph/tests/fixture/mod.rs"]
+pub mod objects;
 
 /// A client for `context` that is never used to talk to anything.
 #[must_use]
@@ -79,8 +84,74 @@ pub fn now() -> Timestamp {
     Timestamp::parse("2026-12-01T12:00:00Z").expect("timestamp")
 }
 
+/// What discovery finds on a cluster with every kind the graph relates.
+#[must_use]
+pub fn graph_discovery() -> Vec<ApiResource> {
+    let mut out = discovery();
+    out.extend([
+        resource("", "ConfigMap", "configmaps", &["cm"], true),
+        resource("", "Secret", "secrets", &[], true),
+        resource("", "ServiceAccount", "serviceaccounts", &["sa"], true),
+        resource(
+            "",
+            "PersistentVolumeClaim",
+            "persistentvolumeclaims",
+            &["pvc"],
+            true,
+        ),
+        resource("", "PersistentVolume", "persistentvolumes", &["pv"], false),
+        resource("apps", "ReplicaSet", "replicasets", &["rs"], true),
+        resource("apps", "StatefulSet", "statefulsets", &["sts"], true),
+        resource("apps", "DaemonSet", "daemonsets", &["ds"], true),
+        resource("batch", "Job", "jobs", &[], true),
+        resource("batch", "CronJob", "cronjobs", &["cj"], true),
+        resource(
+            "discovery.k8s.io",
+            "EndpointSlice",
+            "endpointslices",
+            &[],
+            true,
+        ),
+        resource("networking.k8s.io", "Ingress", "ingresses", &["ing"], true),
+        resource(
+            "networking.k8s.io",
+            "NetworkPolicy",
+            "networkpolicies",
+            &["netpol"],
+            true,
+        ),
+        resource(
+            "autoscaling",
+            "HorizontalPodAutoscaler",
+            "horizontalpodautoscalers",
+            &["hpa"],
+            true,
+        ),
+        resource(
+            "policy",
+            "PodDisruptionBudget",
+            "poddisruptionbudgets",
+            &["pdb"],
+            true,
+        ),
+        resource(
+            "storage.k8s.io",
+            "StorageClass",
+            "storageclasses",
+            &["sc"],
+            false,
+        ),
+    ]);
+    out
+}
+
 /// Connect `app` to the fixture cluster (its clock stopped at [`now`]).
 pub fn connect(app: &mut App) {
+    connect_with(app, discovery());
+}
+
+/// Connect `app` to a fixture cluster whose discovery finds `resources`.
+pub fn connect_with(app: &mut App, resources: Vec<ApiResource>) {
     app.clock = Some(now());
     let context = app.context_label().to_owned();
     let _ = app.connect();
@@ -91,7 +162,7 @@ pub fn connect(app: &mut App) {
         result: Ok(Box::new(crate::cluster::Connected {
             client: client(&context),
             version: "v1.31.2".to_owned(),
-            resources: discovery(),
+            resources,
         })),
     });
 }
@@ -313,4 +384,43 @@ pub fn live(app: &mut App) {
     connect(app);
     feed(app, Feed::Namespaces, Snapshot::Table(namespaces()));
     feed(app, Feed::Table, Snapshot::Table(pods()));
+}
+
+/// Objects as the graph's feed lists them: Secrets and `ConfigMaps` as
+/// metadata only.
+#[must_use]
+pub fn as_listed(objects: Vec<Object>) -> Vec<Object> {
+    objects
+        .into_iter()
+        .map(|o| {
+            if matches!(o.kind(), Some("Secret" | "ConfigMap")) {
+                Object(json!({
+                    "apiVersion": o.api_version(),
+                    "kind": o.kind(),
+                    "metadata": o.pointer("/metadata").cloned().unwrap_or_default(),
+                }))
+            } else {
+                o
+            }
+        })
+        .collect()
+}
+
+/// Connect with every graph kind, list pods and namespaces, switch to the
+/// graph and deliver `objects` as its feed would.
+pub fn graph(app: &mut App, objects: Vec<Object>) {
+    connect_with(app, graph_discovery());
+    feed(app, Feed::Namespaces, Snapshot::Table(namespaces()));
+    feed(app, Feed::Table, Snapshot::Table(pods()));
+    let _ = app.toggle_graph();
+    feed(
+        app,
+        Feed::Graph,
+        Snapshot::Graph(GraphSnapshot::of(as_listed(objects))),
+    );
+}
+
+/// The `shop` graph.
+pub fn shop_graph(app: &mut App) {
+    graph(app, objects::shop());
 }

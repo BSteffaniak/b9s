@@ -231,6 +231,10 @@ pub struct ResourcesState {
     pub only_marked: bool,
     /// A ctrl+drag over the rows started at this row.
     pub mark_drag: Option<usize>,
+    /// The table or the graph.
+    pub view: crate::graph_view::ResourceView,
+    /// The graph.
+    pub graph: crate::graph_view::GraphView,
 }
 
 /// A row's identity for marks: `(namespace, name)`.
@@ -256,6 +260,8 @@ impl Default for ResourcesState {
             anchor: None,
             only_marked: false,
             mark_drag: None,
+            view: crate::graph_view::ResourceView::default(),
+            graph: crate::graph_view::GraphView::default(),
         }
     }
 }
@@ -317,6 +323,8 @@ pub enum PaletteTarget {
     Context(String),
     /// Show a namespace (`None`: every namespace).
     Namespace(Option<String>),
+    /// Go to an object in the graph.
+    Node(b9s_graph::NodeKey),
     /// Apply a saved filter.
     Favorite {
         /// Which filter.
@@ -342,6 +350,8 @@ pub enum Modal {
         items: Vec<PaletteItem>,
         /// Selection.
         rows: UniformListState,
+        /// Finding an object in the graph rather than running a command.
+        find: bool,
     },
     /// The appearance picker.
     Appearance(Box<crate::appearance::Picker>),
@@ -434,6 +444,8 @@ pub struct Regions {
     pub filter_help: Option<Rect>,
     /// The saved filters panel and editor's click targets.
     pub favorites: Vec<(crate::favorites_ui::Hit, Rect)>,
+    /// The graph canvas (its pointer input goes to the plane).
+    pub graph: Option<Rect>,
 }
 
 /// Where a text box's text was drawn.

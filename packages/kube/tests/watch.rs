@@ -763,10 +763,7 @@ fn reflector_lists_and_watches_secrets_as_metadata_only() {
             let mut leaky = partial("web-tls", "6");
             leaky["data"] = json!({"tls.key": "c2VjcmV0"});
             Reply::Stream(vec![
-                Piece::Data(format!(
-                    "{}\n",
-                    json!({"type": "ADDED", "object": leaky})
-                )),
+                Piece::Data(format!("{}\n", json!({"type": "ADDED", "object": leaky}))),
                 Piece::Sleep(5_000),
             ])
         } else {

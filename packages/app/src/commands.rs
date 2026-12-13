@@ -20,6 +20,9 @@ impl Action {
     #[must_use]
     pub fn available(self, app: &App) -> bool {
         let resources = app.tab == Screen::Resources;
+        let graph = app.graph_active();
+        let laid_out = graph && app.resources.graph.layout.is_some();
+        let on_node = laid_out && app.graph_selected().is_some();
         let panes = app.panes.frames.iter().filter(|f| f.rect.width > 0).count() > 1
             || app
                 .panes
@@ -47,12 +50,40 @@ impl Action {
             Self::TabPortForwards => app.tab != Screen::PortForwards,
             Self::ToggleGraph | Self::Describe | Self::Yaml | Self::ObjectEvents => resources,
             Self::SortNext | Self::SortReverse | Self::ToggleWide => {
-                resources && app.resources.table.is_some()
+                resources && !graph && app.resources.table.is_some()
+            }
+            Self::MarkToggle | Self::MarkRange if graph => on_node,
+            Self::ShowMarked if graph => {
+                app.resources.graph.only_marked || !app.resources.graph.marked.is_empty()
             }
             Self::MarkToggle | Self::MarkRange => resources && app.selected_row().is_some(),
             Self::ShowMarked => {
                 resources && (app.resources.only_marked || !app.resources.marks.is_empty())
             }
+            Self::PanLeft
+            | Self::PanRight
+            | Self::PanUp
+            | Self::PanDown
+            | Self::ZoomIn
+            | Self::ZoomOut
+            | Self::GraphFit
+            | Self::GraphFocus
+            | Self::GraphTrace
+            | Self::GraphFoldAll
+            | Self::GraphLeft
+            | Self::GraphRight
+            | Self::GraphUp
+            | Self::GraphDown => laid_out,
+            Self::GraphLineage
+            | Self::GraphDetails
+            | Self::GraphFold
+            | Self::GraphFoldNamespace => on_node,
+            Self::FindNode => graph && !app.resources.graph.members.is_empty(),
+            Self::GraphEdgesOwns
+            | Self::GraphEdgesSelects
+            | Self::GraphEdgesRoutes
+            | Self::GraphEdgesUses
+            | Self::GraphNodes => graph,
             Self::SaveFilter => crate::saved_filters::filter_screen(app.tab)
                 .is_some_and(|s| !app.screen_filter(s).is_empty()),
             Self::SavedFilters => crate::saved_filters::filter_screen(app.tab).is_some(),
@@ -76,6 +107,7 @@ impl Action {
     pub fn contextual(self, app: &App) -> bool {
         match self.scope() {
             Scope::Resources => app.tab == Screen::Resources,
+            Scope::Graph => app.graph_active(),
             _ => false,
         }
     }
@@ -84,8 +116,9 @@ impl Action {
 impl App {
     /// The keymap scope that describes what is on screen (where help opens).
     #[must_use]
-    pub const fn help_scope(&self) -> Scope {
+    pub fn help_scope(&self) -> Scope {
         match self.tab {
+            Screen::Resources if self.graph_active() => Scope::Graph,
             Screen::Resources => Scope::Resources,
             Screen::Events | Screen::PortForwards => Scope::Global,
         }

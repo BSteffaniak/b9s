@@ -8,6 +8,7 @@ mod chrome;
 mod detail;
 mod events;
 mod favorites;
+mod graph;
 pub mod modals;
 mod panes;
 pub mod pointer;
@@ -66,6 +67,13 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>) {
         modals::render(app, cx, stage);
     }
     chrome::toasts(app, cx, full);
+}
+
+/// The graph pane's title.
+#[cfg(test)]
+#[must_use]
+pub fn graph_title(app: &App) -> String {
+    graph::title(app)
 }
 
 /// Record a pane a click focuses.

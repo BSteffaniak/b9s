@@ -8,9 +8,11 @@
 //! the text box that has the keyboard, if any; printable keys always type
 //! there, even ones bound to global actions.
 
+use b9s_graph::EdgeKind;
 use b9s_theme::Tone;
 use bmux_keyboard::{KeyCode, KeyStroke};
 use bmux_tui_components::panel_window::WindowCommand;
+use bmux_tui_components::plane::Heading;
 use bmux_tui_components::uniform_list::UniformListState;
 use bmux_tui_runtime::Update;
 
@@ -65,6 +67,9 @@ impl App {
 
     fn screen_scopes(&self) -> Vec<Scope> {
         let mut scopes = match (self.tab, self.focus) {
+            (Screen::Resources, Focus::List) if self.graph_active() => {
+                vec![Scope::Graph, Scope::Resources]
+            }
             (Screen::Resources, Focus::List | Focus::Detail) => vec![Scope::Resources],
             _ => Vec::new(),
         };
@@ -246,16 +251,45 @@ impl App {
             Action::Escape => self.escape(),
 
             // Resources
-            Action::ToggleGraph => self.later("The graph"),
+            Action::ToggleGraph => self.toggle_graph(),
             Action::Describe => self.show_detail(DetailTab::Describe),
             Action::Yaml => self.show_detail(DetailTab::Yaml),
             Action::ObjectEvents => self.show_detail(DetailTab::Events),
             Action::SortNext => self.sort_next(1),
             Action::SortReverse => self.sort_reverse(),
             Action::ToggleWide => self.toggle_wide(),
+            Action::MarkToggle if self.graph_active() => self.toggle_graph_mark(),
+            Action::MarkRange if self.graph_active() => self.mark_graph_range(),
+            Action::ShowMarked if self.graph_active() => self.toggle_graph_only_marked(),
             Action::MarkToggle => self.toggle_mark_cursor(),
             Action::MarkRange => self.mark_range_cursor(),
             Action::ShowMarked => self.toggle_only_marked(),
+
+            // Graph
+            Action::GraphLeft => self.graph_move(Heading::Left),
+            Action::GraphRight => self.graph_move(Heading::Right),
+            Action::GraphUp => self.graph_move(Heading::Up),
+            Action::GraphDown => self.graph_move(Heading::Down),
+            Action::PanLeft
+            | Action::PanRight
+            | Action::PanUp
+            | Action::PanDown
+            | Action::ZoomIn
+            | Action::ZoomOut
+            | Action::GraphFit
+            | Action::GraphFocus
+            | Action::GraphLineage
+            | Action::GraphTrace
+            | Action::GraphDetails => self.graph_action(action),
+            Action::GraphFold => self.toggle_fold(false),
+            Action::GraphFoldNamespace => self.toggle_fold(true),
+            Action::GraphFoldAll => self.toggle_fold_all(),
+            Action::FindNode => self.open_find(),
+            Action::GraphEdgesOwns => self.toggle_edge_kind(EdgeKind::Owns),
+            Action::GraphEdgesSelects => self.toggle_edge_kind(EdgeKind::Selects),
+            Action::GraphEdgesRoutes => self.toggle_edge_kind(EdgeKind::Routes),
+            Action::GraphEdgesUses => self.toggle_edge_kind(EdgeKind::Uses),
+            Action::GraphNodes => self.toggle_nodes_layer(),
 
             // Dialogs
             Action::MenuUp
@@ -406,7 +440,11 @@ impl App {
             self.focus = Focus::List;
             return Update::redraw();
         }
-        if self.tab == Screen::Resources && !self.resources.marks.is_empty() {
+        if self.graph_active() && !self.resources.graph.marked.is_empty() {
+            return self.clear_graph_marks();
+        }
+        if self.tab == Screen::Resources && !self.graph_active() && !self.resources.marks.is_empty()
+        {
             return self.clear_marks();
         }
         if !self.list().filter.is_empty() {
@@ -458,6 +496,7 @@ impl App {
                             Some(PaletteTarget::Favorite { screen, label }) => {
                                 self.apply_favorite(screen, &label)
                             }
+                            Some(PaletteTarget::Node(key)) => self.go_to_node(key),
                             None => Update::redraw(),
                         }
                     }

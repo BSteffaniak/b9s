@@ -44,6 +44,10 @@ enum Place {
     PaneTitle,
     /// A pane.
     Pane(Focus),
+    /// An object on the graph canvas.
+    GraphNode,
+    /// The graph canvas off any object.
+    GraphCanvas,
     /// The header, tabs, or anything else.
     Anywhere,
 }
@@ -56,13 +60,20 @@ impl App {
     /// Open the context menu for what is at `(x, y)`.
     pub fn open_context_menu(&mut self, x: u16, y: u16) -> Update<Msg> {
         self.modal = None;
-        let place = self.select_at(x, y);
+        let (place, update) = self.select_at(x, y);
         let items = self.context_items(place);
         if items.is_empty() {
-            return Update::redraw();
+            return update.merge(Update::redraw());
         }
         let title = match place {
             Place::PaneTitle | Place::Pane(_) => self.focused_pane().map(|p| p.name().to_owned()),
+            Place::GraphNode => self
+                .resources
+                .graph
+                .selected
+                .as_ref()
+                .map(crate::graph_input::object_name),
+            Place::GraphCanvas => Some("Graph".to_owned()),
             Place::Anywhere => None,
         };
         self.modal = Some(Modal::Context(ContextMenu {
@@ -71,11 +82,17 @@ impl App {
             rows: UniformListState::default(),
             at: (x, y),
         }));
-        Update::redraw()
+        update.merge(Update::redraw())
     }
 
     /// Open the context menu for the focused pane, at its corner.
     pub(crate) fn open_context_menu_here(&mut self) -> Update<Msg> {
+        if self.graph_active()
+            && self.focus == Focus::List
+            && let Some((x, y)) = self.graph_selection_point()
+        {
+            return self.open_context_menu(x, y);
+        }
         let (x, y) = self
             .regions
             .borrow()
@@ -87,7 +104,7 @@ impl App {
     }
 
     /// Focus what is at `(x, y)` as a left click would, without opening it.
-    fn select_at(&mut self, x: u16, y: u16) -> Place {
+    fn select_at(&mut self, x: u16, y: u16) -> (Place, Update<Msg>) {
         let regions = self.regions.borrow().clone();
         let title = regions
             .window_controls
@@ -98,13 +115,23 @@ impl App {
             .find(|(_, r)| contains(*r, x, y));
         if let Some((pane, _)) = title {
             self.focus = pane.focus();
-            return Place::PaneTitle;
+            return (Place::PaneTitle, Update::none());
+        }
+        if regions.graph.is_some_and(|r| contains(r, x, y))
+            && let Some((on_node, update)) = self.graph_select_at(x, y)
+        {
+            let place = if on_node {
+                Place::GraphNode
+            } else {
+                Place::GraphCanvas
+            };
+            return (place, update);
         }
         if let Some((focus, _)) = regions.panes.iter().rev().find(|(_, r)| contains(*r, x, y)) {
             self.focus = *focus;
-            return Place::Pane(*focus);
+            return (Place::Pane(*focus), Update::none());
         }
-        Place::Anywhere
+        (Place::Anywhere, Update::none())
     }
 
     /// The menu's entries for a place, leaving out what does not apply now.
@@ -117,6 +144,33 @@ impl App {
                 A::PaneClose,
                 A::PaneLayout,
                 A::PaneReset,
+            ],
+            Place::GraphNode => &[
+                A::Describe,
+                A::Yaml,
+                A::ObjectEvents,
+                A::GraphFocus,
+                A::GraphLineage,
+                A::GraphTrace,
+                A::GraphFold,
+                A::GraphFoldNamespace,
+                A::MarkToggle,
+                A::Copy,
+                A::ToggleGraph,
+            ],
+            Place::GraphCanvas => &[
+                A::GraphFit,
+                A::ZoomIn,
+                A::ZoomOut,
+                A::FindNode,
+                A::GraphFoldAll,
+                A::GraphEdgesOwns,
+                A::GraphEdgesSelects,
+                A::GraphEdgesRoutes,
+                A::GraphEdgesUses,
+                A::GraphNodes,
+                A::Filter,
+                A::ToggleGraph,
             ],
             Place::Pane(Focus::Sidebar) => {
                 &[A::Namespace, A::AllNamespaces, A::PaneClose, A::PaneLayout]

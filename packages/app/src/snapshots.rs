@@ -365,3 +365,47 @@ fn snapshot_marked_table() {
     let _ = app.on_event(&ch('j'));
     check("marked_table", &mut app);
 }
+
+/// The shop's graph with its pane maximized, `key` selected, the camera at
+/// `zoom` over it (over the middle when `None`).
+fn graph_frame(name: &str, key: Option<&b9s_graph::NodeKey>, zoom: f64, setup: impl Fn(&mut App)) {
+    let mut app = app("staging");
+    crate::fixtures::shop_graph(&mut app);
+    let _ = screen(&mut app, W, H);
+    let _ = app.on_event(&ctrl('w'));
+    let _ = app.on_event(&ch('o'));
+    if let Some(key) = key {
+        let _ = app.go_to_node(key.clone());
+    }
+    setup(&mut app);
+    let _ = crate::graph_tests::shop_frame(&mut app, key, zoom, W, H);
+    check(name, &mut app);
+}
+
+fn shop_key(group: &str, kind: &str, name: &str) -> b9s_graph::NodeKey {
+    b9s_graph::NodeKey::new(group, kind, Some("shop"), name)
+}
+
+#[test]
+fn snapshot_graph_zooms() {
+    let web = shop_key("apps", "Deployment", "web");
+    graph_frame("graph_dots", None, 0.12, |_| {});
+    graph_frame("graph_pills", Some(&web), 0.55, |_| {});
+    graph_frame("graph_cards", Some(&web), 1.3, |_| {});
+}
+
+#[test]
+fn snapshot_graph_folded_traced_and_without_uses_edges() {
+    let web = shop_key("apps", "Deployment", "web");
+    graph_frame("graph_folded", Some(&web), 0.45, |app| {
+        let _ = app.on_event(&ch('z'));
+    });
+    let pod = shop_key("", "Pod", "web-7d9f8-aaaaa");
+    graph_frame("graph_trace", Some(&pod), 0.4, |app| {
+        let _ = app.on_event(&ch('t'));
+    });
+    graph_frame("graph_no_uses", None, 0.4, |app| {
+        let _ = app.on_event(&ctrl('g'));
+        let _ = app.on_event(&ch('u'));
+    });
+}

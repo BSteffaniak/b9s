@@ -193,19 +193,6 @@ fn typing_in_a_filter_does_not_run_global_keys() {
 }
 
 #[test]
-fn the_graph_says_it_comes_later() {
-    let mut app = app("staging");
-    press(&mut app, &ch('V'));
-    assert!(
-        app.toasts
-            .iter()
-            .any(|t| t.text.contains("later milestone")),
-        "{:?}",
-        app.toasts
-    );
-}
-
-#[test]
 fn panes_take_focus_and_window_keys() {
     let mut app = app("staging");
     let _ = screen(&mut app, 140, 36);

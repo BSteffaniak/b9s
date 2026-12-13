@@ -156,17 +156,20 @@ pub fn summarize(object: &Object) -> Summary {
             &[("Active", Health::Ok), ("Terminating", Health::Progressing)],
         ),
         "ConfigMap" | "Secret" => {
-            let keys = ["/data", "/binaryData", "/stringData"]
-                .iter()
-                .filter_map(|p| object.pointer(p).and_then(Value::as_object))
-                .map(serde_json::Map::len)
-                .sum::<usize>();
+            let maps: Vec<&serde_json::Map<String, Value>> =
+                ["/data", "/binaryData", "/stringData"]
+                    .iter()
+                    .filter_map(|p| object.pointer(p).and_then(Value::as_object))
+                    .collect();
+            let keys = maps.iter().map(|m| m.len()).sum::<usize>();
             Summary::new(
                 Health::Ok,
-                if keys == 1 {
-                    "1 key".to_owned()
-                } else {
-                    format!("{keys} keys")
+                match keys {
+                    // Listed as metadata only (b9s never pulls Secret contents for the
+                    // graph), or empty: the count is not known, so none is claimed.
+                    _ if maps.is_empty() => "metadata".to_owned(),
+                    1 => "1 key".to_owned(),
+                    _ => format!("{keys} keys"),
                 },
             )
         }

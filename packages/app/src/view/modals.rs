@@ -181,11 +181,21 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
                 ),
             });
         }
-        Modal::Palette { query, items, rows } => {
+        Modal::Palette {
+            query,
+            items,
+            rows,
+            find,
+        } => {
             let w = 100.min(stage.width.saturating_sub(4));
             let h = 18.min(stage.height);
             let area = Rect::new(stage.x + (stage.width - w) / 2, stage.y + 1, w, h);
-            let inner = frame(cx, area, &theme, " Commands ");
+            let title = if *find {
+                " Find in the graph "
+            } else {
+                " Commands "
+            };
+            let inner = frame(cx, area, &theme, title);
             app.regions.borrow_mut().modal = Some(area);
             let (mut spans, bar) = ui::field_or_placeholder(
                 query,

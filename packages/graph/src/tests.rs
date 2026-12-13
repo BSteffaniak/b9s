@@ -572,6 +572,11 @@ fn other_kinds_health() {
         health("ConfigMap", json!({"data": {"a": "1", "b": "2"}})),
         (Health::Ok, "2 keys".to_owned(), None)
     );
+    // Listed as metadata only: no count is claimed.
+    assert_eq!(
+        health("Secret", json!({})),
+        (Health::Ok, "metadata".to_owned(), None)
+    );
     // Any other kind: its Ready condition, else unknown.
     assert_eq!(health("Widget", ready("True")).0, Health::Ok);
     assert_eq!(health("Widget", ready("False")).1, "NotReady");

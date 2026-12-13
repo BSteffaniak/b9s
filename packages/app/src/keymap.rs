@@ -38,7 +38,13 @@
 //!   from the anchor, `O` shows only the marked rows, `esc` clears them.
 //! * `w` toggles the wide columns (`kubectl get -o wide`).
 //! * `r` refreshes now, and retries after an error.
-//! * `V` switches to the graph (a later milestone).
+//! * `V` switches between the table and the graph. In the graph, as in
+//!   bdag: `hjkl` move to the nearest object, `HJKL` pan, `+`/`-` zoom,
+//!   `0` fits (in the graph, not every namespace), `.` focuses, `F` fits the
+//!   lineage, `t` dims what is outside it, `z` folds an app (`alt+z` a
+//!   namespace, `Z` everything), `ctrl+f` finds an object. `ctrl+g` then
+//!   `o`, `s`, `r`, `u` shows or hides owns, selects, routes and uses edges,
+//!   and `ctrl+g n` the Nodes layer.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -54,8 +60,10 @@ pub enum Scope {
     Global,
     /// Moving through lists and panes.
     Navigation,
-    /// The resources screen (tables and, later, the graph).
+    /// The resources screen (tables and the graph).
     Resources,
+    /// The resource graph's canvas.
+    Graph,
     /// Pickers and menus (the palette, layout, appearance).
     Menu,
     /// Menus without a text box (j/k move).
@@ -80,10 +88,11 @@ pub enum Scope {
 
 impl Scope {
     /// Every scope, in help order.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Global,
         Self::Navigation,
         Self::Resources,
+        Self::Graph,
         Self::Menu,
         Self::ListMenu,
         Self::Confirm,
@@ -103,6 +112,7 @@ impl Scope {
             Self::Global => "global",
             Self::Navigation => "navigation",
             Self::Resources => "resources",
+            Self::Graph => "graph",
             Self::Menu => "menu",
             Self::ListMenu => "list-menu",
             Self::Confirm => "confirm",
@@ -123,6 +133,7 @@ impl Scope {
             Self::Global => "Global",
             Self::Navigation => "Moving around",
             Self::Resources => "Resources",
+            Self::Graph => "Graph",
             Self::Menu => "Menus and pickers",
             Self::ListMenu => "Menus without a text box",
             Self::Confirm => "Confirmations",
@@ -272,6 +283,32 @@ actions! {
     MarkToggle => Resources, "select", "select", "Mark the row, or unmark it", "multi select mark toggle ctrl+click", true, ["space"];
     MarkRange => Resources, "select-range", "range", "Mark the rows from the anchor to here", "range span alt+click multi", true, ["shift+s"];
     ShowMarked => Resources, "show-selection", "only these", "Show only the marked rows (again: every row)", "filter narrow only marked", true, ["shift+o"];
+
+    // Graph
+    GraphLeft => Graph, "left", "move", "Move to the nearest object to the left", "", false, ["h", "left"];
+    GraphRight => Graph, "right", "move", "Move to the nearest object to the right", "", false, ["l", "right"];
+    GraphUp => Graph, "up", "move", "Move to the nearest object above", "", false, ["k", "up"];
+    GraphDown => Graph, "down", "move", "Move to the nearest object below", "", false, ["j", "down"];
+    PanLeft => Graph, "pan-left", "pan", "Pan left", "", false, ["shift+h", "shift+left"];
+    PanRight => Graph, "pan-right", "pan", "Pan right", "", false, ["shift+l", "shift+right"];
+    PanUp => Graph, "pan-up", "pan", "Pan up", "", false, ["shift+k", "shift+up", "pageup"];
+    PanDown => Graph, "pan-down", "pan", "Pan down", "", false, ["shift+j", "shift+down", "pagedown"];
+    ZoomIn => Graph, "zoom-in", "zoom in", "Zoom in", "closer", true, ["+", "="];
+    ZoomOut => Graph, "zoom-out", "zoom out", "Zoom out", "farther", true, ["-", "_"];
+    GraphFit => Graph, "fit", "fit", "Fit the whole graph", "zoom out overview", true, ["0"];
+    GraphFocus => Graph, "focus", "focus", "Focus the selection (again for full detail); with none, fit the marked objects or everything", "zoom in center fit", true, ["."];
+    GraphLineage => Graph, "fit-lineage", "lineage", "Fit the selection's lineage", "upstream downstream frame", true, ["shift+f"];
+    GraphTrace => Graph, "trace", "trace", "Dim everything outside the selection's lineage", "highlight trace", true, ["t"];
+    GraphDetails => Graph, "details", "details", "Open the detail pane (unfold a folded app or namespace)", "inspect describe", true, ["enter"];
+    GraphFold => Graph, "fold", "fold", "Fold the object's app into one node, or unfold it", "collapse expand app cluster", true, ["z"];
+    GraphFoldNamespace => Graph, "fold-namespace", "fold namespace", "Fold the object's namespace into one node, or unfold it", "collapse expand namespace cluster", true, ["alt+z"];
+    GraphFoldAll => Graph, "fold-all", "fold all", "Fold every app, or unfold everything", "collapse expand apps overview", true, ["shift+z"];
+    FindNode => Graph, "find", "find", "Find an object in the graph and go to it", "search jump fly locate", true, ["ctrl+f"];
+    GraphEdgesOwns => Graph, "edges-owns", "owns", "Show or hide owner edges (Deployment → `ReplicaSet` → Pod)", "edge kind ownerReferences links", true, ["ctrl+g o"];
+    GraphEdgesSelects => Graph, "edges-selects", "selects", "Show or hide selector edges (Service, PDB, `NetworkPolicy`, HPA)", "edge kind selector links", true, ["ctrl+g s"];
+    GraphEdgesRoutes => Graph, "edges-routes", "routes", "Show or hide traffic edges (Ingress, Gateway API routes)", "edge kind ingress traffic links", true, ["ctrl+g r"];
+    GraphEdgesUses => Graph, "edges-uses", "uses", "Show or hide uses edges (`ConfigMaps`, Secrets, claims, accounts)", "edge kind volumes mounts links", true, ["ctrl+g u"];
+    GraphNodes => Graph, "nodes", "nodes", "Show or hide the Nodes layer (Pods → the Nodes they run on)", "machines kubelet layer runs on", true, ["ctrl+g n"];
 
     // Menus
     MenuUp => Menu, "up", "up", "Previous entry", "", false, ["up", "ctrl+p"];

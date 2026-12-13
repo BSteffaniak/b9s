@@ -3,7 +3,6 @@
 //! Adapted from bdag's `nav.rs`: going to a target pushes where you were on
 //! the back stack. The targets are screens until resources load.
 
-use b9s_theme::Tone;
 use bmux_tui_runtime::Update;
 
 use crate::msg::Msg;
@@ -50,11 +49,5 @@ impl App {
         };
         self.back.push(self.current_target());
         self.go(target)
-    }
-
-    /// Say that something comes in a later milestone.
-    pub(crate) fn later(&mut self, what: &str) -> Update<Msg> {
-        self.toast(Tone::Info, format!("{what} comes in a later milestone"));
-        Update::redraw()
     }
 }

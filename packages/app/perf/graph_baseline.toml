@@ -1,0 +1,38 @@
+# The graph view's performance baseline (packages/app/tests/graph_perf.rs):
+# a deterministic cluster of 3000 objects laid out and drawn at 200x60.
+#
+# [output] and [work.<profile>] are deterministic: what is laid out and
+# drawn must match exactly, and allocations may grow at most 10%.
+# [timing.<profile>] is wall time in milliseconds on the machine that wrote
+# it (an Apple silicon laptop); a time fails only beyond 10x its baseline and
+# 500 ms over. A profile without numbers here is not checked.
+# Rewrite with B9S_UPDATE_PERF=1 after an intended change.
+
+[output]
+edges                      = 5045
+"frame_0.01_painted_cells" = 1360
+"frame_0.1_painted_cells"  = 4090
+"frame_0.3_painted_cells"  = 2531
+"frame_1.0_painted_cells"  = 1953
+nodes                      = 2992
+regions                    = 529
+route_points               = 10090
+
+[work.debug]
+"frame_0.01_allocations" = 2572
+"frame_0.01_bytes"       = 822824
+"frame_0.1_allocations"  = 5686
+"frame_0.1_bytes"        = 641101
+"frame_0.3_allocations"  = 5630
+"frame_0.3_bytes"        = 455043
+"frame_1.0_allocations"  = 5043
+"frame_1.0_bytes"        = 409238
+layout_allocations       = 646185
+layout_bytes             = 40849512
+
+[timing.debug]
+"frame_0.01" = 9.3
+"frame_0.1"  = 11.51
+"frame_0.3"  = 17.73
+"frame_1.0"  = 7.28
+layout       = 1075.59

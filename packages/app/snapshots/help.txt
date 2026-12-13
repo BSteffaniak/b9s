@@ -12,25 +12,25 @@
 │           │  S            Mark the rows from the anchor to here                                          │           │
 │           │  O            Show only the marked rows (again: every row)                                   │           │
 │           │                                                                                              │           │
-│           │ Menus and pickers ────────────────────────────────────────────────────────────────────────── │           │
-│           │  ^P  ↑        Previous entry                                                                 │           │
-│           │  ^N  ↓        Next entry                                                                     │           │
-│      Nothi│  pgup         Up a page                                                                      │           │
-│           │  pgdn         Down a page                                                                    │           │
-│     Waitin│  enter        Choose the entry                                                               │t          │
-│        con│  esc          Close                                                                          │           │
-│           │                                                                                              │           │
-│           │ Menus without a text box ─────────────────────────────────────────────────────────────────── │           │
-│           │  k            Previous entry                                                                 │           │
-│           │  j            Next entry                                                                     │           │
-│           │  space        Toggle the entry                                                               │           │
-│           │                                                                                              │           │
-│           │ Confirmations ────────────────────────────────────────────────────────────────────────────── │           │
-│           │  y  enter     Confirm                                                                        │           │
-│           │  n  q  esc    Cancel                                                                         │           │
-│           │                                                                                              │           │
-│           │ Scrollable text ──────────────────────────────────────────────────────────────────────────── │           │
-│           │   j  scroll   ^D  page   q  close                                                     80/127 │           │
+│           │ Graph ────────────────────────────────────────────────────────────────────────────────────── │           │
+│           │  h  ←         Move to the nearest object to the left                                         │           │
+│           │  l  →         Move to the nearest object to the right                                        │           │
+│      Nothi│  k  ↑         Move to the nearest object above                                               │           │
+│           │  j  ↓         Move to the nearest object below                                               │           │
+│     Waitin│  H  shift+l…  Pan left                                                                       │t          │
+│        con│  L  shift+r…  Pan right                                                                      │           │
+│           │  K  shift+u…  Pan up                                                                         │           │
+│           │  J  shift+d…  Pan down                                                                       │           │
+│           │  +  =         Zoom in                                                                        │           │
+│           │  -  _         Zoom out                                                                       │           │
+│           │  0            Fit the whole graph                                                            │           │
+│           │  .            Focus the selection (again for full detail); with none, fit the marked objects │           │
+│           │  F            Fit the selection's lineage                                                    │           │
+│           │  t            Dim everything outside the selection's lineage                                 │           │
+│           │  enter        Open the detail pane (unfold a folded app or namespace)                        │           │
+│           │  z            Fold the object's app into one node, or unfold it                              │           │
+│           │  alt+z        Fold the object's namespace into one node, or unfold it                        │           │
+│           │   j  scroll   ^D  page   q  close                                                     80/153 │           │
 ╰───────────╰──────────────────────────────────────────────────────────────────────────────────────────────╯───────────╯
  staging · shop                                                                                             theme vault
 

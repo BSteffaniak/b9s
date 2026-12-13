@@ -14,13 +14,25 @@
 //! Reconnecting / Failed` into [`FeedStatus`]. The app subscribes only what
 //! is on screen, so a feed off screen stops its watch. The rest of the app
 //! only sees [`FeedUpdate`]s: this module is the whole seam.
+//!
+//! The graph's feed ([`Feed::Graph`]) runs one reflector per kind it
+//! relates ([`GraphKind`]), lists them as whole objects (Secrets and
+//! `ConfigMaps` as metadata only: their contents never reach the graph),
+//! and combines their snapshots into one [`ResourceGraph`], rebuilt off the
+//! UI thread at most every [`GRAPH_INTERVAL`]. A kind the server forbids
+//! (403) or does not serve stops and is reported as hidden.
 
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use b9s_graph::ResourceGraph;
 use b9s_kube::models::{ApiResource, Object, Table, Timestamp};
 use b9s_kube::{Client, Reflector, ReflectorParams, ReflectorStatus, ReflectorUpdate};
 use bmux_tui_runtime::{Subscription, SubscriptionKey};
 
+use crate::graph_view::HiddenKind;
 use crate::msg::Msg;
 
 /// A list the app keeps up to date.
@@ -32,11 +44,13 @@ pub enum Feed {
     Namespaces,
     /// The events screen.
     Events,
+    /// Every kind the graph relates, combined into one graph.
+    Graph,
 }
 
 impl Feed {
     /// Every feed.
-    pub const ALL: [Self; 3] = [Self::Table, Self::Namespaces, Self::Events];
+    pub const ALL: [Self; 4] = [Self::Table, Self::Namespaces, Self::Events, Self::Graph];
 
     /// The feed's subscription key.
     #[must_use]
@@ -45,6 +59,7 @@ impl Feed {
             Self::Table => "feed-table",
             Self::Namespaces => "feed-namespaces",
             Self::Events => "feed-events",
+            Self::Graph => "feed-graph",
         })
     }
 
@@ -67,19 +82,53 @@ pub struct FeedSpec {
     pub resource: ApiResource,
     /// The namespace (`None`: every namespace).
     pub namespace: Option<String>,
+    /// The graph's kinds ([`Feed::Graph`] only; `resource` is the first).
+    pub graph: Vec<GraphKind>,
+}
+
+/// A kind the graph lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GraphKind {
+    /// The kind.
+    pub resource: ApiResource,
+    /// List metadata only (Secrets and `ConfigMaps`: the graph needs their
+    /// names and labels, never their contents).
+    pub metadata_only: bool,
+}
+
+impl GraphKind {
+    /// `resource`, as metadata only when it is a Secret or `ConfigMap` of
+    /// the core group.
+    #[must_use]
+    pub fn new(resource: ApiResource) -> Self {
+        let metadata_only =
+            resource.group.is_empty() && matches!(resource.kind.as_str(), "Secret" | "ConfigMap");
+        Self {
+            resource,
+            metadata_only,
+        }
+    }
 }
 
 impl FeedSpec {
     /// What makes two specs the same feed (a changed identity resubscribes).
     #[must_use]
     pub fn identity(&self) -> String {
-        format!(
+        let mut identity = format!(
             "{}|{}/{}|{}",
             self.generation,
             self.resource.group,
             self.resource.plural,
             self.namespace.as_deref().unwrap_or("*")
-        )
+        );
+        for kind in &self.graph {
+            let _ = write!(
+                identity,
+                "|{}/{}",
+                kind.resource.group, kind.resource.plural
+            );
+        }
+        identity
     }
 }
 
@@ -103,6 +152,28 @@ pub enum Snapshot {
     Table(Table),
     /// Whole objects.
     Objects(Vec<Object>),
+    /// The graph of every kind listed.
+    Graph(GraphSnapshot),
+}
+
+/// What the graph's feed delivers.
+#[derive(Debug, Clone)]
+pub struct GraphSnapshot {
+    /// The graph of every object listed so far.
+    pub graph: Arc<ResourceGraph>,
+    /// Kinds that could not be listed, and why.
+    pub hidden: Vec<HiddenKind>,
+}
+
+impl GraphSnapshot {
+    /// A snapshot of `objects` with nothing hidden (tests, the live preview).
+    #[must_use]
+    pub fn of(objects: Vec<Object>) -> Self {
+        Self {
+            graph: Arc::new(ResourceGraph::new(objects)),
+            hidden: Vec::new(),
+        }
+    }
 }
 
 /// What a feed reports.
@@ -122,6 +193,8 @@ pub struct FeedUpdate {
 
 /// The least time between two updates of a feed.
 const INTERVAL: Duration = Duration::from_millis(250);
+/// The least time between two rebuilds of the graph.
+pub const GRAPH_INTERVAL: Duration = Duration::from_millis(250);
 
 impl FeedSpec {
     /// The reflector's parameters for this feed.
@@ -175,6 +248,9 @@ impl FeedSpec {
 /// become [`FeedUpdate`]s.
 #[must_use]
 pub fn subscribe(spec: FeedSpec) -> Subscription<Msg> {
+    if spec.feed == Feed::Graph {
+        return subscribe_graph(spec);
+    }
     Subscription::new(spec.feed.key(), move |sender| async move {
         // Dropping the handle (when the subscription ends) stops the reflector.
         let mut handle = Reflector::spawn(spec.client.clone(), spec.params());
@@ -185,6 +261,175 @@ pub fn subscribe(spec: FeedSpec) -> Subscription<Msg> {
             }
         }
     })
+}
+
+/// The reflector's parameters for one of the graph's kinds.
+fn graph_params(kind: &GraphKind, namespace: Option<&String>) -> ReflectorParams {
+    let mut params = ReflectorParams::new(kind.resource.clone());
+    params.namespace = namespace.filter(|_| kind.resource.namespaced).cloned();
+    params.as_table = false;
+    params.metadata_only = kind.metadata_only;
+    params.interval = INTERVAL;
+    params
+}
+
+/// Why a kind is left out of the graph, if its reflector says so: the
+/// server forbids it or does not serve it (those reflectors are stopped).
+fn hidden_reason(status: &ReflectorStatus) -> Option<&'static str> {
+    match status.error()?.status_code()? {
+        403 => Some("no access"),
+        404 | 405 | 406 | 415 => Some("not served"),
+        _ => None,
+    }
+}
+
+/// The graph's state from its kinds' reflectors (updates by kind).
+fn graph_update(
+    spec: &FeedSpec,
+    updates: &BTreeMap<usize, ReflectorUpdate>,
+    snapshot: Option<GraphSnapshot>,
+) -> FeedUpdate {
+    let mut listing = false;
+    let mut trouble = None;
+    for (i, kind) in spec.graph.iter().enumerate() {
+        match updates.get(&i) {
+            None => listing = true,
+            Some(update) if hidden_reason(&update.status).is_some() => {}
+            Some(update) => match &update.status {
+                ReflectorStatus::Listing if !update.synced => listing = true,
+                ReflectorStatus::Reconnecting { error, .. } | ReflectorStatus::Failed(error) => {
+                    trouble = Some(format!("{}: {error}", kind.resource.plural));
+                }
+                _ => {}
+            },
+        }
+    }
+    let status = match (trouble, listing) {
+        (Some(error), _) => FeedStatus::Reconnecting(error),
+        (None, true) => FeedStatus::Listing,
+        (None, false) => FeedStatus::Live,
+    };
+    FeedUpdate {
+        feed: Feed::Graph,
+        identity: spec.identity(),
+        status,
+        snapshot: snapshot.map(Snapshot::Graph),
+        at: Timestamp::now(),
+    }
+}
+
+/// Every object listed so far, and the kinds hidden.
+fn graph_objects(
+    spec: &FeedSpec,
+    updates: &BTreeMap<usize, ReflectorUpdate>,
+) -> (Vec<Object>, Vec<HiddenKind>) {
+    let mut objects = Vec::new();
+    let mut hidden = Vec::new();
+    for (i, kind) in spec.graph.iter().enumerate() {
+        let Some(update) = updates.get(&i) else {
+            continue;
+        };
+        if let Some(reason) = hidden_reason(&update.status) {
+            hidden.push(HiddenKind {
+                plural: kind.resource.plural.clone(),
+                reason: reason.to_owned(),
+            });
+            continue;
+        }
+        objects.extend(update.rows.iter().filter_map(|r| r.object.clone()));
+    }
+    (objects, hidden)
+}
+
+/// The graph's feed: a reflector per kind, their snapshots combined into
+/// one [`ResourceGraph`] (built on a blocking task) at most every
+/// [`GRAPH_INTERVAL`]. Kinds the server forbids or does not serve are
+/// stopped and reported as hidden.
+fn subscribe_graph(spec: FeedSpec) -> Subscription<Msg> {
+    Subscription::new(spec.feed.key(), move |sender| async move {
+        let latest: Arc<Mutex<BTreeMap<usize, ReflectorUpdate>>> = Arc::default();
+        let (notify, mut changed) = switchy_async::sync::watch::channel(0u64);
+        let notify = Arc::new(notify);
+        // Dropping a handle (a hidden kind, or the subscription ending)
+        // stops its reflector.
+        let mut handles: Vec<Option<b9s_kube::ReflectorHandle>> = spec
+            .graph
+            .iter()
+            .enumerate()
+            .map(|(i, kind)| {
+                let latest = Arc::clone(&latest);
+                let notify = Arc::clone(&notify);
+                let params = graph_params(kind, spec.namespace.as_ref());
+                Some(Reflector::spawn_with_callback(
+                    spec.client.clone(),
+                    params,
+                    move |update| {
+                        if let Ok(mut latest) = latest.lock() {
+                            latest.insert(i, update);
+                        }
+                        notify.send_modify(|n| *n += 1);
+                    },
+                ))
+            })
+            .collect();
+        loop {
+            if changed.changed().await.is_err() {
+                return;
+            }
+            // Let a burst settle: one rebuild per interval at most.
+            switchy_async::time::sleep(GRAPH_INTERVAL).await;
+            let _ = *changed.borrow_and_update();
+            let updates = latest.lock().map_or_default(|l| l.clone());
+            for (i, update) in &updates {
+                if hidden_reason(&update.status).is_some()
+                    && let Some(handle) = handles.get_mut(*i)
+                {
+                    *handle = None;
+                }
+            }
+            let (objects, hidden) = graph_objects(&spec, &updates);
+            let Ok(graph) =
+                switchy_async::task::spawn_blocking(move || ResourceGraph::new(objects)).await
+            else {
+                return;
+            };
+            let snapshot = GraphSnapshot {
+                graph: Arc::new(graph),
+                hidden,
+            };
+            let update = graph_update(&spec, &updates, Some(snapshot));
+            if sender.send(Msg::Feed(Box::new(update))).await.is_err() {
+                return;
+            }
+        }
+    })
+}
+
+/// Run the graph's reflectors until each has listed (or failed) and report
+/// the graph then (the live preview).
+pub async fn first_graph(spec: &FeedSpec) -> FeedUpdate {
+    let mut updates = BTreeMap::new();
+    for (i, kind) in spec.graph.iter().enumerate() {
+        let mut handle = Reflector::spawn(
+            spec.client.clone(),
+            graph_params(kind, spec.namespace.as_ref()),
+        );
+        while let Some(update) = handle.recv().await {
+            let done = update.synced
+                || matches!(update.status, ReflectorStatus::Failed(_))
+                || hidden_reason(&update.status).is_some();
+            updates.insert(i, update);
+            if done {
+                break;
+            }
+        }
+    }
+    let (objects, hidden) = graph_objects(spec, &updates);
+    let snapshot = GraphSnapshot {
+        graph: Arc::new(ResourceGraph::new(objects)),
+        hidden,
+    };
+    graph_update(spec, &updates, Some(snapshot))
 }
 
 /// Run `spec`'s reflector until its first full list (or failure) and

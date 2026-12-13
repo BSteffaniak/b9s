@@ -56,6 +56,9 @@ impl Program for B9sProgram {
                 }
                 self.app.on_tick()
             }
+            RuntimeEvent::Timer(id) if id.as_str() == crate::graph_input::FRAME_TIMER => {
+                self.app.on_graph_frame()
+            }
             RuntimeEvent::Timer(_) => Update::none(),
         })
     }

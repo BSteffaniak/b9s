@@ -107,6 +107,7 @@ impl App {
                 update
             }
             Msg::Object { key, result } => self.on_object(&key, result),
+            Msg::GraphLayout { graph, layout } => self.graph_layout_done(graph, layout),
             Msg::ObjectEvents { key, result } => self.on_object_events(&key, result),
         }
     }
@@ -129,15 +130,21 @@ impl App {
         let before = self.toasts.len();
         let tick = self.tick;
         self.toasts.retain(|t| t.expires_at > tick);
+        let pulsing = tick.is_multiple_of(2) && self.graph_pulsing();
         // Save where things are now and then, so a closed terminal keeps it.
         if tick.is_multiple_of(5 * TICKS_PER_SEC) {
             self.save_session_if_changed();
         }
-        if before != self.toasts.len() || self.busy() {
+        let update = if before != self.toasts.len() || self.busy() || pulsing {
             Update::redraw()
         } else {
             Update::none()
+        };
+        // In the background: keep animations going only.
+        if !self.terminal_focused {
+            return update;
         }
+        update.merge(self.graph_tick())
     }
 
     /// Handle a terminal event. Returns `None` to quit.
@@ -154,7 +161,11 @@ impl App {
             }
             Event::Mouse(mouse) => {
                 let (consumed, hover) = self.on_pane_mouse(mouse);
-                Some(consumed.unwrap_or_else(|| self.on_mouse(mouse).merge(hover)))
+                Some(consumed.unwrap_or_else(|| {
+                    self.on_graph_mouse(mouse)
+                        .unwrap_or_else(|| self.on_mouse(mouse))
+                        .merge(hover)
+                }))
             }
             Event::Resize(_) => Some(Update::redraw()),
             Event::Focus(bmux_tui::event::FocusEvent::Lost) => {
@@ -216,7 +227,9 @@ impl App {
         match self.tab {
             Screen::Resources => {
                 self.refilter_resources(keep);
-                self.sync_detail().merge(Update::redraw())
+                self.sync_graph()
+                    .merge(self.sync_detail())
+                    .merge(Update::redraw())
             }
             Screen::Events => {
                 self.refilter_events(keep);
@@ -321,6 +334,7 @@ impl App {
                 .with_value(text),
             items: Vec::new(),
             rows: bmux_tui_components::uniform_list::UniformListState::default(),
+            find: false,
         });
         self.refresh_palette();
         Update::redraw()
@@ -328,11 +342,15 @@ impl App {
 
     /// Rebuild palette matches for the current query.
     pub fn refresh_palette(&mut self) {
-        let query = match &self.modal {
-            Some(Modal::Palette { query, .. }) => query.value().to_owned(),
+        let (query, find) = match &self.modal {
+            Some(Modal::Palette { query, find, .. }) => (query.value().to_owned(), *find),
             _ => return,
         };
-        let items = crate::commands::palette_items(self, &query);
+        let items = if find {
+            self.find_items(&query)
+        } else {
+            crate::commands::palette_items(self, &query)
+        };
         if let Some(Modal::Palette {
             items: slot, rows, ..
         }) = self.modal.as_mut()
@@ -346,6 +364,19 @@ impl App {
     /// selected row's name (an event's object), else the context's name.
     #[must_use]
     pub fn copy_text(&self) -> Option<String> {
+        if self.graph_active() {
+            let names = self.graph_marked_names();
+            if !names.is_empty() {
+                return Some(names.join("\n"));
+            }
+            return self
+                .resources
+                .graph
+                .selected
+                .as_ref()
+                .map(crate::graph_input::object_name)
+                .or_else(|| self.context_name.clone());
+        }
         if self.tab == Screen::Resources && !self.resources.marks.is_empty() {
             let names = self.marked_names();
             if !names.is_empty() {

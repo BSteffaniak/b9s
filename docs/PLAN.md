@@ -110,6 +110,13 @@ listed and stoppable.
 **Graph.** `V` on any table. Nodes go from dots to pills to cards as you
 zoom; failing nodes tint their edges; `z` folds an app, `alt+z` a
 namespace; `+deploy/web+` shows everything upstream and downstream of it.
+While it shows, one feed lists every kind the graph relates in the
+namespace shown (Secrets and ConfigMaps as metadata only, so their contents
+never reach the graph; kinds the server forbids are left out and counted in
+the title) and rebuilds the graph at most every 250 ms. The filter box is
+read as a selection; empty, it shows the table's kind and everything
+connected to it (`+kind:<kind>+`). `ctrl+g` then `o`/`s`/`r`/`u` toggles an
+edge kind, `ctrl+g n` the Nodes layer.
 
 **Writes.** Delete, scale, rollout restart, edit (in `$EDITOR`), set image,
 label and annotate, trigger a CronJob, cordon/uncordon/drain, reveal a

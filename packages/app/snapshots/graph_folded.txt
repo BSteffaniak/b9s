@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ◇ Graph · shop · 30 objects · 16 links · 1 folded ────────────────────────────────────────────────────────────┤ ▾ ⤡ ├╮
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                db                                                                                    │
+│                                                                                                                      │
+│                                ▎⇄ svc/db    ▌⠲⢄                      ⡠⠗▎◘ secret/db…▌                                │
+│                                                ⠳⡀                  ⢀⠞                                                │
+│                                                 ⠑⡄                ⢠⠊                                                 │
+│                                ▎▤ sts/db    ▌⠒⠒⠒⠒⡾⠗▎◉ pod/db-0  ▌⠚⠓⠒⠒⠒⠗▎◫ pvc/stora…▌⢤⡀                              │
+│                                                ⡤⠋                                     ⢱                              │
+│                                ▎⊘ netpol/de…▌⠒⠿⡲⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⠶⣖⡲⢤⡀                  ⣣⡤⠔⠗▎≡ cm/repor…▌             │
+│                                                ⠉⠦⡀                ⠘⢆⠈⡹⠗▎◉ pod/repor…▌⠒⠋⠙⡆ standard                   │
+│                                                  ⠉⠗▎▣ web (13)  ▌⠢⡄⠈⣻⡁                  ⠸⣀                           │
+│                                report                             ⠘⣴⠁⣈⠗▎◉ pod/worke…▌   ⢀⠬⠗▎▧ sc/stand…▌             │
+│                                                                   ⣰⠙⣤⠃ pv-data         ⢠⠊                            │
+│                                ▎◷ cj/report ▌⠒⠒⠒⠒⠒⠗▎▶ job/repor…▌⠊⠁⢀⠿⡀                ⡰⠃                             │
+│                                worker                              ⡞ ⠈⠗▎▥ pv/pv-data▌⠊⠁                              │
+│                                                                   ⡸⠁                                                 │
+│                                ▎◆ deploy/wo…▌⠒⠒⠒⠒⠒⠗▎◈ rs/worker…▌⠋                                                   │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│  ▌● ▣ web · 13 objects  ↑1 ↓2   enter  unfold                                               − ━━━━━━━━━●┆─── +  45%  │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ staging · shop                                                                                             theme vault
+  /  select   V  table   enter  details   .  focus   0  fit   t  trace   z  fold   ^F  find   :  commands   ?  help

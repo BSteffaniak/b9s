@@ -75,6 +75,7 @@ impl App {
     #[must_use]
     pub fn filter_problems(&self) -> &[String] {
         match self.tab {
+            Screen::Resources if self.graph_active() => &self.resources.graph.problems,
             Screen::Resources => &self.resources.problems,
             Screen::Events => &self.events.problems,
             Screen::PortForwards => &[],

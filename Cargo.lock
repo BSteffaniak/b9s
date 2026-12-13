@@ -124,7 +124,9 @@ name = "b9s_app"
 version = "0.1.0"
 dependencies = [
  "b9s_config",
+ "b9s_graph",
  "b9s_kube",
+ "b9s_kube_models",
  "b9s_test_support",
  "b9s_theme",
  "b9s_yaml",
@@ -182,6 +184,12 @@ dependencies = [
 [[package]]
 name = "b9s_graph"
 version = "0.1.0"
+dependencies = [
+ "b9s_kube_models",
+ "bmux_arrange",
+ "serde_json",
+ "thiserror",
+]
 
 [[package]]
 name = "b9s_kube"
@@ -579,6 +587,7 @@ dependencies = [
  "bmux_text_edit",
  "bmux_tui",
  "bmux_unicode_segmentation",
+ "libm",
  "serde",
  "serde_json",
  "web-time",

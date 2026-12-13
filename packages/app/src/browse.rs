@@ -35,6 +35,23 @@ const DETAIL_OBJECT: &str = "detail-object";
 /// The detail events' command key.
 const DETAIL_EVENTS: &str = "detail-events";
 
+/// The object the detail shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DetailTarget {
+    /// What identifies it (its uid, else its key).
+    pub key: String,
+    /// Its kind.
+    pub resource: ApiResource,
+    /// Its namespace.
+    pub namespace: Option<String>,
+    /// Its name.
+    pub name: String,
+    /// Its uid (its events are found by it).
+    pub uid: Option<String>,
+    /// The detail pane's title (`web-7d9f-abcde`, `deploy/web`).
+    pub title: String,
+}
+
 /// Where the server's table keeps the columns the filter reads.
 #[derive(Debug, Clone, Copy, Default)]
 struct Columns {
@@ -106,12 +123,25 @@ fn newest_first(events: &mut [Object]) {
     events.sort_by_key(|e| std::cmp::Reverse(event_time(e).map(Timestamp::unix_seconds)));
 }
 
-/// An object as YAML lines, without `metadata.managedFields`.
+/// What a Secret's values show as until revealed.
+pub const MASK: &str = "••••";
+
+/// An object as YAML lines, without `metadata.managedFields`; a Secret's
+/// `data` and `stringData` values masked ([`MASK`]).
 #[must_use]
 pub fn yaml_lines(object: &Object) -> Vec<String> {
     let mut value = object.value().clone();
     if let Some(meta) = value.get_mut("metadata").and_then(|m| m.as_object_mut()) {
         meta.remove("managedFields");
+    }
+    if object.kind() == Some("Secret") && object.api_version() == Some("v1") {
+        for field in ["data", "stringData"] {
+            if let Some(map) = value.get_mut(field).and_then(|m| m.as_object_mut()) {
+                for v in map.values_mut() {
+                    *v = serde_json::Value::String(MASK.to_owned());
+                }
+            }
+        }
     }
     b9s_yaml::to_string(&value)
         .lines()
@@ -262,6 +292,7 @@ impl App {
             client: client.clone(),
             resource,
             namespace,
+            graph: Vec::new(),
         };
         let none = BTreeMap::new();
         let mut out = Vec::new();
@@ -277,6 +308,14 @@ impl App {
             && let Some(events) = self.cluster.find("events", &none)
         {
             out.push(spec(Feed::Events, events.clone(), self.namespace.clone()));
+        }
+        if self.graph_active() {
+            let kinds = self.graph_kinds();
+            if let Some(first) = kinds.first() {
+                let mut graph = spec(Feed::Graph, first.resource.clone(), self.namespace.clone());
+                graph.graph = kinds;
+                out.push(graph);
+            }
         }
         out
     }
@@ -294,6 +333,7 @@ impl App {
                     match feed {
                         Feed::Table => self.resources.status = Some(FeedStatus::Listing),
                         Feed::Events => self.events.status = Some(FeedStatus::Listing),
+                        Feed::Graph => self.resources.graph.status = Some(FeedStatus::Listing),
                         Feed::Namespaces => {}
                     }
                     update = update.with_subscription(source::subscribe(spec.clone()));
@@ -351,6 +391,18 @@ impl App {
                     self.refilter_events(true);
                 }
             }
+            Feed::Graph => {
+                let view = &mut self.resources.graph;
+                view.status = Some(update.status);
+                if let Some(Snapshot::Graph(snapshot)) = update.snapshot {
+                    view.graph = Some(snapshot.graph);
+                    view.hidden = snapshot.hidden;
+                    return self
+                        .sync_graph()
+                        .merge(self.sync_detail())
+                        .merge(Update::redraw());
+                }
+            }
         }
         Update::redraw()
     }
@@ -390,7 +442,10 @@ impl App {
             self.clear_table();
         }
         self.focus = crate::state::Focus::List;
-        to_tab.merge(self.sync_feeds()).merge(Update::redraw())
+        to_tab
+            .merge(self.sync_feeds())
+            .merge(self.sync_graph())
+            .merge(Update::redraw())
     }
 
     /// How a kind is named so that it finds itself again (`pods`, or
@@ -433,6 +488,7 @@ impl App {
         }
         self.namespace = namespace;
         self.clear_table();
+        self.resources.graph.forget_graph();
         self.events.items.clear();
         self.events.visible.clear();
         self.events.status = None;
@@ -785,17 +841,51 @@ impl App {
 
     // -- Detail ---------------------------------------------------------------
 
-    /// Load the selected row's detail when the selection changed.
-    pub fn sync_detail(&mut self) -> Update<Msg> {
-        if self.tab != Screen::Resources || !self.pane_open(PaneId::ResourceDetail) {
-            return Update::none();
+    /// What the detail shows: the graph's selection in the graph, else the
+    /// table's cursor.
+    #[must_use]
+    pub fn detail_target(&self) -> Option<DetailTarget> {
+        if self.graph_active() {
+            let node = self.selected_node()?;
+            let gk = &node.key.group_kind;
+            let resource = self
+                .cluster
+                .resources
+                .iter()
+                .find(|r| r.group == gk.group && r.kind == gk.kind && r.supports("get"))?
+                .clone();
+            return Some(DetailTarget {
+                key: node.uid.clone().unwrap_or_else(|| node.key.to_string()),
+                resource,
+                namespace: node.namespace().map(str::to_owned),
+                name: node.name().to_owned(),
+                uid: node.uid.clone(),
+                title: node.label(),
+            });
         }
+        let row = self.selected_row()?;
         let name_column = self
             .resources
             .table
             .as_ref()
             .and_then(|t| t.column_index("Name"));
-        let Some(key) = self.selected_row().map(|r| row_key(r, name_column)) else {
+        let name = row_name(row, name_column);
+        Some(DetailTarget {
+            key: row_key(row, name_column),
+            resource: self.resources.resource.clone()?,
+            namespace: row.namespace().map(str::to_owned),
+            uid: row.object.as_ref().and_then(Object::uid).map(str::to_owned),
+            title: name.clone(),
+            name,
+        })
+    }
+
+    /// Load the selected object's detail when the selection changed.
+    pub fn sync_detail(&mut self) -> Update<Msg> {
+        if self.tab != Screen::Resources || !self.pane_open(PaneId::ResourceDetail) {
+            return Update::none();
+        }
+        let Some(target) = self.detail_target() else {
             if self.resources.detail.key.is_some() {
                 let tab = self.resources.detail.tab;
                 self.resources.detail = Detail {
@@ -805,16 +895,16 @@ impl App {
             }
             return Update::none();
         };
-        if self.resources.detail.key.as_deref() == Some(key.as_str()) {
+        if self.resources.detail.key.as_deref() == Some(target.key.as_str()) {
             return Update::none();
         }
         let detail = &mut self.resources.detail;
-        detail.key = Some(key);
+        detail.key = Some(target.key.clone());
         detail.object = Loadable::Loading;
         detail.yaml.clear();
         detail.events = Loadable::Idle;
         detail.scroll = 0;
-        let mut update = self.fetch_object();
+        let mut update = self.fetch_object(&target);
         if self.resources.detail.tab == DetailTab::Events {
             update = update.merge(self.fetch_object_events());
         }
@@ -822,22 +912,17 @@ impl App {
     }
 
     /// Fetch the selected object whole.
-    fn fetch_object(&self) -> Update<Msg> {
-        let (Some(client), Some(resource), Some(row), Some(key)) = (
-            self.cluster.client.clone(),
-            self.resources.resource.clone(),
-            self.selected_row(),
-            self.resources.detail.key.clone(),
-        ) else {
+    fn fetch_object(&self, target: &DetailTarget) -> Update<Msg> {
+        let Some(client) = self.cluster.client.clone() else {
             return Update::none();
         };
-        let name_column = self
-            .resources
-            .table
-            .as_ref()
-            .and_then(|t| t.column_index("Name"));
-        let name = row_name(row, name_column);
-        let namespace = row.namespace().map(str::to_owned);
+        let DetailTarget {
+            key,
+            resource,
+            namespace,
+            name,
+            ..
+        } = target.clone();
         Update::none().with_command(Command::replace(
             CommandKey::new(DETAIL_OBJECT),
             async move {
@@ -855,19 +940,18 @@ impl App {
     /// Fetch the selected object's events.
     fn fetch_object_events(&mut self) -> Update<Msg> {
         self.resources.detail.events = Loadable::Loading;
-        let (Some(client), Some(events), Some(row), Some(key)) = (
+        let (Some(client), Some(events), Some(target)) = (
             self.cluster.client.clone(),
             self.cluster.find("events", &BTreeMap::new()).cloned(),
-            self.selected_row(),
-            self.resources.detail.key.clone(),
+            self.detail_target(),
         ) else {
             return Update::none();
         };
-        let Some(uid) = row.object.as_ref().and_then(Object::uid).map(str::to_owned) else {
-            self.resources.detail.events = Loadable::Failed("the row has no uid".to_owned());
+        let Some(uid) = target.uid else {
+            self.resources.detail.events = Loadable::Failed("the object has no uid".to_owned());
             return Update::none();
         };
-        let namespace = row.namespace().map(str::to_owned);
+        let (key, namespace) = (target.key, target.namespace);
         Update::none().with_command(Command::replace(
             CommandKey::new(DETAIL_EVENTS),
             async move {

@@ -12,6 +12,7 @@ version.workspace    = true
 
 [dependencies]
 b9s_config = { workspace = true }
+b9s_graph = { workspace = true }
 b9s_kube = { workspace = true }
 b9s_theme = { workspace = true }
 b9s_yaml = { workspace = true }
@@ -25,6 +26,7 @@ bmux_tui = { workspace = true, features = ["terminal-io"] }
 bmux_tui_components = { workspace = true, features = [
     "empty-state",
     "panel-window",
+    "plane",
     "uniform-list",
 ] }
 bmux_tui_runtime = { workspace = true, features = ["terminal-io"] }
@@ -39,6 +41,7 @@ toml = { workspace = true }
 switchy_async = { workspace = true, features = ["native"] }
 
 [dev-dependencies]
+b9s_kube_models  = { workspace = true }
 b9s_test_support = { workspace = true }
 
 [features]
@@ -46,6 +49,7 @@ default = []
 
 fail-on-warnings = [
     "b9s_config/fail-on-warnings",
+    "b9s_graph/fail-on-warnings",
     "b9s_kube/fail-on-warnings",
     "b9s_theme/fail-on-warnings",
     "b9s_yaml/fail-on-warnings",

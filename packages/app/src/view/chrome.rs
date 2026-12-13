@@ -543,6 +543,7 @@ pub(super) fn press(app: &App, cx: &mut PaintCx<'_, '_>, action: Action, rect: R
     pointer::action(cx, rect);
 }
 
+#[allow(clippy::too_many_lines)] // one table of hints for every screen and state
 pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     use crate::keymap::Action as A;
     let theme = app.theme;
@@ -583,6 +584,38 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                 (A::Escape, "back"),
                 (A::NextPane, "focus"),
                 (A::PaneMaximize, "maximize"),
+                (A::Palette, "commands"),
+                (A::Help, "help"),
+            ],
+            (Screen::Resources, _)
+                if app.graph_active() && !app.resources.graph.marked.is_empty() =>
+            {
+                vec![
+                    (A::MarkToggle, "toggle"),
+                    (A::MarkRange, "range"),
+                    (
+                        A::ShowMarked,
+                        if app.resources.graph.only_marked {
+                            "everything"
+                        } else {
+                            "only these"
+                        },
+                    ),
+                    (A::GraphFocus, "fit them"),
+                    (A::Copy, "copy names"),
+                    (A::Escape, "clear"),
+                    (A::Help, "help"),
+                ]
+            }
+            (Screen::Resources, _) if app.graph_active() => vec![
+                (A::Filter, "select"),
+                (A::ToggleGraph, "table"),
+                (A::GraphDetails, "details"),
+                (A::GraphFocus, "focus"),
+                (A::GraphFit, "fit"),
+                (A::GraphTrace, "trace"),
+                (A::GraphFold, "fold"),
+                (A::FindNode, "find"),
                 (A::Palette, "commands"),
                 (A::Help, "help"),
             ],

@@ -33,6 +33,13 @@ pub enum Msg {
         /// It, or why not.
         result: Result<Box<Object>, String>,
     },
+    /// A large graph laid out in the background.
+    GraphLayout {
+        /// The graph it was laid out from.
+        graph: std::sync::Arc<b9s_graph::ResourceGraph>,
+        /// The layout (keyed by its input: stale ones are dropped).
+        layout: std::sync::Arc<b9s_graph::Layout>,
+    },
     /// The selected object's events (keyed by its uid).
     ObjectEvents {
         /// Which object.
