@@ -560,10 +560,62 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     }
     let actions: Vec<(A, &str)> = if app.modal.is_some() {
         Vec::new()
+    } else if app.log_searching() {
+        vec![
+            (A::InputSubmit, "done"),
+            (A::InputCancel, "clear"),
+            (A::LogsNextMatch, "next"),
+        ]
     } else if app.editing() {
         vec![(A::InputSubmit, "done"), (A::InputCancel, "clear")]
     } else {
         match (app.tab, app.focus) {
+            (Screen::Resources, Focus::Logs) => {
+                let following = app.logs.as_ref().is_some_and(|l| l.follow);
+                let mut hints = vec![
+                    (A::LogsFollow, if following { "pause" } else { "follow" }),
+                    (A::Filter, "search"),
+                ];
+                if app.logs.as_ref().is_some_and(|l| !l.search.is_empty()) {
+                    hints.push((A::LogsNextMatch, "next"));
+                    hints.push((A::LogsOnlyMatching, "only matching"));
+                }
+                hints.extend([
+                    (A::LogsWrap, "wrap"),
+                    (A::LogsTimestamps, "times"),
+                    (A::LogsPrevious, "previous"),
+                ]);
+                if A::LogsContainer.available(app) {
+                    hints.push((A::LogsContainer, "container"));
+                }
+                hints.extend([
+                    (A::LogsSince, "since"),
+                    (A::LogsSave, "save"),
+                    (A::PaneClose, "close"),
+                    (A::Help, "help"),
+                ]);
+                hints
+            }
+            (Screen::Resources, Focus::Shell) => {
+                let running = app
+                    .shell
+                    .as_ref()
+                    .and_then(crate::shell::ShellPane::current)
+                    .is_some_and(crate::shell::ShellSession::running);
+                if running {
+                    vec![
+                        (A::ShellRelease, "back to b9s"),
+                        (A::ShellNextSession, "next session"),
+                    ]
+                } else {
+                    vec![
+                        (A::ShellReconnect, "reconnect"),
+                        (A::ShellClose, "close"),
+                        (A::NextPane, "focus"),
+                        (A::Help, "help"),
+                    ]
+                }
+            }
             (Screen::Resources, Focus::Sidebar) => vec![
                 (A::Open, "show"),
                 (A::AllNamespaces, "all"),
@@ -635,22 +687,46 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                 (A::Palette, "commands"),
                 (A::Help, "help"),
             ],
-            (Screen::Resources, _) => vec![
-                (A::Filter, "filter"),
-                (A::Palette, "kind"),
-                (A::Describe, "describe"),
-                (A::Yaml, "yaml"),
-                (A::ObjectEvents, "events"),
-                (A::SortNext, "sort"),
-                (A::Namespace, "namespace"),
-                (A::Context, "context"),
-                (A::Help, "help"),
-            ],
+            (Screen::Resources, _) => {
+                let mut hints = vec![
+                    (A::Filter, "filter"),
+                    (A::Palette, "kind"),
+                    (A::Describe, "describe"),
+                    (A::Yaml, "yaml"),
+                ];
+                let streams: Vec<(A, &str)> = [
+                    (A::Logs, "logs"),
+                    (A::Shell, "shell"),
+                    (A::PortForward, "forward"),
+                ]
+                .into_iter()
+                .filter(|(action, _)| action.available(app))
+                .collect();
+                if streams.is_empty() {
+                    hints.extend([(A::ObjectEvents, "events"), (A::SortNext, "sort")]);
+                } else {
+                    hints.extend(streams);
+                }
+                hints.extend([
+                    (A::Namespace, "namespace"),
+                    (A::Context, "context"),
+                    (A::Help, "help"),
+                ]);
+                hints
+            }
             (Screen::Events, _) => vec![
                 (A::Filter, "filter"),
                 (A::Open, "detail"),
                 (A::Namespace, "namespace"),
                 (A::Palette, "commands"),
+                (A::Help, "help"),
+            ],
+            (Screen::PortForwards, _) if app.has_selected_forward() => vec![
+                (A::ForwardOpen, "open"),
+                (A::ForwardCopyUrl, "copy URL"),
+                (A::ForwardRestart, "restart"),
+                (A::ForwardStop, "stop"),
+                (A::Filter, "filter"),
                 (A::Help, "help"),
             ],
             (Screen::PortForwards, _) => vec![

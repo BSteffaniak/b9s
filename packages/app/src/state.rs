@@ -71,6 +71,10 @@ pub enum Focus {
     List,
     /// The detail pane.
     Detail,
+    /// The logs pane.
+    Logs,
+    /// The shell pane.
+    Shell,
 }
 
 /// A screen's list: its filter and rows.
@@ -366,6 +370,19 @@ pub enum Modal {
     Favorites(crate::favorites_ui::Panel),
     /// Editing a saved filter.
     FilterEditor(Box<crate::favorites_ui::Editor>),
+    /// Confirm an action (typed for protected contexts).
+    Confirm(crate::actions::Confirm),
+    /// Choose one of several (a container, how far back).
+    Choice(crate::logs::Choice),
+    /// The port-forward dialog.
+    Forward(Box<crate::forwards::ForwardDialog>),
+    /// A line of text to enter (where to save the logs).
+    Prompt {
+        /// Title.
+        title: String,
+        /// The text.
+        field: TextField,
+    },
     /// A scrollable text.
     Text {
         /// Title.
@@ -396,6 +413,12 @@ pub enum ListKind {
     Namespaces,
     /// The events list.
     Events,
+    /// A choice menu.
+    Choice,
+    /// The port-forward dialog's ports.
+    ForwardPorts,
+    /// The port-forwards screen.
+    Forwards,
 }
 
 /// Rows of a list as drawn: row `i` of `rect` is item `first + i`.
@@ -573,6 +596,14 @@ pub struct App {
     /// Filters saved from the app (the state file's, shared by every
     /// context).
     pub saved_filters: Vec<crate::saved_filters::StoredFilter>,
+    /// The logs pane (`None`: closed).
+    pub logs: Option<crate::logs::LogsView>,
+    /// The shell pane (`None`: closed).
+    pub shell: Option<crate::shell::ShellPane>,
+    /// Port-forwards started from b9s (they outlive screens).
+    pub forwards: crate::forwards::Forwards,
+    /// The last stream, session or forward id handed out.
+    pub streams: u64,
 }
 
 impl App {
@@ -635,6 +666,10 @@ impl App {
             filter_pick: 0,
             clock: None,
             saved_filters: Vec::new(),
+            logs: None,
+            shell: None,
+            forwards: crate::forwards::Forwards::default(),
+            streams: 0,
         };
         match crate::keymap::Keymap::new(&app.config.keys) {
             Ok(keymap) => app.keymap = keymap,

@@ -47,4 +47,46 @@ pub enum Msg {
         /// Its events, or why not.
         result: Result<Vec<Object>, String>,
     },
+    /// The pods of a logs pane were found (for stream `stream`).
+    LogsResolved {
+        /// The stream it is for.
+        stream: u64,
+        /// The pods, or why not.
+        result: Result<Vec<crate::streams::PodInfo>, String>,
+    },
+    /// A logs stream has news.
+    Logs {
+        /// The stream it is for.
+        stream: u64,
+        /// What happened.
+        event: crate::streams::LogEvent,
+    },
+    /// Time to open a logs stream that ended again.
+    LogsReconnect {
+        /// The stream that ended.
+        stream: u64,
+    },
+    /// A shell session has news.
+    Shell {
+        /// The session.
+        session: u64,
+        /// What happened.
+        event: crate::streams::ShellEvent,
+    },
+    /// An object a shell or a forward needs arrived whole.
+    Fetched {
+        /// What it was fetched for.
+        purpose: crate::streams::Fetch,
+        /// What was asked for.
+        target: Box<crate::streams::StreamTarget>,
+        /// It, or why not.
+        result: Result<Box<Object>, String>,
+    },
+    /// A port-forward started, or could not.
+    ForwardStarted {
+        /// The forward.
+        id: u64,
+        /// Its listener, or why not.
+        result: Result<crate::streams::Started, String>,
+    },
 }

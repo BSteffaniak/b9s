@@ -11,8 +11,11 @@
 //! first row, and prints a 160×45 frame of the table and of its Describe
 //! tab. With `B9S_PREVIEW_GRAPH=1` it then switches to the graph, lists
 //! every kind it relates once (Secrets and `ConfigMaps` as metadata only)
-//! and prints a frame of it with the pane maximized. Only GET requests;
-//! never run it against a protected context.
+//! and prints a frame of it with the pane maximized. With
+//! `B9S_PREVIEW_LOGS=1` it opens the logs of the first running pod (every
+//! container, the last 50 lines, not followed) and prints the logs pane
+//! maximized; `B9S_PREVIEW_REDACT=1` prints each log line as `…`. Only GET
+//! requests; never run it against a protected context.
 
 use crate::msg::Msg;
 use crate::source::Feed;
@@ -84,6 +87,9 @@ fn live_preview() {
     println!("── Describe ──");
     println!("{}", crate::render_to_text(&mut app, W, H).join("\n"));
 
+    if std::env::var_os("B9S_PREVIEW_LOGS").is_some() {
+        preview_logs(&mut app, &runtime, &client);
+    }
     if std::env::var_os("B9S_PREVIEW_GRAPH").is_none() {
         return;
     }
@@ -100,4 +106,81 @@ fn live_preview() {
     let _ = crate::render_to_text(&mut app, W, H);
     println!("── Graph ──");
     println!("{}", crate::render_to_text(&mut app, W, H).join("\n"));
+}
+
+/// The logs of the first running pod, read once (no follow).
+fn preview_logs(
+    app: &mut App,
+    runtime: &switchy_async::runtime::Runtime,
+    client: &b9s_kube::Client,
+) {
+    let Some(table) = app.resources.table.clone() else {
+        println!("(no pods listed)");
+        return;
+    };
+    let status = table.column_index("Status");
+    let running = app
+        .resources
+        .visible
+        .iter()
+        .position(|i| status.is_some_and(|c| table.rows[*i].cell_text(c) == "Running"));
+    let Some(position) = running else {
+        println!("(no running pod)");
+        return;
+    };
+    app.resources.list.rows.selected = position;
+    let _ = app.open_logs();
+    let Some(view) = app.logs.as_ref() else {
+        println!("(logs did not open)");
+        return;
+    };
+    let stream = view.stream;
+    let targets = view.targets.clone();
+    let result = runtime.block_on(crate::streams::resolve_pods(client, &targets));
+    let _ = app.on_message(Msg::LogsResolved { stream, result });
+    // Several containers: every one.
+    if let Some(crate::state::Modal::Choice(choice)) = app.modal.take() {
+        let _ = app.choose(choice);
+    }
+    let Some(plan) = app.logs.as_ref().and_then(|v| v.plan.clone()) else {
+        println!("(no log plan)");
+        return;
+    };
+    let stream = app.logs.as_ref().map_or(0, |v| v.stream);
+    let redact = std::env::var_os("B9S_PREVIEW_REDACT").is_some();
+    let options = b9s_kube::LogOptions {
+        follow: false,
+        tail_lines: Some(50),
+        ..plan.options.clone()
+    };
+    for (i, source) in plan.sources.iter().enumerate() {
+        let options = b9s_kube::LogOptions {
+            container: source.container.clone(),
+            ..options.clone()
+        };
+        let lines = runtime.block_on(async {
+            let mut out = Vec::new();
+            match client.logs(&source.namespace, &source.pod, &options).await {
+                Ok(mut s) => {
+                    while let Some(Ok(mut line)) = s.next().await {
+                        if redact {
+                            line.text = "…".to_owned();
+                        }
+                        out.push((i, line));
+                    }
+                }
+                Err(e) => println!("({}: {e})", source.pod),
+            }
+            out
+        });
+        let _ = app.on_message(Msg::Logs {
+            stream,
+            event: crate::streams::LogEvent::Lines(lines),
+        });
+    }
+    let _ = crate::render_to_text(app, W, H);
+    let _ = app.run_action(crate::keymap::Action::PaneMaximize);
+    println!("── Logs ──");
+    println!("{}", crate::render_to_text(app, W, H).join("\n"));
+    let _ = app.close_logs();
 }

@@ -109,6 +109,16 @@ impl App {
             Msg::Object { key, result } => self.on_object(&key, result),
             Msg::GraphLayout { graph, layout } => self.graph_layout_done(graph, layout),
             Msg::ObjectEvents { key, result } => self.on_object_events(&key, result),
+            Msg::LogsResolved { stream, result } => self.logs_resolved(stream, result),
+            Msg::Logs { stream, event } => self.on_logs(stream, event),
+            Msg::LogsReconnect { stream } => self.logs_reconnect(stream),
+            Msg::Shell { session, event } => self.on_shell(session, event),
+            Msg::Fetched {
+                purpose,
+                target,
+                result,
+            } => self.on_fetched(purpose, *target, result),
+            Msg::ForwardStarted { id, result } => self.forward_started(id, result),
         }
     }
 
@@ -131,15 +141,27 @@ impl App {
         let tick = self.tick;
         self.toasts.retain(|t| t.expires_at > tick);
         let pulsing = tick.is_multiple_of(2) && self.graph_pulsing();
+        self.sync_shell_sizes();
+        // The forwards' counters and uptimes, once a second.
+        let forwards = self.tab == Screen::PortForwards
+            && !self.forwards.items.is_empty()
+            && tick.is_multiple_of(TICKS_PER_SEC);
+        let connecting = self.logs.as_ref().is_some_and(|l| {
+            matches!(
+                l.status,
+                crate::logs::LogStatus::Resolving | crate::logs::LogStatus::Connecting
+            )
+        });
         // Save where things are now and then, so a closed terminal keeps it.
         if tick.is_multiple_of(5 * TICKS_PER_SEC) {
             self.save_session_if_changed();
         }
-        let update = if before != self.toasts.len() || self.busy() || pulsing {
-            Update::redraw()
-        } else {
-            Update::none()
-        };
+        let update =
+            if before != self.toasts.len() || self.busy() || pulsing || forwards || connecting {
+                Update::redraw()
+            } else {
+                Update::none()
+            };
         // In the background: keep animations going only.
         if !self.terminal_focused {
             return update;
@@ -181,6 +203,9 @@ impl App {
     }
 
     fn on_paste(&mut self, text: &str) -> Update<Msg> {
+        if self.shell_has_keys() {
+            return self.shell_paste(text);
+        }
         if let Some(field) = self.active_field() {
             field.insert_str(text.trim());
             return self.after_field_change();
@@ -190,8 +215,14 @@ impl App {
 
     /// Whether a screen's filter has the keyboard.
     #[must_use]
-    pub const fn editing(&self) -> bool {
-        self.list().filter_editing
+    pub fn editing(&self) -> bool {
+        self.list().filter_editing || self.log_searching()
+    }
+
+    /// Whether the logs' search has the keyboard.
+    #[must_use]
+    pub fn log_searching(&self) -> bool {
+        self.tab == Screen::Resources && self.logs.as_ref().is_some_and(|l| l.searching)
     }
 
     pub(crate) fn active_field(&mut self) -> Option<&mut crate::field::TextField> {
@@ -199,8 +230,14 @@ impl App {
             return match &mut self.modal {
                 Some(Modal::Palette { query, .. }) => Some(query),
                 Some(Modal::FilterEditor(editor)) => editor.field(),
+                Some(Modal::Confirm(confirm)) => confirm.typed.as_mut(),
+                Some(Modal::Forward(dialog)) => Some(dialog.field_mut()),
+                Some(Modal::Prompt { field, .. }) => Some(field),
                 _ => None,
             };
+        }
+        if self.log_searching() {
+            return self.logs.as_mut().map(|view| &mut view.search);
         }
         let list = self.list_mut();
         list.filter_editing.then_some(&mut list.filter)
@@ -217,6 +254,16 @@ impl App {
             self.refresh_editor_preview();
             self.refresh_filter_help();
             return Update::redraw();
+        }
+        if let Some(Modal::Forward(dialog)) = self.modal.as_mut() {
+            dialog.edited();
+            return Update::redraw();
+        }
+        if self.modal.is_some() {
+            return Update::redraw();
+        }
+        if self.log_searching() {
+            return self.log_search_changed();
         }
         self.refresh_filter_help();
         self.after_filter_change(false)
@@ -247,6 +294,9 @@ impl App {
         self.resources.list.filter_editing = false;
         self.events.list.filter_editing = false;
         self.port_forwards.filter_editing = false;
+        if let Some(view) = self.logs.as_mut() {
+            view.searching = false;
+        }
         self.refresh_filter_help();
     }
 
@@ -306,6 +356,17 @@ impl App {
                 let scroll = &mut self.events.scroll;
                 *scroll = scroll.saturating_add_signed(delta.clamp(-100_000, 100_000));
             }
+            (Screen::Resources, Focus::Logs) => {
+                if let Some(view) = self.logs.as_mut() {
+                    let page = isize::try_from(view.drawn.rows.max(1)).unwrap_or(10);
+                    view.scroll(delta.clamp(-page * 1000, page * 1000));
+                }
+            }
+            (Screen::Resources, Focus::Shell) => {}
+            (Screen::PortForwards, _) => {
+                let len = self.visible_forwards().len();
+                self.port_forwards.rows.move_by(delta, len, rows);
+            }
             (Screen::Resources, _) => {
                 let len = self.resources.visible.len();
                 self.resources.list.rows.move_by(delta, len, rows);
@@ -316,7 +377,6 @@ impl App {
                 self.events.list.rows.move_by(delta, len, rows);
                 self.events.scroll = 0;
             }
-            _ => self.list_mut().rows.move_by(delta, 0, rows),
         }
         Update::redraw()
     }

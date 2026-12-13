@@ -27,6 +27,7 @@ bmux_tui_components = { workspace = true, features = [
     "empty-state",
     "panel-window",
     "plane",
+    "terminal-view",
     "uniform-list",
 ] }
 bmux_tui_runtime = { workspace = true, features = ["terminal-io"] }

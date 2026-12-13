@@ -27,9 +27,17 @@
 //! * `marks`: marking several rows of the resource table.
 //! * [`graph_view`], `graph_input`: the resource graph (`V`): what it
 //!   shows, its plane (camera, layout, paint state), keys and mouse.
+//! * [`streams`]: what logs, shells and port-forwards act on, and their
+//!   runtime work (the seam to the cluster, with traits tests fake).
+//! * [`logs`], [`shell`], [`forwards`]: the logs pane, the shell pane, and
+//!   port-forwards (their dialog and screen).
+//! * [`actions`]: preview → confirm → execute for what acts on the
+//!   cluster (typed confirmation in protected contexts).
 //! * `view`: pure rendering onto a bmux `PaintCx`.
 //! * `program`: the runtime loop, terminal guard, input, tick.
 
+pub mod actions;
+mod ansi;
 pub mod appearance;
 mod browse;
 pub mod cluster;
@@ -41,9 +49,11 @@ pub mod favorites_ui;
 pub mod field;
 pub mod filter;
 mod filter_help;
+pub mod forwards;
 mod graph_input;
 pub mod graph_view;
 pub mod keymap;
+pub mod logs;
 mod marks;
 mod mouse;
 pub mod msg;
@@ -54,8 +64,10 @@ pub mod panes;
 mod program;
 pub mod saved_filters;
 pub mod session;
+pub mod shell;
 pub mod source;
 pub mod state;
+pub mod streams;
 pub mod suggest;
 mod tasks;
 pub mod ui;
@@ -95,5 +107,7 @@ mod graph_tests;
 mod live_preview;
 #[cfg(test)]
 mod snapshots;
+#[cfg(test)]
+mod stream_tests;
 #[cfg(test)]
 mod tests;

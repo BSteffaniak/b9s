@@ -135,6 +135,7 @@ impl App {
     }
 
     /// The menu's entries for a place, leaving out what does not apply now.
+    #[allow(clippy::too_many_lines)] // one table of entries for every place
     fn context_items(&self, place: Place) -> Vec<ContextItem> {
         use Action as A;
         let actions: &[Action] = match place {
@@ -149,6 +150,10 @@ impl App {
                 A::Describe,
                 A::Yaml,
                 A::ObjectEvents,
+                A::Logs,
+                A::Shell,
+                A::Attach,
+                A::PortForward,
                 A::GraphFocus,
                 A::GraphLineage,
                 A::GraphTrace,
@@ -175,10 +180,43 @@ impl App {
             Place::Pane(Focus::Sidebar) => {
                 &[A::Namespace, A::AllNamespaces, A::PaneClose, A::PaneLayout]
             }
+            Place::Pane(Focus::Logs) => &[
+                A::LogsFollow,
+                A::LogsWrap,
+                A::LogsTimestamps,
+                A::LogsPrevious,
+                A::LogsContainer,
+                A::LogsSince,
+                A::Filter,
+                A::LogsOnlyMatching,
+                A::LogsCopy,
+                A::LogsSave,
+                A::LogsClear,
+                A::PaneMaximize,
+                A::PaneClose,
+            ],
+            Place::Pane(Focus::Shell) => &[
+                A::ShellRelease,
+                A::ShellNextSession,
+                A::ShellPreviousSession,
+                A::PaneMaximize,
+                A::PaneClose,
+            ],
+            Place::Pane(_) if self.tab == crate::state::Screen::PortForwards => &[
+                A::ForwardOpen,
+                A::ForwardCopyUrl,
+                A::ForwardRestart,
+                A::ForwardStop,
+                A::Filter,
+            ],
             Place::Pane(_) => &[
                 A::Describe,
                 A::Yaml,
                 A::ObjectEvents,
+                A::Logs,
+                A::Shell,
+                A::Attach,
+                A::PortForward,
                 A::SortNext,
                 A::ToggleWide,
                 A::ToggleGraph,

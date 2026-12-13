@@ -330,6 +330,9 @@ impl App {
             | (ListKind::Layout, Some(Modal::Layout { rows })) => rows.selected,
             (ListKind::Appearance, Some(Modal::Appearance(picker))) => picker.model.cursor(),
             (ListKind::Context, Some(Modal::Context(menu))) => menu.rows.selected,
+            (ListKind::Choice, Some(Modal::Choice(menu))) => menu.rows.selected,
+            (ListKind::ForwardPorts, Some(Modal::Forward(dialog))) => dialog.rows.selected,
+            (ListKind::Forwards, _) => self.port_forwards.rows.selected,
             _ => 0,
         }
     }
@@ -344,6 +347,32 @@ impl App {
                 return self.run_context_item();
             }
             ListKind::Appearance => return self.appearance_pick(index, activate),
+            // A choice is made with one click, as in context menus.
+            ListKind::Choice => {
+                if let Some(Modal::Choice(menu)) = self.modal.as_mut() {
+                    menu.rows.selected = index.min(menu.items.len().saturating_sub(1));
+                }
+                return self.run_action(Action::MenuConfirm);
+            }
+            ListKind::ForwardPorts => {
+                if let Some(Modal::Forward(dialog)) = self.modal.as_mut() {
+                    dialog.pick(index);
+                }
+                if activate {
+                    return self.submit_forward();
+                }
+                return Update::redraw();
+            }
+            ListKind::Forwards => {
+                self.focus = crate::state::Focus::List;
+                let len = self.visible_forwards().len();
+                let rows = self.viewport_rows;
+                self.port_forwards.rows.select(index, len, rows);
+                if activate {
+                    return self.run_action(Action::ForwardOpen);
+                }
+                return Update::redraw();
+            }
             ListKind::Contrast => {
                 let row = bcode_tui_theme::picker::contrast::ContrastRow::ALL
                     .get(index)

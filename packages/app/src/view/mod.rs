@@ -8,11 +8,14 @@ mod chrome;
 mod detail;
 mod events;
 mod favorites;
+mod forwards;
 mod graph;
+mod logs;
 pub mod modals;
 mod panes;
 pub mod pointer;
 mod screens;
+mod shell;
 mod table;
 
 use b9s_theme::{Theme, color};

@@ -52,6 +52,10 @@ pub enum PaneId {
     EventDetail,
     /// Port-forwards.
     PortForwards,
+    /// Logs (on the resources screen, in the detail's place).
+    Logs,
+    /// Shell sessions (on the resources screen, in the detail's place).
+    Shell,
 }
 
 impl PaneId {
@@ -65,6 +69,8 @@ impl PaneId {
             Self::Events => "Events",
             Self::EventDetail => "Event detail",
             Self::PortForwards => "Port forwards",
+            Self::Logs => "Logs",
+            Self::Shell => "Shell",
         }
     }
 
@@ -75,6 +81,8 @@ impl PaneId {
             Self::Namespaces => Focus::Sidebar,
             Self::Resources | Self::Events | Self::PortForwards => Focus::List,
             Self::ResourceDetail | Self::EventDetail => Focus::Detail,
+            Self::Logs => Focus::Logs,
+            Self::Shell => Focus::Shell,
         }
     }
 
@@ -289,8 +297,16 @@ impl App {
                     panes.push(PaneId::Namespaces);
                 }
                 panes.push(PaneId::Resources);
-                if open(PaneId::ResourceDetail) {
+                // Logs and shells take the detail's place while open.
+                let streams = self.logs.is_some() || self.shell.is_some();
+                if open(PaneId::ResourceDetail) && !streams {
                     panes.push(PaneId::ResourceDetail);
+                }
+                if self.logs.is_some() {
+                    panes.push(PaneId::Logs);
+                }
+                if self.shell.is_some() {
+                    panes.push(PaneId::Shell);
                 }
                 PaneId::Resources
             }
@@ -331,8 +347,18 @@ impl App {
             _ => 45,
         };
         let detail_w = (width - sidebar) * share / 100;
+        // Logs and shells get the most room; two of them share it.
+        let streams = panes
+            .iter()
+            .filter(|p| matches!(p, PaneId::Logs | PaneId::Shell))
+            .count();
+        let stream_w = u16::try_from(streams)
+            .ok()
+            .filter(|n| *n > 0)
+            .map_or(0, |n| (width - sidebar) * 62 / 100 / n);
         let other = |pane: &PaneId| match pane {
             PaneId::Namespaces => sidebar,
+            PaneId::Logs | PaneId::Shell => stream_w,
             _ => detail_w,
         };
         let others: u16 = panes.iter().filter(|p| **p != main).map(other).sum();
@@ -512,8 +538,13 @@ impl App {
         update
     }
 
-    /// Hide a pane.
+    /// Hide a pane (logs and shells close: their streams stop).
     fn close_pane(&mut self, pane: PaneId) -> Update<Msg> {
+        match pane {
+            PaneId::Logs => return self.close_logs(),
+            PaneId::Shell => return self.close_shells(),
+            _ => {}
+        }
         self.panes.closed.insert(pane);
         if self.focus == pane.focus() {
             self.focus = Focus::List;

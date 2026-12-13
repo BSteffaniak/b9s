@@ -409,3 +409,83 @@ fn snapshot_graph_folded_traced_and_without_uses_edges() {
         let _ = app.on_event(&ch('u'));
     });
 }
+
+#[test]
+fn snapshot_logs_merged_with_search() {
+    let mut app = app("staging");
+    crate::stream_tests::merged_logs(&mut app);
+    check("logs_merged", &mut app);
+}
+
+#[test]
+fn snapshot_shell() {
+    let mut app = app("staging");
+    crate::stream_tests::on_web_pod(&mut app);
+    let _ = crate::stream_tests::open_shell(&mut app);
+    let _ = screen(&mut app, W, H);
+    let _ = app.on_tick();
+    let session = crate::stream_tests::session_id(&app);
+    let output = "root@web-7d9f-abcde:/app# ls -l\r\n\
+total 8\r\n\
+drwxr-xr-x 2 root root 4096 Dec  1 11:00 \u{1b}[1;34mstatic\u{1b}[0m\r\n\
+-rwxr-xr-x 1 root root 1024 Dec  1 11:00 \u{1b}[1;32mserver\u{1b}[0m\r\n\
+root@web-7d9f-abcde:/app# ";
+    let _ = app.on_message(crate::msg::Msg::Shell {
+        session,
+        event: crate::streams::ShellEvent::Output(output.as_bytes().to_vec()),
+    });
+    check("shell", &mut app);
+    let _ = app.on_message(crate::msg::Msg::Shell {
+        session,
+        event: crate::streams::ShellEvent::Exited {
+            code: Some(0),
+            message: String::new(),
+        },
+    });
+    check("shell_exited", &mut app);
+}
+
+#[test]
+fn snapshot_port_forward_dialog_and_list() {
+    use crate::forwards::{ForwardDialog, ForwardState};
+    let mut app = app("staging");
+    crate::stream_tests::on_web_pod(&mut app);
+    // A service with two ports.
+    let svc = b9s_kube::models::Object(serde_json::json!({
+        "kind": "Service",
+        "metadata": {"name": "web", "namespace": "shop"},
+        "spec": {"ports": [
+            {"name": "http", "port": 80, "targetPort": 8080, "protocol": "TCP"},
+            {"name": "metrics", "port": 9090, "protocol": "TCP"}
+        ]}
+    }));
+    let target = crate::streams::StreamTarget {
+        resource: b9s_kube::builtin::services(),
+        namespace: "shop".to_owned(),
+        name: "web".to_owned(),
+        object: Some(svc.clone()),
+    };
+    app.modal = Some(crate::state::Modal::Forward(Box::new(ForwardDialog::new(
+        target,
+        b9s_kube::TargetKind::Service,
+        &svc,
+    ))));
+    check("port_forward_dialog", &mut app);
+    let _ = app.on_event(&key(KeyCode::Enter));
+    crate::stream_tests::started(&mut app, crate::stream_tests::fake_forward(8080));
+    // And one that failed.
+    let _ = app.on_event(&ch('f'));
+    let _ = app.on_event(&key(KeyCode::Enter));
+    let id = app.forwards.items.last().unwrap().id;
+    let _ = app.on_message(crate::msg::Msg::ForwardStarted {
+        id,
+        result: Err("no ready pod for web (app=web)".to_owned()),
+    });
+    assert!(matches!(
+        app.forwards.items[1].state,
+        ForwardState::Failed(_)
+    ));
+    app.toasts.clear();
+    let _ = app.on_event(&ch('3'));
+    check("port_forwards_list", &mut app);
+}

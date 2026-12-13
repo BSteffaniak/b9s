@@ -403,6 +403,12 @@ pub fn section(
     );
 }
 
+/// `1 line`, `3 lines`.
+#[must_use]
+pub fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

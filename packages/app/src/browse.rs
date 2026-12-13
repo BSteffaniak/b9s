@@ -249,6 +249,18 @@ impl App {
             };
         }
         self.save_session();
+        // Streams belong to the context they were opened in.
+        let stopped = self.stop_forwards();
+        if stopped > 0 {
+            self.toast(
+                Tone::Info,
+                format!(
+                    "Stopped {} (the context changed)",
+                    crate::ui::plural(stopped, "port-forward", "port-forwards")
+                ),
+            );
+        }
+        let streams = self.close_logs().merge(self.close_shells());
         let contexts = std::mem::take(&mut self.cluster.contexts);
         let generation = self.cluster.generation;
         self.cluster = crate::cluster::Cluster {
@@ -275,7 +287,7 @@ impl App {
             self.tab = tab;
         }
         self.toast(Tone::Info, format!("Context {name}"));
-        self.connect()
+        streams.merge(self.connect())
     }
 
     // -- Feeds --------------------------------------------------------------

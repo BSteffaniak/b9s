@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
+──────────────────────────────━━━━━━━━━━━━━━━━━━────────────────────────────────────────────────────────────────────────
+╭ ⇄ Port forwards · 1 active of 2 ─────────────────────────────────────────────────────────────────────────────────────╮
+│ TARGET              LOCAL           POD            STATE     CONN   IN        OUT       ERR  UPTIME  LAST ERROR      │
+│ svc/web:80          127.0.0.1:8080  web-7d9f-abc…  active    1/3    2.0 KiB   5.0 MiB   1    0s      connection re…  │
+│ pod/web-7d9f-abcd…  127.0.0.1:8080  —              failed    0/0    0 B       0 B       0    —       no ready pod …  │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ staging · shop                                                                                 [ back (1)  theme vault
+  o  open   y  copy URL   R  restart   x  stop   /  filter   ?  help

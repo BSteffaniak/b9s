@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 4 · N ago  ──────╮╭ ❯ shell web-7d9f-abcde/web · shop · exited ───┤ ▾ ⤢ × ├╮
+│   all namespaces       ││ NAME               READY         ││ total 8                                                │
+│   default              ││ api-5c4b-xyz12     0/1           ││ drwxr-xr-x 2 root root 4096 Dec  1 11:00 static        │
+│   kube-system          ││ web-7d9f-abcde     1/1           ││ -rwxr-xr-x 1 root root 1024 Dec  1 11:00 server        │
+│   payments             ││ web-7d9f-fghij     0/1           ││ root@web-7d9f-abcde:/app#                              │
+│ ● shop                 ││ worker-6b8c-klmno  0/1           ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││  exited (code 0) — enter to reconnect, esc to close    │
+╰────────────────────────╯╰──────────────────────────────────╯╰────────────────────────────────────────────────────────╯
+ staging · shop                                                                                             theme vault
+  enter  reconnect   esc  close   tab  focus   ?  help

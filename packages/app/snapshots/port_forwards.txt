@@ -1,7 +1,7 @@
  ◆ b9s   staging  ns shop                                                                ○ not connected   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
 ──────────────────────────────━━━━━━━━━━━━━━━━━━────────────────────────────────────────────────────────────────────────
-╭ Port forwards ───────────────────────────────────────────────────────────────────────────────────────────────────────╮
+╭ ⇄ Port forwards ─────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
@@ -17,7 +17,7 @@
 │                                                          ⇄                                                           │
 │                                                   No port-forwards                                                   │
 │                                                                                                                      │
-│                                  Port-forwards started from b9s will be listed here                                  │
+│                  Forward to a pod, a service or a workload from Resources (f); they are listed here                  │
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │

@@ -14,11 +14,15 @@ use bmux_tui_runtime::Update;
 use crate::keymap::{Action, Scope};
 use crate::msg::Msg;
 use crate::state::{App, Focus, PaletteItem, PaletteTarget, Screen};
+use crate::streams::StreamTarget;
 
 impl Action {
     /// Whether the action does something right now.
     #[must_use]
     pub fn available(self, app: &App) -> bool {
+        if let Some(available) = self.stream_available(app) {
+            return available;
+        }
         let resources = app.tab == Screen::Resources;
         let graph = app.graph_active();
         let laid_out = graph && app.resources.graph.layout.is_some();
@@ -96,10 +100,71 @@ impl Action {
             Self::PaneClose => app
                 .focused_pane()
                 .is_some_and(crate::panes::PaneId::closable),
+
             // Every arrangement is side by side, so taller and shorter never
             // apply; movement, menus and editing are not palette commands.
             _ => false,
         }
+    }
+
+    /// Whether a logs, shell or port-forward action does something right
+    /// now (`None`: not one of those).
+    fn stream_available(self, app: &App) -> Option<bool> {
+        let connected = app.cluster.live();
+        let streams = matches!(
+            self,
+            Self::Logs | Self::Shell | Self::Attach | Self::PortForward
+        );
+        let targets = if streams {
+            app.stream_targets()
+        } else {
+            Vec::new()
+        };
+        Some(match self {
+            Self::Logs => {
+                connected
+                    && targets
+                        .iter()
+                        .any(|t| crate::streams::has_pods(&t.resource))
+            }
+            Self::Shell | Self::Attach => {
+                connected && !app.read_only() && targets.iter().any(StreamTarget::is_pod)
+            }
+            Self::PortForward => {
+                connected
+                    && targets
+                        .iter()
+                        .any(|t| crate::streams::forward_kind(&t.resource).is_some())
+            }
+            Self::LogsFollow
+            | Self::LogsWrap
+            | Self::LogsTimestamps
+            | Self::LogsPrevious
+            | Self::LogsSince
+            | Self::LogsClear
+            | Self::LogsSave
+            | Self::LogsSaveAs
+            | Self::LogsCopy => app.logs.is_some(),
+            Self::LogsContainer => app
+                .logs
+                .as_ref()
+                .is_some_and(|l| l.container_names().len() > 1),
+            Self::LogsNextMatch | Self::LogsPreviousMatch => {
+                app.logs.as_ref().is_some_and(|l| !l.search.is_empty())
+            }
+            Self::LogsOnlyMatching => app
+                .logs
+                .as_ref()
+                .is_some_and(|l| l.only_matching || !l.search.is_empty()),
+            Self::ShellRelease => app.focus == Focus::Shell,
+            Self::ShellNextSession | Self::ShellPreviousSession => {
+                app.shell.as_ref().is_some_and(|s| s.sessions.len() > 1)
+            }
+            Self::ForwardStop | Self::ForwardRestart | Self::ForwardCopyUrl | Self::ForwardOpen => {
+                app.has_selected_forward()
+            }
+            _ => return None,
+        })
     }
 
     /// Whether the action belongs to what is on screen (ranked first).
@@ -108,6 +173,9 @@ impl Action {
         match self.scope() {
             Scope::Resources => app.tab == Screen::Resources,
             Scope::Graph => app.graph_active(),
+            Scope::Logs => app.focus == Focus::Logs,
+            Scope::Shell => app.focus == Focus::Shell,
+            Scope::PortForwards => app.tab == Screen::PortForwards,
             _ => false,
         }
     }
@@ -118,9 +186,12 @@ impl App {
     #[must_use]
     pub fn help_scope(&self) -> Scope {
         match self.tab {
+            Screen::Resources if self.focus == Focus::Logs => Scope::Logs,
+            Screen::Resources if self.focus == Focus::Shell => Scope::Shell,
             Screen::Resources if self.graph_active() => Scope::Graph,
             Screen::Resources => Scope::Resources,
-            Screen::Events | Screen::PortForwards => Scope::Global,
+            Screen::PortForwards => Scope::PortForwards,
+            Screen::Events => Scope::Global,
         }
     }
 

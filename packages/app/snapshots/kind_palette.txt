@@ -5,8 +5,8 @@
 │   all na│                                                                                                  │         │
 │   defaul│ › deployments                                                        Deployment · deploy · apps  │         │
 │   kube-s│ › Layout: show or hide panes                                                       global  ^W r  │         │
-│   paymen│ › Switch between the table and the graph                                           resources  V  │         │
-│ ● shop  │                                                                                                  │         │
+│   paymen│ › Forward a local port to the pod, service or workload                             resources  f  │         │
+│ ● shop  │ › Switch between the table and the graph                                           resources  V  │         │
 │         │                                                                                                  │         │
 │         │                                                                                                  │         │
 │         │                                                                                                  │         │

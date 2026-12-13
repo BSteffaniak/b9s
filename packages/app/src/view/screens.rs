@@ -85,6 +85,9 @@ fn title(app: &App, pane: PaneId) -> String {
         PaneId::ResourceDetail => app
             .detail_target()
             .map_or_else(|| "≡ Detail".to_owned(), |t| format!("≡ {}", t.title)),
+        PaneId::Logs => super::logs::title(app),
+        PaneId::Shell => super::shell::title(app),
+        PaneId::PortForwards => super::forwards::title(app),
         other => other.name().to_owned(),
     }
 }
@@ -109,9 +112,10 @@ pub fn pane(app: &mut App, cx: &mut PaintCx<'_, '_>, frame: PaneFrame) {
     let rows = usize::from(inner.height);
     match frame.id {
         PaneId::Namespaces => app.sidebar_rows = rows.max(1),
-        PaneId::Resources | PaneId::Events => app.viewport_rows = rows.saturating_sub(1).max(1),
-        PaneId::PortForwards => app.viewport_rows = rows.max(1),
-        PaneId::ResourceDetail | PaneId::EventDetail => {}
+        PaneId::Resources | PaneId::Events | PaneId::PortForwards => {
+            app.viewport_rows = rows.saturating_sub(1).max(1);
+        }
+        PaneId::ResourceDetail | PaneId::EventDetail | PaneId::Logs | PaneId::Shell => {}
     }
     if inner.width == 0 || inner.height == 0 {
         return;
@@ -126,12 +130,23 @@ pub fn pane(app: &mut App, cx: &mut PaintCx<'_, '_>, frame: PaneFrame) {
         PaneId::ResourceDetail => super::detail::resource(app, cx, inner, focused),
         PaneId::Events => super::events::list(app, cx, inner, focused),
         PaneId::EventDetail => super::detail::event(app, cx, inner),
-        PaneId::PortForwards => Notice::plain(
-            "⇄",
-            "No port-forwards",
-            "Port-forwards started from b9s will be listed here",
-        )
-        .paint(app, cx, inner, frame.id),
+        PaneId::PortForwards if app.forwards.items.is_empty() => {
+            let key = app
+                .keymap
+                .key(Action::PortForward)
+                .map_or_default(|k| format!(" ({k})"));
+            Notice::plain(
+                "⇄",
+                "No port-forwards",
+                &format!(
+                    "Forward to a pod, a service or a workload from Resources{key}; they are listed here"
+                ),
+            )
+            .paint(app, cx, inner, frame.id);
+        }
+        PaneId::PortForwards => super::forwards::list(app, cx, inner, focused),
+        PaneId::Logs => super::logs::render(app, cx, inner, focused),
+        PaneId::Shell => super::shell::render(app, cx, inner, focused),
     }
 }
 
@@ -213,7 +228,7 @@ impl Notice {
 
 /// Why a pane has nothing to show yet, if it does not.
 fn blocked(app: &App, pane: PaneId) -> Option<Notice> {
-    if pane == PaneId::PortForwards {
+    if matches!(pane, PaneId::PortForwards | PaneId::Logs | PaneId::Shell) {
         return None;
     }
     let context = app.context_label();

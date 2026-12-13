@@ -91,6 +91,8 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         Some(Modal::Context(_)) => return context(app, cx, stage),
         Some(Modal::Favorites(_)) => return super::favorites::panel(app, cx, stage),
         Some(Modal::FilterEditor(_)) => return super::favorites::editor(app, cx, stage),
+        Some(Modal::Choice(_)) => return choice(app, cx, stage),
+        Some(Modal::Forward(_)) => return forward(app, cx, stage),
         _ => {}
     }
     let theme = app.theme;
@@ -106,7 +108,100 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         | Modal::Layout { .. }
         | Modal::Context(_)
         | Modal::Favorites(_)
-        | Modal::FilterEditor(_) => {}
+        | Modal::FilterEditor(_)
+        | Modal::Choice(_)
+        | Modal::Forward(_) => {}
+        Modal::Confirm(confirm) => {
+            let protected = confirm.typed.is_some();
+            let h = u16::try_from(confirm.lines.len() + 5 + usize::from(protected) * 2)
+                .unwrap_or(12)
+                .min(stage.height);
+            let area = ui::center(stage, 72.min(stage.width.saturating_sub(4)), h);
+            ui::shadow(cx, area, &theme);
+            let title = format!(" {} ", confirm.title);
+            app.regions.borrow_mut().modal = Some(area);
+            let inner = frame(cx, area, &theme, &title);
+            let mut y = inner.y;
+            for line in &confirm.lines {
+                let style = if line.contains("PROTECTED") {
+                    theme
+                        .tone_text(b9s_theme::Tone::Error)
+                        .bg(overlay)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    theme.text().bg(overlay)
+                };
+                ui::put_str(cx, inner.x, y, inner.width, line, style);
+                y += 1;
+            }
+            y += 1;
+            if let Some(typed) = &confirm.typed {
+                ui::put_str(
+                    cx,
+                    inner.x,
+                    y,
+                    inner.width,
+                    &typed.placeholder,
+                    theme.tone_text(b9s_theme::Tone::Warning).bg(overlay),
+                );
+                y += 1;
+                let (mut spans, bar) = ui::field_spans(
+                    typed,
+                    strong(&theme).bg(overlay),
+                    Some(theme.accent().bg(overlay)),
+                );
+                spans.insert(0, Span::styled("› ", theme.accent().bg(overlay)));
+                ui::put(cx, inner.x, y, inner.width, &Line::from_spans(spans));
+                ui::field_region(
+                    &app.regions,
+                    inner.x + 2,
+                    y,
+                    inner.width.saturating_sub(2),
+                    bar,
+                );
+                y += 2;
+            }
+            let (yes, no) = if protected {
+                (Action::InputSubmit, Action::InputCancel)
+            } else {
+                (Action::ConfirmYes, Action::ConfirmNo)
+            };
+            let by = y.min(inner.bottom().saturating_sub(1));
+            footer = Some(Footer {
+                area: Rect::new(inner.x.saturating_sub(1), by, inner.width, 1),
+                actions: vec![(yes, "confirm"), (no, "cancel")],
+                note: String::new(),
+            });
+        }
+        Modal::Prompt { title, field } => {
+            let area = ui::center(stage, 84.min(stage.width.saturating_sub(4)), 5);
+            ui::shadow(cx, area, &theme);
+            app.regions.borrow_mut().modal = Some(area);
+            let inner = frame(cx, area, &theme, &format!(" {title} "));
+            let (mut spans, bar) = ui::field_or_placeholder(
+                field,
+                theme.text().bg(overlay),
+                theme.muted().bg(overlay),
+                theme.accent().bg(overlay),
+            );
+            spans.insert(0, Span::styled("› ", theme.accent().bg(overlay)));
+            ui::put(cx, inner.x, inner.y, inner.width, &Line::from_spans(spans));
+            ui::field_region(
+                &app.regions,
+                inner.x + 2,
+                inner.y,
+                inner.width.saturating_sub(2),
+                bar,
+            );
+            footer = Some(Footer {
+                area: ui::row(inner, inner.height - 1),
+                actions: vec![
+                    (Action::InputSubmit, "save"),
+                    (Action::InputCancel, "cancel"),
+                ],
+                note: String::new(),
+            });
+        }
         Modal::Help { scroll } => {
             let lines = &help;
             let h = u16::try_from(lines.len() + 3)
@@ -453,6 +548,285 @@ fn context(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         first,
         len,
     });
+}
+
+/// A choice menu (a container, how far back), centered.
+fn choice(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
+    let theme = app.theme;
+    let overlay = color(theme.overlay);
+    let Some(Modal::Choice(menu)) = app.modal.as_ref() else {
+        return;
+    };
+    let label_w = menu
+        .items
+        .iter()
+        .map(|(l, h)| ui::width_of(l) + ui::width_of(h) + 3)
+        .max()
+        .unwrap_or(0);
+    let title = format!(" {} ", menu.title);
+    let w = (label_w + 4)
+        .max(ui::width_of(&title) + 4)
+        .max(36)
+        .min(stage.width.saturating_sub(4));
+    let h = u16::try_from(menu.items.len() + 3)
+        .unwrap_or(u16::MAX)
+        .min(stage.height);
+    let area = ui::center(stage, w, h);
+    pointer::backdrop(cx, stage);
+    app.regions.borrow_mut().modal = Some(area);
+    ui::shadow(cx, area, &theme);
+    let inner = frame(cx, area, &theme, &title);
+    let Some(Modal::Choice(menu)) = app.modal.as_mut() else {
+        return;
+    };
+    let list_area = Rect::new(
+        inner.x,
+        inner.y,
+        inner.width,
+        inner.height.saturating_sub(1),
+    );
+    let items = menu.items.clone();
+    UniformList::new("choice", items.len()).paint(
+        list_area,
+        &mut menu.rows,
+        cx,
+        |i, r, selected, cx| {
+            let bg = if selected {
+                color(theme.selection)
+            } else {
+                overlay
+            };
+            ui::fill(cx, r, Style::new().bg(bg));
+            let (label, hint) = &items[i];
+            ui::put(
+                cx,
+                r.x,
+                r.y,
+                r.width,
+                &Line::from_spans(vec![
+                    Span::styled(" › ", theme.accent().bg(bg)),
+                    Span::styled(
+                        label.clone(),
+                        if selected {
+                            strong(&theme).bg(bg)
+                        } else {
+                            theme.text().bg(bg)
+                        },
+                    ),
+                    Span::styled(format!("  {hint}"), theme.muted().bg(bg)),
+                ]),
+            );
+            pointer::action(cx, r);
+        },
+    );
+    let first = menu.rows.offset();
+    app.regions.borrow_mut().lists.push(ListRegion {
+        kind: ListKind::Choice,
+        rect: list_area,
+        first,
+        len: items.len(),
+    });
+    super::chrome::action_hints(
+        app,
+        cx,
+        Rect::new(
+            inner.x.saturating_sub(1),
+            inner.bottom().saturating_sub(1),
+            inner.width,
+            1,
+        ),
+        &[
+            (Action::MenuConfirm, "choose"),
+            (Action::MenuClose, "cancel"),
+        ],
+        overlay,
+    );
+}
+
+/// The port-forward dialog: the declared ports, then the fields.
+#[allow(clippy::too_many_lines)] // one dialog, top to bottom
+fn forward(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
+    use crate::forwards::ForwardField;
+    let theme = app.theme;
+    let overlay = color(theme.overlay);
+    let Some(Modal::Forward(dialog)) = app.modal.as_ref() else {
+        return;
+    };
+    let ports = dialog.ports.len().min(6);
+    let h = u16::try_from(ports + 11).unwrap_or(20).min(stage.height);
+    let area = ui::center(stage, 72.min(stage.width.saturating_sub(4)), h);
+    pointer::backdrop(cx, stage);
+    app.regions.borrow_mut().modal = Some(area);
+    ui::shadow(cx, area, &theme);
+    let title = format!(" Port-forward {} ", dialog.target.label());
+    let inner = frame(cx, area, &theme, &title);
+    ui::put_str(
+        cx,
+        inner.x,
+        inner.y,
+        inner.width,
+        &format!(
+            "{} in {} · {}",
+            dialog.target.label(),
+            dialog.target.namespace,
+            app.context_label()
+        ),
+        theme.muted().bg(overlay),
+    );
+    let mut y = inner.y + 2;
+    let Some(Modal::Forward(dialog)) = app.modal.as_mut() else {
+        return;
+    };
+    if dialog.ports.is_empty() {
+        ui::put_str(
+            cx,
+            inner.x,
+            y,
+            inner.width,
+            "No ports declared: type the remote port",
+            theme.muted().bg(overlay),
+        );
+        y += 2;
+    } else {
+        ui::section(
+            cx,
+            inner.x,
+            y,
+            inner.width,
+            "Declared ports",
+            &theme,
+            overlay,
+        );
+        y += 1;
+        let list_area = Rect::new(inner.x, y, inner.width, u16::try_from(ports).unwrap_or(1));
+        let items: Vec<(u16, String)> = dialog
+            .ports
+            .iter()
+            .map(|p| (p.port, p.label.clone()))
+            .collect();
+        let remote = dialog.remote.value().trim().to_owned();
+        UniformList::new("forward-ports", items.len()).paint(
+            list_area,
+            &mut dialog.rows,
+            cx,
+            |i, r, _, cx| {
+                let (port, label) = &items[i];
+                let chosen = remote == port.to_string();
+                let bg = if chosen {
+                    color(theme.selection)
+                } else {
+                    overlay
+                };
+                ui::fill(cx, r, Style::new().bg(bg));
+                ui::put(
+                    cx,
+                    r.x,
+                    r.y,
+                    r.width,
+                    &Line::from_spans(vec![
+                        Span::styled(if chosen { " ● " } else { " ○ " }, theme.accent().bg(bg)),
+                        Span::styled(format!("{port:<6}"), strong(&theme).bg(bg)),
+                        Span::styled(label.clone(), theme.muted().bg(bg)),
+                    ]),
+                );
+                pointer::action(cx, r);
+            },
+        );
+        let first = dialog.rows.offset();
+        app.regions.borrow_mut().lists.push(ListRegion {
+            kind: ListKind::ForwardPorts,
+            rect: list_area,
+            first,
+            len: items.len(),
+        });
+        y += u16::try_from(ports).unwrap_or(1) + 1;
+    }
+    let Some(Modal::Forward(dialog)) = app.modal.as_ref() else {
+        return;
+    };
+    let fields = [
+        (ForwardField::Remote, "Remote port", &dialog.remote),
+        (ForwardField::Local, "Local port", &dialog.local),
+        (ForwardField::Address, "Address", &dialog.address),
+    ];
+    for (field, label, text) in fields {
+        let active = dialog.field == field;
+        let label_style = if active {
+            theme.accent().bg(overlay).add_modifier(Modifier::BOLD)
+        } else {
+            theme.muted().bg(overlay)
+        };
+        ui::put_str(cx, inner.x, y, 14, &format!("{label:<13}"), label_style);
+        let (mut spans, bar) = if active {
+            ui::field_or_placeholder(
+                text,
+                theme.text().bg(overlay),
+                theme.muted().bg(overlay),
+                theme.accent().bg(overlay),
+            )
+        } else {
+            (
+                vec![Span::styled(
+                    if text.is_empty() {
+                        text.placeholder.clone()
+                    } else {
+                        text.value().to_owned()
+                    },
+                    if text.is_empty() {
+                        theme.muted().bg(overlay)
+                    } else {
+                        theme.text().bg(overlay)
+                    },
+                )],
+                None,
+            )
+        };
+        if field == ForwardField::Local && !dialog.local_typed {
+            spans.push(Span::styled(
+                "  (any free port if taken)",
+                theme.muted().bg(overlay).add_modifier(Modifier::ITALIC),
+            ));
+        }
+        let x = inner.x + 14;
+        ui::put(
+            cx,
+            x,
+            y,
+            inner.width.saturating_sub(14),
+            &Line::from_spans(spans),
+        );
+        if active {
+            ui::field_region(&app.regions, x, y, inner.width.saturating_sub(14), bar);
+        }
+        y += 1;
+    }
+    if let Some(error) = &dialog.error {
+        ui::put_str(
+            cx,
+            inner.x,
+            y,
+            inner.width,
+            &format!("✗ {error}"),
+            theme.tone_text(b9s_theme::Tone::Error).bg(overlay),
+        );
+    }
+    super::chrome::action_hints(
+        app,
+        cx,
+        Rect::new(
+            inner.x.saturating_sub(1),
+            inner.bottom().saturating_sub(1),
+            inner.width,
+            1,
+        ),
+        &[
+            (Action::MenuConfirm, "start"),
+            (Action::MenuDown, "port"),
+            (Action::DialogNextField, "next field"),
+            (Action::MenuClose, "cancel"),
+        ],
+        overlay,
+    );
 }
 
 /// A modal frame with a title; returns the inner area.

@@ -21,6 +21,14 @@ use crate::keymap::{Action, Resolved, Scope};
 use crate::msg::Msg;
 use crate::state::{App, DetailTab, Focus, Modal, PaletteTarget, Screen, Target};
 
+/// `~/…` with the home directory.
+fn expand_home(path: &str) -> std::path::PathBuf {
+    match (path.strip_prefix("~/"), std::env::var_os("HOME")) {
+        (Some(rest), Some(home)) => std::path::PathBuf::from(home).join(rest),
+        _ => std::path::PathBuf::from(path),
+    }
+}
+
 /// Whether a stroke types a character (no ctrl or alt).
 const fn printable(stroke: KeyStroke) -> Option<char> {
     match stroke.key {
@@ -43,6 +51,11 @@ impl App {
     pub fn scopes(&self) -> Vec<Scope> {
         let mut scopes = vec![Scope::Always];
         match &self.modal {
+            Some(Modal::Confirm(confirm)) if confirm.typed.is_some() => scopes.push(Scope::Input),
+            Some(Modal::Confirm(_)) => scopes.push(Scope::Confirm),
+            Some(Modal::Choice(_)) => scopes.extend([Scope::ListMenu, Scope::Menu]),
+            Some(Modal::Forward(_)) => scopes.extend([Scope::Dialog, Scope::Menu, Scope::Input]),
+            Some(Modal::Prompt { .. }) => scopes.push(Scope::Input),
             Some(Modal::Palette { .. }) => scopes.extend([Scope::Menu, Scope::Input]),
             Some(Modal::Layout { .. } | Modal::Context(_)) => {
                 scopes.extend([Scope::ListMenu, Scope::Menu]);
@@ -59,6 +72,7 @@ impl App {
                 scopes.extend([Scope::Filter, Scope::FilterEditor, Scope::Input]);
             }
             Some(Modal::FilterEditor(_)) => scopes.extend([Scope::FilterEditor, Scope::Input]),
+            None if self.log_searching() => scopes.extend([Scope::Input, Scope::Global]),
             None if self.editing() => scopes.extend([Scope::Filter, Scope::Input, Scope::Global]),
             None => scopes.extend(self.screen_scopes()),
         }
@@ -71,6 +85,9 @@ impl App {
                 vec![Scope::Graph, Scope::Resources]
             }
             (Screen::Resources, Focus::List | Focus::Detail) => vec![Scope::Resources],
+            (Screen::Resources, Focus::Logs) => vec![Scope::Logs],
+            (Screen::Resources, Focus::Shell) => vec![Scope::Shell],
+            (Screen::PortForwards, _) => vec![Scope::PortForwards],
             _ => Vec::new(),
         };
         scopes.extend([Scope::Navigation, Scope::Global]);
@@ -78,9 +95,15 @@ impl App {
     }
 
     /// Whether a text box has the keyboard (printable keys type into it).
-    const fn typing(&self) -> bool {
+    fn typing(&self) -> bool {
         match &self.modal {
-            Some(Modal::Palette { .. } | Modal::FilterEditor(_)) => true,
+            Some(
+                Modal::Palette { .. }
+                | Modal::FilterEditor(_)
+                | Modal::Forward(_)
+                | Modal::Prompt { .. },
+            ) => true,
+            Some(Modal::Confirm(confirm)) => confirm.typed.is_some(),
             Some(_) => false,
             None => self.editing(),
         }
@@ -88,6 +111,10 @@ impl App {
 
     /// Handle a key: `None` quits.
     pub fn on_key(&mut self, stroke: KeyStroke) -> Option<Update<Msg>> {
+        // A running shell takes every key but its release keys.
+        if self.shell_has_keys() {
+            return Some(self.shell_key(stroke));
+        }
         let scopes = self.scopes();
         let resolved = self.keymap.feed(&scopes, stroke);
         let resolved = match resolved {
@@ -105,7 +132,7 @@ impl App {
         };
         match resolved {
             Resolved::Action(Action::Interrupt | Action::Quit) => {
-                self.save_session();
+                self.quitting();
                 None
             }
             Resolved::Action(action) => Some(self.run_action(action)),
@@ -118,11 +145,19 @@ impl App {
     pub fn dispatch_action(&mut self, action: Action) -> Update<Msg> {
         match action {
             Action::Interrupt | Action::Quit => {
-                self.save_session();
+                self.quitting();
                 Update::exit()
             }
             other => self.run_action(other),
         }
+    }
+
+    /// b9s is quitting: save where things are, stop forwards and shells.
+    pub fn quitting(&mut self) {
+        self.save_session();
+        self.stop_forwards();
+        let _ = self.close_shells();
+        let _ = self.close_logs();
     }
 
     /// A key no action has: type it, or (in scrollable text) close.
@@ -156,6 +191,11 @@ impl App {
     pub fn close_modal(&mut self) -> Update<Msg> {
         let action = match &self.modal {
             Some(Modal::FilterEditor(_)) => return self.editor_cancel(),
+            Some(Modal::Confirm(_)) => return self.cancel_action(),
+            Some(Modal::Prompt { .. } | Modal::Forward(_)) => {
+                self.modal = None;
+                return Update::redraw();
+            }
             Some(Modal::Help { .. } | Modal::Text { .. }) => Action::PagerClose,
             Some(_) => Action::MenuClose,
             None => return Update::none(),
@@ -187,7 +227,7 @@ impl App {
         }
         match action {
             Action::Interrupt | Action::Quit => {
-                self.save_session();
+                self.quitting();
                 Update::exit()
             }
             Action::TabResources => self.open_target(Target::Screen(Screen::Resources)),
@@ -264,6 +304,39 @@ impl App {
             Action::MarkToggle => self.toggle_mark_cursor(),
             Action::MarkRange => self.mark_range_cursor(),
             Action::ShowMarked => self.toggle_only_marked(),
+            Action::Logs => self.open_logs(),
+            Action::Shell => self.open_session(crate::streams::SessionKind::Exec),
+            Action::Attach => self.open_session(crate::streams::SessionKind::Attach),
+            Action::PortForward => self.open_forward(),
+
+            // Logs, shells, port-forwards
+            Action::LogsFollow
+            | Action::LogsWrap
+            | Action::LogsTimestamps
+            | Action::LogsPrevious
+            | Action::LogsContainer
+            | Action::LogsSince
+            | Action::LogsNextMatch
+            | Action::LogsPreviousMatch
+            | Action::LogsOnlyMatching
+            | Action::LogsClear
+            | Action::LogsSave
+            | Action::LogsSaveAs
+            | Action::LogsCopy => self.logs_action(action),
+            Action::ShellRelease
+            | Action::ShellNextSession
+            | Action::ShellPreviousSession
+            | Action::ShellReconnect
+            | Action::ShellClose => self.shell_action(action),
+            Action::ForwardStop
+            | Action::ForwardRestart
+            | Action::ForwardCopyUrl
+            | Action::ForwardOpen => self.forward_action(action),
+            Action::DialogNextField | Action::DialogPreviousField => {
+                self.forward_dialog_action(action)
+            }
+            Action::ConfirmYes => self.confirm_action(),
+            Action::ConfirmNo => self.cancel_action(),
 
             // Graph
             Action::GraphLeft => self.graph_move(Heading::Left),
@@ -344,10 +417,7 @@ impl App {
             | Action::InputDeleteToStart
             | Action::InputDeleteToEnd => self.edit_field(action),
 
-            // Nothing to confirm yet (writes come in a later milestone).
-            Action::ConfirmYes
-            | Action::ConfirmNo
-            | Action::Up
+            Action::Up
             | Action::Down
             | Action::PageUp
             | Action::PageDown
@@ -363,8 +433,12 @@ impl App {
             .map_or_else(Update::none, |pane| self.window_command(pane, command))
     }
 
-    /// Start typing into the current screen's filter.
+    /// Start typing into the current screen's filter (the logs' search
+    /// in the logs pane).
     fn start_filter(&mut self) -> Update<Msg> {
+        if self.focus == Focus::Logs && self.logs.is_some() {
+            return self.start_log_search();
+        }
         self.list_mut().filter_editing = true;
         self.focus = Focus::List;
         self.refresh_filter_help();
@@ -376,11 +450,20 @@ impl App {
         if self.filter_pick > 0 && self.filter_help_open() {
             return self.use_suggestion(self.filter_pick);
         }
-        if matches!(self.modal, Some(Modal::FilterEditor(_))) {
-            return self.editor_save();
-        }
-        if self.modal.is_some() {
-            return Update::none();
+        match &self.modal {
+            Some(Modal::FilterEditor(_)) => return self.editor_save(),
+            Some(Modal::Confirm(_)) => return self.confirm_action(),
+            Some(Modal::Forward(_)) => return self.submit_forward(),
+            Some(Modal::Prompt { field, .. }) => {
+                let path = field.value().trim().to_owned();
+                self.modal = None;
+                if path.is_empty() {
+                    return Update::redraw();
+                }
+                return self.save_logs(Some(expand_home(&path)));
+            }
+            Some(_) => return Update::none(),
+            None => {}
         }
         self.stop_editing();
         Update::redraw()
@@ -388,11 +471,15 @@ impl App {
 
     /// Cancel the filter: it clears.
     fn cancel_field(&mut self) -> Update<Msg> {
-        if matches!(self.modal, Some(Modal::FilterEditor(_))) {
-            return self.editor_escape();
-        }
-        if self.modal.is_some() {
-            return Update::none();
+        match &self.modal {
+            Some(Modal::FilterEditor(_)) => return self.editor_escape(),
+            Some(Modal::Confirm(_)) => return self.cancel_action(),
+            Some(Modal::Forward(_) | Modal::Prompt { .. }) => {
+                self.modal = None;
+                return Update::redraw();
+            }
+            Some(_) => return Update::none(),
+            None => {}
         }
         if let Some(field) = self.active_field() {
             field.clear();
@@ -436,6 +523,10 @@ impl App {
     /// Back out of whatever is most specific: a docked detail, the marks,
     /// a filter.
     fn escape(&mut self) -> Update<Msg> {
+        if matches!(self.focus, Focus::Logs | Focus::Shell) {
+            self.focus = Focus::List;
+            return Update::redraw();
+        }
         if self.focus == Focus::Detail {
             self.focus = Focus::List;
             return Update::redraw();
@@ -466,6 +557,12 @@ impl App {
         };
         if matches!(self.modal, Some(Modal::Favorites(_))) {
             return self.panel_menu(action, step);
+        }
+        if matches!(self.modal, Some(Modal::Forward(_))) {
+            return self.forward_dialog_action(action);
+        }
+        if matches!(self.modal, Some(Modal::Choice(_))) {
+            return self.choice_action(action, step);
         }
         if matches!(self.modal, Some(Modal::Appearance(_))) {
             return match (action, step) {
@@ -539,6 +636,28 @@ impl App {
                 }
             }
             _ => Update::none(),
+        }
+    }
+
+    /// A choice menu's keys.
+    fn choice_action(&mut self, action: Action, step: Option<isize>) -> Update<Msg> {
+        if let (Some(delta), Some(Modal::Choice(choice))) = (step, self.modal.as_mut()) {
+            choice.rows.move_by(delta, choice.items.len(), 10);
+            return Update::redraw();
+        }
+        if !matches!(
+            action,
+            Action::MenuConfirm | Action::ListMenuToggle | Action::MenuClose
+        ) {
+            return Update::none();
+        }
+        let Some(Modal::Choice(choice)) = self.modal.take() else {
+            return Update::none();
+        };
+        if action == Action::MenuClose {
+            self.choice_cancelled(&choice)
+        } else {
+            self.choose(choice)
         }
     }
 

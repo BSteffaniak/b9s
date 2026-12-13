@@ -37,6 +37,20 @@
 //! * Several rows, as in bdag: `space` marks a row, `S` extends a range
 //!   from the anchor, `O` shows only the marked rows, `esc` clears them.
 //! * `w` toggles the wide columns (`kubectl get -o wide`).
+//! * `l` shows logs (a pod, a workload's pods merged, or the marked rows),
+//!   `s` opens a shell and `a` attaches, `f` forwards a port (k9s's
+//!   `shift+f` is the graph's lineage here). `l` takes the place of
+//!   Navigation's `l` (right) on the table: the arrow and `ctrl+w l` still
+//!   move right. In the graph, `hjkl` move, so logs come from the palette or
+//!   the right-click menu there.
+//! * In the logs pane: `f` follows, `w` wraps, `t` shows times, `p` shows
+//!   the previous container, `c` picks the container, `s` how far back,
+//!   `/` searches (`n`/`N` next and previous, `m` only matching lines),
+//!   `ctrl+l` clears, `ctrl+s` saves (`alt+s` to a path), `y` copies.
+//! * A running shell takes every key except `ctrl+]` (as in telnet), which
+//!   gives the keyboard back to b9s; `alt+[` and `alt+]` switch sessions.
+//! * On the port-forwards screen: `x` stops, `R` restarts, `y` copies the
+//!   URL, `o` opens it in the browser.
 //! * `r` refreshes now, and retries after an error.
 //! * `V` switches between the table and the graph. In the graph, as in
 //!   bdag: `hjkl` move to the nearest object, `HJKL` pan, `+`/`-` zoom,
@@ -64,12 +78,21 @@ pub enum Scope {
     Resources,
     /// The resource graph's canvas.
     Graph,
+    /// The logs pane.
+    Logs,
+    /// The shell pane (only its release keys while a session runs: every
+    /// other key goes to the shell).
+    Shell,
+    /// The port-forwards screen.
+    PortForwards,
     /// Pickers and menus (the palette, layout, appearance).
     Menu,
     /// Menus without a text box (j/k move).
     ListMenu,
     /// Yes/no confirmations.
     Confirm,
+    /// Dialogs with several fields (the port-forward dialog).
+    Dialog,
     /// Scrollable text (help, descriptions).
     Pager,
     /// The appearance picker.
@@ -88,14 +111,18 @@ pub enum Scope {
 
 impl Scope {
     /// Every scope, in help order.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 18] = [
         Self::Global,
         Self::Navigation,
         Self::Resources,
         Self::Graph,
+        Self::Logs,
+        Self::Shell,
+        Self::PortForwards,
         Self::Menu,
         Self::ListMenu,
         Self::Confirm,
+        Self::Dialog,
         Self::Pager,
         Self::Appearance,
         Self::Input,
@@ -113,9 +140,13 @@ impl Scope {
             Self::Navigation => "navigation",
             Self::Resources => "resources",
             Self::Graph => "graph",
+            Self::Logs => "logs",
+            Self::Shell => "shell",
+            Self::PortForwards => "port-forwards",
             Self::Menu => "menu",
             Self::ListMenu => "list-menu",
             Self::Confirm => "confirm",
+            Self::Dialog => "dialog",
             Self::Pager => "pager",
             Self::Appearance => "appearance",
             Self::Input => "input",
@@ -134,9 +165,13 @@ impl Scope {
             Self::Navigation => "Moving around",
             Self::Resources => "Resources",
             Self::Graph => "Graph",
+            Self::Logs => "Logs",
+            Self::Shell => "Shell (while a session runs, every other key goes to it)",
+            Self::PortForwards => "Port forwards",
             Self::Menu => "Menus and pickers",
             Self::ListMenu => "Menus without a text box",
             Self::Confirm => "Confirmations",
+            Self::Dialog => "Dialogs",
             Self::Pager => "Scrollable text",
             Self::Appearance => "Appearance picker",
             Self::Input => "Text boxes",
@@ -283,6 +318,10 @@ actions! {
     MarkToggle => Resources, "select", "select", "Mark the row, or unmark it", "multi select mark toggle ctrl+click", true, ["space"];
     MarkRange => Resources, "select-range", "range", "Mark the rows from the anchor to here", "range span alt+click multi", true, ["shift+s"];
     ShowMarked => Resources, "show-selection", "only these", "Show only the marked rows (again: every row)", "filter narrow only marked", true, ["shift+o"];
+    Logs => Resources, "logs", "logs", "Show the logs (a pod, a workload's pods, or the marked ones)", "tail follow stdout kubectl logs", true, ["l"];
+    Shell => Resources, "shell", "shell", "Open a shell in the pod (kubectl exec -it)", "exec terminal bash sh console", true, ["s"];
+    Attach => Resources, "attach", "attach", "Attach to the pod's main process (kubectl attach -it)", "console tty stdin", true, ["a"];
+    PortForward => Resources, "port-forward", "forward", "Forward a local port to the pod, service or workload", "pf tunnel kubectl port-forward", true, ["f"];
 
     // Graph
     GraphLeft => Graph, "left", "move", "Move to the nearest object to the left", "", false, ["h", "left"];
@@ -310,6 +349,34 @@ actions! {
     GraphEdgesUses => Graph, "edges-uses", "uses", "Show or hide uses edges (`ConfigMaps`, Secrets, claims, accounts)", "edge kind volumes mounts links", true, ["ctrl+g u"];
     GraphNodes => Graph, "nodes", "nodes", "Show or hide the Nodes layer (Pods → the Nodes they run on)", "machines kubelet layer runs on", true, ["ctrl+g n"];
 
+    // Logs
+    LogsFollow => Logs, "follow", "follow", "Follow new lines (scrolling up pauses)", "autoscroll tail live", true, ["f"];
+    LogsWrap => Logs, "wrap", "wrap", "Wrap long lines, or cut them", "line wrap", true, ["w"];
+    LogsTimestamps => Logs, "timestamps", "timestamps", "Show or hide each line's time", "time date", true, ["t"];
+    LogsPrevious => Logs, "previous", "previous", "The previous container's logs (before its last restart), or the current", "crash restart kubectl logs -p", true, ["p"];
+    LogsContainer => Logs, "container", "container", "Choose the container (or every container)", "pick select", true, ["c"];
+    LogsSince => Logs, "since", "since", "How far back: the last 100 or 1000 lines, everything, 5 minutes, an hour", "tail range time window", true, ["s"];
+    LogsNextMatch => Logs, "next-match", "next", "The next line matching the search", "find search", true, ["n"];
+    LogsPreviousMatch => Logs, "previous-match", "previous", "The previous line matching the search", "find search", true, ["shift+n"];
+    LogsOnlyMatching => Logs, "only-matching", "only matching", "Show only the lines matching the search (again: every line)", "grep filter", true, ["m"];
+    LogsClear => Logs, "clear", "clear", "Clear the lines shown so far", "empty reset", true, ["ctrl+l"];
+    LogsSave => Logs, "save", "save", "Save the lines to a file (under the state directory)", "write export dump", true, ["ctrl+s"];
+    LogsSaveAs => Logs, "save-as", "save as", "Save the lines to a file you name", "write export path", true, ["alt+s"];
+    LogsCopy => Logs, "copy", "copy", "Copy the lines on screen", "yank clipboard", true, ["y"];
+
+    // Shell
+    ShellRelease => Shell, "release", "release", "Give the keyboard back to b9s (the shell keeps running)", "escape detach unfocus", true, ["ctrl+]"];
+    ShellNextSession => Shell, "next-session", "next session", "The next shell session", "tab switch", true, ["alt+]"];
+    ShellPreviousSession => Shell, "previous-session", "previous session", "The previous shell session", "tab switch", true, ["alt+["];
+    ShellReconnect => Shell, "reconnect", "reconnect", "Start the ended session again", "restart retry", false, ["enter"];
+    ShellClose => Shell, "close", "close", "Close the ended session", "", false, ["escape"];
+
+    // Port forwards
+    ForwardStop => PortForwards, "stop", "stop", "Stop the port-forward", "kill delete end", true, ["x", "delete"];
+    ForwardRestart => PortForwards, "restart", "restart", "Start the port-forward again (on a fresh pod)", "reconnect retry", true, ["shift+r"];
+    ForwardCopyUrl => PortForwards, "copy-url", "copy URL", "Copy the forward's URL (`http://127.0.0.1:<port>`)", "yank clipboard link", true, ["y"];
+    ForwardOpen => PortForwards, "open", "open", "Open the forward's URL in the browser", "browser web http", true, ["o"];
+
     // Menus
     MenuUp => Menu, "up", "up", "Previous entry", "", false, ["up", "ctrl+p"];
     MenuDown => Menu, "down", "down", "Next entry", "", false, ["down", "ctrl+n"];
@@ -324,6 +391,8 @@ actions! {
     // Confirmations
     ConfirmYes => Confirm, "yes", "confirm", "Confirm", "", false, ["y", "enter"];
     ConfirmNo => Confirm, "no", "cancel", "Cancel", "", false, ["n", "escape", "q"];
+    DialogNextField => Dialog, "next-field", "next field", "The next field", "", false, ["tab"];
+    DialogPreviousField => Dialog, "previous-field", "previous field", "The previous field", "", false, ["shift+tab"];
 
     // Scrollable text
     ScrollUp => Pager, "up", "scroll", "Scroll up", "", false, ["k", "up"];
@@ -609,9 +678,22 @@ fn spelling(key: &str) -> String {
 }
 
 /// Terminals report the space bar as `' '`; bindings spell it `space`.
-const fn terminal_stroke(mut stroke: KeyStroke) -> KeyStroke {
-    if matches!(stroke.key, KeyCode::Char(' ')) {
-        stroke.key = KeyCode::Space;
+/// Without the kitty keyboard protocol, ctrl+\, ctrl+], ctrl+^ and ctrl+_
+/// arrive as the bare control bytes 0x1c–0x1f; bindings spell them with
+/// ctrl (`ctrl+]` releases a shell).
+pub(crate) const fn terminal_stroke(mut stroke: KeyStroke) -> KeyStroke {
+    match stroke.key {
+        KeyCode::Char(' ') => stroke.key = KeyCode::Space,
+        KeyCode::Char(c @ '\u{1c}'..='\u{1f}') => {
+            stroke.key = KeyCode::Char(match c {
+                '\u{1c}' => '\\',
+                '\u{1d}' => ']',
+                '\u{1e}' => '^',
+                _ => '_',
+            });
+            stroke.modifiers.ctrl = true;
+        }
+        _ => {}
     }
     stroke
 }

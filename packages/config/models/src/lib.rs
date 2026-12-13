@@ -81,6 +81,27 @@ pub struct UiConfig {
     /// A desktop notification (OSC 9) when something you are waiting on
     /// finishes (a rollout, a job) while the terminal is in the background.
     pub notify: bool,
+    /// Lines a logs pane keeps; older lines are dropped as new ones arrive.
+    pub log_lines: usize,
+    /// The command a shell pane runs in a container (`kubectl exec -it …
+    /// -- <shell>`): bash where the image has it, else sh.
+    pub shell: Vec<String>,
+}
+
+/// The default [`UiConfig::log_lines`].
+pub const DEFAULT_LOG_LINES: usize = 50_000;
+
+/// The default [`UiConfig::shell`].
+#[must_use]
+pub fn default_shell() -> Vec<String> {
+    [
+        "/bin/sh",
+        "-c",
+        "command -v bash >/dev/null && exec bash || exec sh",
+    ]
+    .iter()
+    .map(|s| (*s).to_owned())
+    .collect()
 }
 
 impl Default for UiConfig {
@@ -90,6 +111,8 @@ impl Default for UiConfig {
             color: ColorMode::Auto,
             glyphs: GlyphMode::Auto,
             notify: true,
+            log_lines: DEFAULT_LOG_LINES,
+            shell: default_shell(),
         }
     }
 }
@@ -163,6 +186,17 @@ mod tests {
         assert!(!config.context_settings("dev").protected);
         assert_eq!(config.aliases["dp"], "deployments");
         assert_eq!(config.ui.color, ColorMode::Ansi256);
+    }
+
+    #[test]
+    fn logs_and_shell_have_defaults_and_can_be_set() {
+        let config = Config::default();
+        assert_eq!(config.ui.log_lines, DEFAULT_LOG_LINES);
+        assert_eq!(config.ui.shell[0], "/bin/sh");
+        let config: Config =
+            toml::from_str("[ui]\nlog_lines = 1000\nshell = [\"/bin/bash\"]\n").unwrap();
+        assert_eq!(config.ui.log_lines, 1000);
+        assert_eq!(config.ui.shell, vec!["/bin/bash".to_owned()]);
     }
 
     #[test]

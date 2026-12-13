@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ deployments · shop · 1 · 0s… ──╮╭ ▤ Logs · deployment/web · following · 2 pods ·┤ ▾ ⤢ × ├╮
+│   all namespaces       ││ NAME    READY  UP-TO-DATE        ││ web-7d9f-abcde listening on :8080                      │
+│   default              ││ web     2/2    2                 ││ web-7d9f-fghij listening on :8080                      │
+│   kube-system          ││                                  ││ web-7d9f-abcde GET /api/cart 200 12ms                  │
+│   payments             ││                                  ││ web-7d9f-fghij GET /api/cart 500 timeout               │
+│ ● shop                 ││                                  ││ web-7d9f-abcde WARN slow query 812ms                   │
+│                        ││                                  ││ web-7d9f-fghij GET /health 200                         │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││                                                        │
+│                        ││                                  ││  / cart  2 matches                            6 lines  │
+╰────────────────────────╯╰──────────────────────────────────╯╰────────────────────────────────────────────────────────╯
+ staging · shop                                                                                             theme vault
+  f  pause   /  search   n  next   m  only matching   w  wrap   t  times   p  previous   s  since   ^S  save
