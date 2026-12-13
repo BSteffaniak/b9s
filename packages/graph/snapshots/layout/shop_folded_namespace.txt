@@ -1,0 +1,21 @@
+direction LeftToRight
+bounds [0.0 0.0 118.0 6.666666666666668]
+nodes 3
+  0 shop/cm/report-config label=shop x=0.0 y=2.666666666666668 w=30.0 h=4.0 layer=0
+  1 (cluster)/pv/pv-data label=pv/pv-data x=44.0 y=0.0 w=30.0 h=4.0 layer=1
+  2 (cluster)/sc/standard label=sc/standard x=88.0 y=2.0 w=30.0 h=4.0 layer=2
+edges 3
+  0 0->1 uses (30.0,4.666666666666668) (44.0,2.0)
+  1 0->2 uses (30.0,4.666666666666668) (44.0,6.0) (74.0,6.0) (88.0,4.0)
+  2 1->2 uses (74.0,2.0) (88.0,4.0)
+adjacency
+  0 in [] out [0, 1]
+  1 in [0] out [2]
+  2 in [1, 2] out []
+regions 4
+  namespace (cluster) namespace=0 count=2 spans [44.0 0.0 74.0 4.0] [88.0 2.0 118.0 6.0]
+  namespace shop namespace=1 count=29 spans [0.0 2.666666666666668 30.0 6.666666666666668]
+  app (cluster)/pv-data namespace=0 count=1 spans [44.0 0.0 74.0 4.0]
+  app (cluster)/standard namespace=0 count=1 spans [88.0 2.0 118.0 6.0]
+folds 1
+  0 namespace shop members shop/cm/report-config shop/cm/web-config shop/pvc/data shop/pvc/storage-db-0 shop/pod/db-0 shop/pod/report-28000000-x7k2p shop/pod/web-7d9f8-aaaaa shop/pod/web-7d9f8-bbbbb shop/pod/web-7d9f8-ccccc shop/pod/worker-6b5d-qqqqq shop/secret/db-password shop/secret/web-tls shop/svc/db shop/svc/web shop/sa/web shop/deploy/web shop/deploy/worker shop/rs/web-5c4b3 shop/rs/web-7d9f8 shop/rs/worker-6b5d shop/sts/db shop/hpa/web shop/cj/report shop/job/report-28000000 shop/eps/db-fghij shop/eps/web-abcde shop/ing/web shop/netpol/default-deny shop/pdb/web
