@@ -138,7 +138,8 @@ impl<T> Loadable<T> {
 }
 
 /// The detail pane's tabs.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DetailTab {
     /// `kubectl describe`.
     #[default]

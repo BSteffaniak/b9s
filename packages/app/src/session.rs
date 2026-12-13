@@ -2,7 +2,7 @@
 //!
 //! Adapted from bdag's `session.rs`. `$XDG_STATE_HOME/b9s/state.toml` holds
 //! the pane layout (`[panes]`), and per kubeconfig context the screen, the
-//! kind, its filters, the namespace and the selected row
+//! kind, its filters, the namespace, the selected row and the detail tab
 //! (`[sessions.<context>]`), the filters saved from the app (`[[filters]]`,
 //! shared by every context), plus whether the first-run tip was shown.
 //!
@@ -57,6 +57,10 @@ pub struct Session {
     /// The selected row's name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub selected: Option<String>,
+    /// The detail tab chosen (kept even where it does not apply, so a
+    /// Logs tab comes back once a pod is selected again).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<crate::state::DetailTab>,
 }
 
 /// Read the state file (empty when missing or unreadable).
@@ -99,6 +103,7 @@ impl App {
             selected: self
                 .selected_row_name()
                 .or_else(|| self.resources.restore.clone()),
+            detail: Some(self.resources.detail.tab),
         }
     }
 
@@ -143,6 +148,11 @@ impl App {
             self.resources.kind.clone_from(kind);
         }
         self.resources.restore.clone_from(&session.selected);
+        // Logs starts streaming once the restored row is selected; Shell
+        // only shows which keys open a session, never opening one itself.
+        if let Some(tab) = session.detail {
+            self.resources.detail.tab = tab;
+        }
         self.saved_session = Some(session.clone());
     }
 
@@ -211,9 +221,16 @@ mod tests {
         let mut app = App::new(launch());
         app.tab = Screen::PortForwards;
         app.namespace = Some("shop".to_owned());
+        app.resources.detail.tab = crate::state::DetailTab::Logs;
         app.save_session();
+        assert!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .contains("detail = \"logs\"")
+        );
         let app = App::new(launch());
         assert_eq!(app.tab, Screen::PortForwards);
+        assert_eq!(app.resources.detail.tab, crate::state::DetailTab::Logs);
         assert_eq!(app.namespace.as_deref(), Some("shop"));
         assert!(read(&path).tip_shown);
     }
