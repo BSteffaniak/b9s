@@ -94,9 +94,13 @@ pub struct FeedSpec {
     pub resource: ApiResource,
     /// The namespace (`None`: every namespace).
     pub namespace: Option<String>,
-    /// The graph's (or the overview's) kinds ([`Feed::Graph`] and
-    /// [`Feed::Overview`] only; `resource` is the first).
+    /// The graph's (or the overview's, or a synthetic kind's) kinds
+    /// ([`Feed::Graph`], [`Feed::Overview`] and synthetic tables only;
+    /// `resource` is the first, or the synthetic kind).
     pub graph: Vec<GraphKind>,
+    /// A synthetic kind ([`crate::synthetic`]): the table is folded from
+    /// `graph`'s kinds.
+    pub synthetic: Option<crate::synthetic::Synthetic>,
 }
 
 /// A kind the graph lists.
@@ -110,6 +114,9 @@ pub struct GraphKind {
     /// Only objects matching this field selector (the overview's Warning
     /// events).
     pub field_selector: Option<String>,
+    /// Only objects matching this label selector (Helm's storage,
+    /// `owner=helm`).
+    pub label_selector: Option<String>,
 }
 
 impl GraphKind {
@@ -123,6 +130,7 @@ impl GraphKind {
             resource,
             metadata_only,
             field_selector: None,
+            label_selector: None,
         }
     }
 }
@@ -145,6 +153,9 @@ impl FeedSpec {
                 kind.resource.group, kind.resource.plural
             );
             if let Some(selector) = &kind.field_selector {
+                let _ = write!(identity, "?{selector}");
+            }
+            if let Some(selector) = &kind.label_selector {
                 let _ = write!(identity, "?{selector}");
             }
         }
@@ -270,7 +281,7 @@ impl FeedSpec {
 /// become [`FeedUpdate`]s.
 #[must_use]
 pub fn subscribe(spec: FeedSpec) -> Subscription<Msg> {
-    if matches!(spec.feed, Feed::Graph | Feed::Overview) {
+    if matches!(spec.feed, Feed::Graph | Feed::Overview) || spec.synthetic.is_some() {
         return subscribe_graph(spec);
     }
     Subscription::new(spec.feed.key(), move |sender| async move {
@@ -292,8 +303,30 @@ fn graph_params(kind: &GraphKind, namespace: Option<&String>) -> ReflectorParams
     params.as_table = false;
     params.metadata_only = kind.metadata_only;
     params.field_selector.clone_from(&kind.field_selector);
+    params.label_selector.clone_from(&kind.label_selector);
     params.interval = INTERVAL;
     params
+}
+
+/// A synthetic kind's table from its kinds' reflectors; when none of them
+/// could be listed, why.
+fn synthetic_update(
+    spec: &FeedSpec,
+    updates: &BTreeMap<usize, ReflectorUpdate>,
+    update: &mut FeedUpdate,
+    table: Table,
+) {
+    let (kinds, hidden) = kinds_objects(spec, updates);
+    if kinds.is_empty() && !hidden.is_empty() {
+        update.status = FeedStatus::Failed(
+            hidden
+                .iter()
+                .map(|h| format!("{}: {}", h.plural, h.reason))
+                .collect::<Vec<_>>()
+                .join(", "),
+        );
+    }
+    update.snapshot = Some(Snapshot::Table(table));
 }
 
 /// Why a kind is left out of the graph, if its reflector says so: the
@@ -442,7 +475,18 @@ fn subscribe_graph(spec: FeedSpec) -> Subscription<Msg> {
                 }
             }
             let mut update = graph_update(&spec, &updates, None);
-            if spec.feed == Feed::Overview {
+            if let Some(kind) = spec.synthetic {
+                let (kinds, _) = kinds_objects(&spec, &updates);
+                let now = Timestamp::now();
+                let Ok(table) = switchy_async::task::spawn_blocking(move || {
+                    crate::synthetic::table(kind, &kinds, now)
+                })
+                .await
+                else {
+                    return;
+                };
+                synthetic_update(&spec, &updates, &mut update, table);
+            } else if spec.feed == Feed::Overview {
                 let (kinds, hidden) = kinds_objects(&spec, &updates);
                 let Ok(summary) = switchy_async::task::spawn_blocking(move || {
                     crate::overview::summarize(&kinds, hidden)
@@ -489,6 +533,13 @@ pub async fn first_graph(spec: &FeedSpec) -> FeedUpdate {
                 break;
             }
         }
+    }
+    if let Some(kind) = spec.synthetic {
+        let (kinds, _) = kinds_objects(spec, &updates);
+        let mut update = graph_update(spec, &updates, None);
+        let table = crate::synthetic::table(kind, &kinds, Timestamp::now());
+        synthetic_update(spec, &updates, &mut update, table);
+        return update;
     }
     if spec.feed == Feed::Overview {
         let (kinds, hidden) = kinds_objects(spec, &updates);

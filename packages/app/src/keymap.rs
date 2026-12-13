@@ -78,6 +78,14 @@
 //!   delete's propagation, `alt+g` its grace period, `alt+f` toggles force
 //!   (a delete's or a drain's), `alt+e` a drain's emptyDir data, and the
 //!   arrows and page keys scroll a long list.
+//! * Helm releases (`:helm`): `d` shows the Summary, `alt+h` the
+//!   History, `v` the Values (`alt+v` computed), `M` the Manifest, `D` a
+//!   Diff between revisions (`alt+m` manifest or values, `alt+b` another
+//!   revision); `X` uninstalls and `alt+r` rolls back (both previewed and
+//!   confirmed like any write).
+//! * RBAC: `alt+w` who can, `alt+c` what can (a subject), `alt+i` can I
+//!   (asks the server); `:rbac` lists every rule. `A` applies a manifest
+//!   file or directory (`:apply <path>`).
 //! * `r` refreshes now, and retries after an error.
 //! * `V` switches between the table and the graph. In the graph, as in
 //!   bdag: `hjkl` move to the nearest object, `HJKL` pan, `+`/`-` zoom,
@@ -362,6 +370,10 @@ actions! {
     SavedFilters => Global, "saved-filters", "saved filters", "Apply a saved filter (or save, or delete)", "favorites bookmarks stars", true, ["alt+f"];
     AllNamespaces => Global, "all-namespaces", "all namespaces", "Show every namespace", "ns scope cluster", true, ["0"];
     CommandOutput => Global, "command-output", "output", "Show the last command's output (your commands run in the background)", "plugin user command stdout result", true, ["alt+u"];
+    WhoCan => Global, "who-can", "who can", "Who can: the subjects RBAC lets do something (verb resource [-n ns])", "rbac access permissions authorization kubectl auth who-can", true, ["alt+w"];
+    WhatCan => Global, "what-can", "what can", "What can a user, group or `ServiceAccount` do (RBAC)", "rbac access permissions subject rules", true, ["alt+c"];
+    CanI => Global, "can-i", "can I", "Can I: ask the server what you may do (kubectl auth can-i)", "rbac access permissions self review authorization", true, ["alt+i"];
+    Apply => Global, "apply", "apply", "Apply a manifest file or directory (server-side apply as b9s)", "kubectl apply manifest yaml create update", true, ["shift+a"];
 
     // Navigation
     Up => Navigation, "up", "up", "Move up", "", false, ["k", "up"];
@@ -406,6 +418,15 @@ actions! {
     Drain => Resources, "drain", "drain", "Drain the node: cordon it and evict its pods", "node evict maintenance kubectl drain", true, ["alt+d"];
     Evict => Resources, "evict", "evict", "Evict the pod (its disruption budgets allowing)", "pod eviction pdb", true, ["alt+e"];
     RevealSecret => Resources, "reveal", "reveal", "Show the Secret's values for 60 s (this Secret only)", "decode secret base64 show unmask", true, ["x"];
+    HelmHistory => Resources, "helm-history", "history", "Show the Helm release's revisions", "helm history revisions releases", true, ["alt+h"];
+    HelmValues => Resources, "helm-values", "values", "Show the Helm release's values", "helm get values config", true, ["v"];
+    HelmManifest => Resources, "helm-manifest", "manifest", "Show the Helm release's manifest", "helm get manifest yaml rendered", true, ["shift+m"];
+    HelmDiff => Resources, "helm-diff", "diff", "Diff two revisions of the Helm release", "helm diff compare revisions changes", true, ["shift+d"];
+    HelmComputedValues => Resources, "helm-computed-values", "computed", "Values: the user's, or every value (computed with the chart's defaults)", "helm get values --all defaults", true, ["alt+v"];
+    HelmDiffValues => Resources, "helm-diff-values", "diff values", "Diff: the manifests, or the values", "helm diff values manifest", true, ["alt+m"];
+    HelmDiffRevision => Resources, "helm-diff-revision", "compare with", "Diff: choose the revision to compare the latest with", "helm diff revision base", true, ["alt+b"];
+    HelmUninstall => Resources, "helm-uninstall", "uninstall", "Uninstall the Helm release (what it manages, then its history)", "helm uninstall delete release remove", true, ["shift+x"];
+    HelmRollback => Resources, "helm-rollback", "rollback", "Roll the Helm release back to an earlier revision", "helm rollback revert undo revision", true, ["alt+r"];
 
     // Graph
     GraphLeft => Graph, "left", "move", "Move to the nearest object to the left", "", false, ["h", "left"];
@@ -436,7 +457,7 @@ actions! {
     // Logs
     LogsFollow => Logs, "follow", "follow", "Follow new lines (scrolling up pauses)", "autoscroll tail live", true, ["f"];
     LogsWrap => Logs, "wrap", "wrap", "Long lines: cut, wrapped at words, wrapped at the edge (cycles)", "line wrap soft hard truncate", true, ["w"];
-    LogsRaw => Logs, "raw", "raw", "Show JSON and logfmt lines as written, or compact", "json logfmt structured original", true, ["v"];
+    LogsRaw => Logs, "raw", "raw", "Show JSON, logfmt and klog lines as written, or compact", "json logfmt klog structured original", true, ["v"];
     LogsExpand => Logs, "expand", "expand", "Expand the line into its fields (again: fold it)", "fields json pretty details", true, ["enter"];
     LogsNextProblem => Logs, "next-problem", "next error", "The next warning or error", "level error warn jump", true, ["}"];
     LogsPreviousProblem => Logs, "previous-problem", "previous error", "The previous warning or error", "level error warn jump", true, ["{"];

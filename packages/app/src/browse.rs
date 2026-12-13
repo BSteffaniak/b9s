@@ -369,6 +369,7 @@ impl App {
         self.cluster.client = Some(connected.client);
         self.cluster.version = Some(connected.version);
         self.cluster.resources = connected.resources;
+        crate::synthetic::add(&mut self.cluster.resources);
         self.cluster.reach = Reach::Live;
         self.resolve_kind();
         self.sync_feeds().merge(Update::redraw())
@@ -462,13 +463,19 @@ impl App {
             resource,
             namespace,
             graph: Vec::new(),
+            synthetic: None,
         };
         let none = BTreeMap::new();
         let mut out = Vec::new();
         if self.tab == Screen::Resources
             && let Some(resource) = self.resources.resource.clone()
         {
-            out.push(spec(Feed::Table, resource, self.namespace.clone()));
+            let mut table = spec(Feed::Table, resource.clone(), self.namespace.clone());
+            if let Some(kind) = crate::synthetic::of(&resource) {
+                table.synthetic = Some(kind);
+                table.graph = crate::synthetic::kinds(kind, &self.cluster.resources);
+            }
+            out.push(table);
         }
         if let Some(namespaces) = self.cluster.find("namespaces", &none) {
             out.push(spec(Feed::Namespaces, namespaces.clone(), None));
@@ -643,6 +650,7 @@ impl App {
                 self.resources.status = Some(update.status);
                 if let Some(Snapshot::Table(table)) = update.snapshot {
                     self.resources.table = Some(table);
+                    self.fill_release_cells();
                     self.resources.facts.table += 1;
                     self.resources.fetched = Some(update.at);
                     self.prune_marks();
@@ -1085,7 +1093,14 @@ impl App {
                 .columns()
                 .into_iter()
                 .find(|c| self.column_name(*c) == sort.column);
-            let age = sort.column.eq_ignore_ascii_case("Age");
+            // A Helm release's Updated is its latest revision's time.
+            let age = sort.column.eq_ignore_ascii_case("Age")
+                || (sort.column == "Updated"
+                    && self
+                        .resources
+                        .resource
+                        .as_ref()
+                        .is_some_and(b9s_kube::models::helm::is_release));
             if let Some(column) = column {
                 // Each row's key once (not two cells per comparison).
                 let rows = &table.rows;
@@ -1260,9 +1275,17 @@ impl App {
             .as_ref()
             .and_then(|t| t.column_index("Name"));
         let name = row_name(row, name_column);
+        let mut resource = self.resources.resource.clone()?;
+        // An `:rbac` row's detail is its role.
+        if crate::rbac_ui::is_rules(&resource) {
+            resource = row
+                .object
+                .as_ref()
+                .and_then(|o| crate::rbac_ui::role_resource(&self.cluster.resources, o))?;
+        }
         Some(DetailTarget {
             key: row_key(row, name_column),
-            resource: self.resources.resource.clone()?,
+            resource,
             namespace: row.namespace().map(str::to_owned),
             uid: row.object.as_ref().and_then(Object::uid).map(str::to_owned),
             title: name.clone(),
@@ -1295,7 +1318,14 @@ impl App {
         detail.object = Loadable::Loading;
         detail.yaml.clear();
         detail.events = Loadable::Idle;
+        detail.release = Loadable::Idle;
         detail.scroll = 0;
+        if b9s_kube::models::helm::is_release(&target.resource) {
+            let Some((key, release)) = self.release_target() else {
+                return Update::none();
+            };
+            return self.fetch_release(key, release, crate::helm::Purpose::Detail);
+        }
         let mut update = self.fetch_object(&target).merge(self.follow_logs_soon());
         if self.resources.detail.tab == DetailTab::Events {
             update = update.merge(self.fetch_object_events());
@@ -1396,6 +1426,12 @@ impl App {
     #[must_use]
     pub fn detail_tabs(&self) -> Vec<DetailTab> {
         let resource = self.detail_target().map(|t| t.resource);
+        if resource
+            .as_ref()
+            .is_some_and(b9s_kube::models::helm::is_release)
+        {
+            return DetailTab::RELEASE.to_vec();
+        }
         DetailTab::ALL
             .into_iter()
             .filter(|tab| match tab {
@@ -1411,7 +1447,7 @@ impl App {
     #[must_use]
     pub fn detail_tab(&self) -> DetailTab {
         let tab = self.resources.detail.tab;
-        if matches!(tab, DetailTab::Logs | DetailTab::Shell) && !self.detail_tabs().contains(&tab) {
+        if tab != DetailTab::Describe && !self.detail_tabs().contains(&tab) {
             DetailTab::Describe
         } else {
             tab

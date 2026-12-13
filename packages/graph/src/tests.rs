@@ -8,7 +8,7 @@ use serde_json::json;
 #[path = "../tests/fixture/mod.rs"]
 mod fixture;
 
-use fixture::{crash_looping, object, running, shop};
+use fixture::{crash_looping, gateway_and_helm, object, running, shop};
 
 use crate::{
     Cluster, Direction, EdgeKind, Health, LayoutOptions, NodeIndex, NodeKey, ResourceGraph,
@@ -292,6 +292,74 @@ fn ingresses_route_to_services() {
         edges(&g, "HTTPRoute", "api", Direction::Upstream),
         ["routes gtw/public"]
     );
+}
+
+#[test]
+fn gateway_api_routes_from_classes_to_services() {
+    let g = ResourceGraph::new(gateway_and_helm());
+    assert_eq!(
+        edges(&g, "GatewayClass", "public-lb", Direction::Downstream),
+        ["routes gtw/public"]
+    );
+    assert_eq!(
+        edges(&g, "Gateway", "public", Direction::Downstream),
+        [
+            "routes grpcroute/api",
+            "routes httproute/web",
+            "routes tcproute/db",
+            "routes tlsroute/tls"
+        ]
+    );
+    assert_eq!(
+        edges(&g, "GRPCRoute", "api", Direction::Downstream),
+        ["routes svc/api"]
+    );
+    assert_eq!(
+        edges(&g, "TCPRoute", "db", Direction::Downstream),
+        ["routes svc/db"]
+    );
+    assert_eq!(
+        edges(&g, "TLSRoute", "tls", Direction::Downstream),
+        ["routes svc/web"]
+    );
+    // Lineage reaches from the class to the Services.
+    assert_eq!(
+        pick(&g, "gatewayclass/public-lb+"),
+        [
+            "gatewayclass/public-lb",
+            "grpcroute/api",
+            "gtw/public",
+            "httproute/web",
+            "svc/api",
+            "svc/db",
+            "svc/web",
+            "tcproute/db",
+            "tlsroute/tls"
+        ]
+    );
+}
+
+#[test]
+fn helm_releases_own_what_they_manage() {
+    let g = ResourceGraph::new(gateway_and_helm());
+    let release = at(&g, "Release", "web");
+    let node = g.node(release);
+    assert_eq!(node.key.group_kind.group, "helm.sh");
+    assert_eq!(node.label(), "helm/web");
+    assert_eq!(node.health, Health::Ok);
+    assert_eq!(node.status_text, "deployed (v2)");
+    assert_eq!(
+        edges(&g, "Release", "web", Direction::Downstream),
+        [
+            "owns deploy/web",
+            "owns svc/web",
+            "uses secret/sh.helm.release.v1.web.v1",
+            "uses secret/sh.helm.release.v1.web.v2"
+        ]
+    );
+    assert_eq!(pick(&g, "kind:helm"), ["helm/web"]);
+    // Only the release's storage makes a release node: none in `shop()`.
+    assert!(graph().find("Release", Some("shop"), "web").is_none());
 }
 
 #[test]

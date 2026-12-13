@@ -132,6 +132,14 @@ impl App {
             Msg::Edited { session, result } => self.on_edited(*session, result),
             Msg::CommandFinished(finished) => self.command_finished(&finished),
             Msg::Metrics(update) => self.on_metrics(*update),
+            Msg::Release {
+                key,
+                purpose,
+                result,
+            } => self.on_release(&key, purpose, result),
+            Msg::Rbac { question, result } => self.on_rbac(&question, result),
+            Msg::CanI { asked, result } => self.on_can_i(&asked, *result),
+            Msg::ApplyLoaded { path, result } => self.on_apply_loaded(&path, result),
         }
     }
 

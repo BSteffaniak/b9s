@@ -512,6 +512,7 @@ impl App {
                     resource: resource.clone(),
                     metadata_only: false,
                     field_selector: None,
+                    label_selector: None,
                 };
                 if *plural == "events" {
                     kind.field_selector = Some("type=Warning".to_owned());

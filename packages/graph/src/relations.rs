@@ -143,6 +143,12 @@ impl Found<'_> {
                 self.push(from, i, EdgeKind::Owns);
             }
         }
+        // A Helm release owns what it manages (label and annotations only).
+        if let Some((release_ns, release)) = b9s_kube_models::helm::managed_by(&node.object)
+            && let Some(from) = graph.find(b9s_kube_models::helm::KIND, Some(&release_ns), &release)
+        {
+            self.push(from, i, EdgeKind::Owns);
+        }
         let kind = node.kind();
         if let Some(pointer) =
             template_spec_pointer(kind).or_else(|| (kind == "Pod").then_some("/spec"))
@@ -201,6 +207,16 @@ impl Found<'_> {
                 {
                     self.push(i, to, EdgeKind::Uses);
                 }
+            }
+            "Gateway" => {
+                if let Some(from) =
+                    self.find("GatewayClass", None, text(value, "/spec/gatewayClassName"))
+                {
+                    self.push(from, i, EdgeKind::Routes);
+                }
+            }
+            "Release" if node.key.group_kind.group == b9s_kube_models::helm::GROUP => {
+                self.release_storage(i);
             }
             _ if ROUTE_KINDS.contains(&kind) => self.route(i),
             _ => {}
@@ -268,6 +284,24 @@ impl Found<'_> {
             if let Some(to) = self.find("Secret", ns, text(tls, "/secretName")) {
                 self.push(i, to, EdgeKind::Uses);
             }
+        }
+    }
+
+    /// A Helm release uses the Secrets (or `ConfigMaps`) that store its
+    /// revisions.
+    fn release_storage(&mut self, i: NodeIndex) {
+        let node = self.graph.node(i);
+        let ns = node.namespace();
+        let storage: Vec<NodeIndex> = items(node.object.pointer("/status/revisions"))
+            .iter()
+            .filter_map(|r| text(r, "/storage"))
+            .filter_map(|name| {
+                self.find("Secret", ns, Some(name))
+                    .or_else(|| self.find("ConfigMap", ns, Some(name)))
+            })
+            .collect();
+        for to in storage {
+            self.push(i, to, EdgeKind::Uses);
         }
     }
 

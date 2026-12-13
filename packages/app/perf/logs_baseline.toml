@@ -11,9 +11,9 @@
 # Rewrite with B9S_UPDATE_PERF=1 after an intended change.
 
 [output]
-frame_following_painted_cells     = 4469
-frame_only_matching_painted_cells = 4781
-frame_query_painted_cells         = 4510
+frame_following_painted_cells     = 4453
+frame_only_matching_painted_cells = 4731
+frame_query_painted_cells         = 4494
 lines                             = 50000
 matches                           = 10000
 scrolled_to                       = 49005
@@ -22,21 +22,21 @@ warnings_and_errors               = 10000
 [work.debug]
 arrival_allocations             = 630370
 arrival_bytes                   = 47429903
-frame_following_allocations     = 4468
-frame_following_bytes           = 805127
-frame_only_matching_allocations = 5774
-frame_only_matching_bytes       = 957609
-frame_query_allocations         = 4730
-frame_query_bytes               = 833026
+frame_following_allocations     = 4617
+frame_following_bytes           = 821161
+frame_only_matching_allocations = 6387
+frame_only_matching_bytes       = 1014136
+frame_query_allocations         = 4911
+frame_query_bytes               = 842710
 query_typing_allocations        = 1441
 query_typing_bytes              = 6059925
-scrolling_allocations           = 124949
-scrolling_bytes                 = 22231041
+scrolling_allocations           = 130477
+scrolling_bytes                 = 22595563
 
 [timing.debug]
-arrival             = 385.85
-frame_following     = 5.92
-frame_only_matching = 7.41
-frame_query         = 6.85
-query_typing        = 354.74
-scrolling           = 175.27
+arrival             = 264.28
+frame_following     = 5.1
+frame_only_matching = 5.49
+frame_query         = 5.29
+query_typing        = 239.27
+scrolling           = 121.37

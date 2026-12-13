@@ -190,6 +190,11 @@ pub fn summarize(object: &Object) -> Summary {
         | "Ingress"
         | "HTTPRoute"
         | "GRPCRoute"
+        | "TCPRoute"
+        | "TLSRoute"
+        | "UDPRoute"
+        | "Gateway"
+        | "GatewayClass"
         | "EndpointSlice"
         | "Endpoints"
         | "LimitRange"
@@ -202,8 +207,26 @@ pub fn summarize(object: &Object) -> Summary {
             }
         }
         "HorizontalPodAutoscaler" => hpa(object),
+        "Release" => release(object),
         _ => conditions(object),
     }
+}
+
+/// A Helm release (b9s's synthetic object): its latest revision's status.
+fn release(object: &Object) -> Summary {
+    let status = object.str_at("/status/status").unwrap_or_default();
+    let health = match status {
+        "deployed" => Health::Ok,
+        "failed" => Health::Failed,
+        "superseded" | "uninstalled" => Health::Warning,
+        s if b9s_kube_models::helm::status::in_progress(s) => Health::Progressing,
+        _ => Health::Unknown,
+    };
+    let revision = object
+        .pointer("/status/revision")
+        .and_then(Value::as_u64)
+        .map_or_else(String::new, |r| format!(" (v{r})"));
+    Summary::new(health, format!("{status}{revision}"))
 }
 
 fn pod(object: &Object) -> Summary {

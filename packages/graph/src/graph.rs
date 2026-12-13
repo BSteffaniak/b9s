@@ -168,16 +168,17 @@ impl Node {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum EdgeKind {
     /// `ownerReferences`: Deployment → `ReplicaSet` → Pod, `CronJob` → Job →
-    /// Pod, any owner of any kind.
+    /// Pod, any owner of any kind; a Helm release → what it manages.
     Owns,
     /// A selector: Service, `PodDisruptionBudget`, `NetworkPolicy` → Pod;
     /// `HorizontalPodAutoscaler` → its scale target.
     Selects,
-    /// Traffic: Ingress → Service, Gateway → route → Service.
+    /// Traffic: Ingress → Service, `GatewayClass` → Gateway → route →
+    /// Service.
     Routes,
     /// Pod (or a workload's Pod template) → `ConfigMap`, Secret, PVC,
     /// `ServiceAccount`; Ingress → its TLS Secrets; `StatefulSet` → its claims;
-    /// PVC → PV → `StorageClass`.
+    /// PVC → PV → `StorageClass`; a Helm release → its storage Secrets.
     Uses,
     /// Pod → Node.
     RunsOn,
@@ -243,7 +244,14 @@ impl ResourceGraph {
     /// Index `objects` (sorted by key; a repeated key keeps the first),
     /// derive their edges, zones and health.
     #[must_use]
+    ///
+    /// Helm releases stored among the Secrets and `ConfigMaps` (their
+    /// metadata is enough) are added as synthetic `helm.sh` Release nodes
+    /// ([`b9s_kube_models::helm`]) that own what they manage.
     pub fn new(objects: impl IntoIterator<Item = Object>) -> Self {
+        let mut objects: Vec<Object> = objects.into_iter().collect();
+        let releases = b9s_kube_models::helm::release_objects(&objects);
+        objects.extend(releases);
         let mut keyed: Vec<(NodeKey, Object)> =
             objects.into_iter().map(|o| (NodeKey::of(&o), o)).collect();
         keyed.sort_by(|a, b| a.0.cmp(&b.0));

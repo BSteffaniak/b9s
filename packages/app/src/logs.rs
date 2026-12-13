@@ -929,6 +929,10 @@ pub enum ChoicePurpose {
         /// The containers and their images, by row.
         containers: Vec<(String, String)>,
     },
+    /// The revision to roll a Helm release back to, by row.
+    HelmRollback(Vec<u32>),
+    /// The revision to diff a Helm release's latest with, by row.
+    HelmDiff(Vec<u32>),
 }
 
 /// A menu of choices (containers, presets).
@@ -1441,6 +1445,12 @@ impl App {
                 Some((container, image)) => self.prompt_image(targets, container, &image),
                 None => Update::redraw(),
             },
+            ChoicePurpose::HelmRollback(revisions) => revisions
+                .get(index)
+                .map_or_else(Update::redraw, |revision| self.rollback_to(*revision)),
+            ChoicePurpose::HelmDiff(revisions) => revisions
+                .get(index)
+                .map_or_else(Update::redraw, |revision| self.diff_release_with(*revision)),
         }
     }
 

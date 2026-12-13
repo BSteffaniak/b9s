@@ -42,6 +42,7 @@ bmux_arrange            = { version = "0.0.1-alpha.4", default-features = false,
 bmux_clipboard          = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_color              = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_config_composition = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_deflate            = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_keyboard           = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_syntax_render      = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_tui                = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }

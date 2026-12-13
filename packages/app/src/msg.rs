@@ -132,4 +132,34 @@ pub enum Msg {
     CommandFinished(Box<crate::usercmd::Finished>),
     /// Metrics were polled.
     Metrics(Box<crate::metrics::MetricsUpdate>),
+    /// A Helm release's revisions, decoded (keyed by the detail's key).
+    Release {
+        /// Which release.
+        key: String,
+        /// What it was fetched for.
+        purpose: crate::helm::Purpose,
+        /// It, or why not.
+        result: Result<Box<crate::helm::ReleaseDetail>, String>,
+    },
+    /// Roles and bindings arrived for an RBAC question.
+    Rbac {
+        /// The question.
+        question: Box<crate::rbac_ui::Question>,
+        /// Every role and binding, or why not.
+        result: Result<Vec<Object>, String>,
+    },
+    /// The server answered "can I".
+    CanI {
+        /// What was asked.
+        asked: String,
+        /// The access review and the rules review, or why not.
+        result: Box<Result<(serde_json::Value, Option<serde_json::Value>), String>>,
+    },
+    /// Manifests to apply were read and planned.
+    ApplyLoaded {
+        /// What was asked for.
+        path: String,
+        /// The objects, or why not.
+        result: Result<Vec<crate::writes::Target>, String>,
+    },
 }

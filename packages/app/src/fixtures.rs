@@ -44,7 +44,7 @@ users:
     Client::from_kubeconfig(&config, context).expect("client")
 }
 
-fn resource(
+pub fn resource(
     group: &str,
     kind: &str,
     plural: &str,

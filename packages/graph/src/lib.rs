@@ -29,12 +29,15 @@
 //!   | `not`, `!term`, `and` (or a space), `or` | in that order of precedence |
 //! * [`layout()`] lays a subset out through [`bmux_arrange`], zoned by
 //!   namespace and app, with folding.
+//! * [`rbac`] evaluates RBAC: rules and who they are granted to, who can
+//!   do something, what a subject can do.
 //! * [`fuzzy_score`] ranks palette matches.
 
 mod graph;
 pub mod health;
 pub mod kinds;
 pub mod layout;
+pub mod rbac;
 pub mod relations;
 mod selection;
 pub mod selector;

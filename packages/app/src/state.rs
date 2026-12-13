@@ -153,6 +153,14 @@ pub enum DetailTab {
     Logs,
     /// The shell sessions in the pod.
     Shell,
+    /// A Helm release's revisions.
+    History,
+    /// A Helm release's values (the user's, or computed).
+    Values,
+    /// A Helm release's manifest.
+    Manifest,
+    /// A diff between two revisions of a Helm release.
+    Diff,
 }
 
 impl DetailTab {
@@ -166,6 +174,15 @@ impl DetailTab {
         Self::Shell,
     ];
 
+    /// A Helm release's tabs, in order (Describe is its Summary).
+    pub const RELEASE: [Self; 5] = [
+        Self::Describe,
+        Self::History,
+        Self::Values,
+        Self::Manifest,
+        Self::Diff,
+    ];
+
     /// Its label.
     #[must_use]
     pub const fn label(self) -> &'static str {
@@ -175,6 +192,10 @@ impl DetailTab {
             Self::Events => "Events",
             Self::Logs => "Logs",
             Self::Shell => "Shell",
+            Self::History => "History",
+            Self::Values => "Values",
+            Self::Manifest => "Manifest",
+            Self::Diff => "Diff",
         }
     }
 
@@ -188,6 +209,10 @@ impl DetailTab {
             Self::Events => crate::keymap::Action::ObjectEvents,
             Self::Logs => crate::keymap::Action::Logs,
             Self::Shell => crate::keymap::Action::Shell,
+            Self::History => crate::keymap::Action::HelmHistory,
+            Self::Values => crate::keymap::Action::HelmValues,
+            Self::Manifest => crate::keymap::Action::HelmManifest,
+            Self::Diff => crate::keymap::Action::HelmDiff,
         }
     }
 }
@@ -207,6 +232,9 @@ pub struct Detail {
     pub yaml: Vec<String>,
     /// Its events, newest first.
     pub events: Loadable<Vec<b9s_kube::models::Object>>,
+    /// A Helm release's revisions, decoded (memory only, dropped when the
+    /// selection moves).
+    pub release: Loadable<crate::helm::ReleaseDetail>,
 }
 
 /// How a table is sorted.
@@ -282,6 +310,10 @@ pub struct ResourcesState {
     /// measured for (visible rows' generation, metrics' sequence, the
     /// columns), so a frame measures only the rows in view.
     pub natural: Option<NaturalWidths>,
+    /// Helm releases' chart and app version by `(namespace, name,
+    /// revision)`, from the releases decoded this session (the `:helm`
+    /// table's Chart and App Version; nothing else of a release is kept).
+    pub charts: std::collections::BTreeMap<(String, String, u32), (String, String)>,
 }
 
 /// The natural widths cache: what they were measured for, and the widths.
@@ -315,6 +347,7 @@ impl Default for ResourcesState {
             usage: Vec::new(),
             facts: crate::browse::FactsCache::default(),
             natural: None,
+            charts: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -378,6 +411,8 @@ pub enum PaletteTarget {
     Namespace(Option<String>),
     /// Go to an object in the graph.
     Node(b9s_graph::NodeKey),
+    /// Apply the manifests at a path.
+    Apply(String),
     /// Apply a saved filter.
     Favorite {
         /// Which filter.

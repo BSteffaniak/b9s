@@ -4,7 +4,7 @@
 ╭ ≡ web-7d9f-abcde · paused · tail 1000 · E 3 · W 1 ──────────────────────────────────────────────────────────┤ ▾ ⤡ × ├╮
 │ d Describe  Y YAML  E Events  l Logs  s Shell                                                                        │
 │                                                                                                                      │
-│ INF I1213 hh:mm:ss.123456       1 server.go:42] Starting server on :8080                                             │
+│ INF 12-13 hh:mm:ss.123456 Starting server on :8080 server.go:42                                                      │
 │ INF yyyy-mm-ddThh:mm:ssZ request served route=/api/cart status=200 ms=12                                             │
 │ WRN yyyy-mm-ddThh:mm:ssZ slow query table=orders ms=812                                                              │
 │ ERR yyyy-mm-ddThh:mm:ssZ payment failed route=/api/pay status=504 error="upstream timeout after 30s while calling    │
@@ -12,8 +12,8 @@
 │     ctx={"cart":["sku-1","sku-2"],"user":"u-42"}                                                                     │
 │     plain line written by a script, with no format at all                                                            │
 │     OK cache warmed in 120ms                                                                                         │
-│ ERR E1213 hh:mm:ss.000001       1 reflector.go:150] watch of *v1.Pod ended with: an error on the server ("unable to  │
-│     decode an event from the watch stream: context canceled") has prevented the request from succeeding              │
+│ ERR 12-13 hh:mm:ss.000001 watch of *v1.Pod ended with: an error on the server ("unable to decode an event from the   │
+│     watch stream: context canceled") has prevented the request from succeeding reflector.go:150                      │
 │ DBG cache hit key=cart:u-42                                                                                          │
 │ FTL out of memory pid=7                                                                                              │
 │                                                                                                                      │

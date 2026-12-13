@@ -18,7 +18,8 @@ cards, folding and lineage.
   their name typed.
 - In-house: no Kubernetes client library, no YAML library, no tokio.
 
-Not in scope: k9s's benchmark (`hey`) and popeye.
+Not in scope: k9s's benchmark (`hey`) and popeye; building kustomizations
+(`b9s apply` reads plain manifests).
 
 ## Reaching the cluster
 
@@ -77,7 +78,9 @@ derives edges: *owns* (`ownerReferences`, so operators and CRDs work with no
 extra code), *selects* (Service, PDB, NetworkPolicy → Pods; HPA → target),
 *routes* (Ingress → Service), *uses* (Pod → ConfigMap, Secret, PVC,
 ServiceAccount; PVC → PV → StorageClass) and optionally *runs on* (Pod →
-Node). Zones are namespace / app (`app.kubernetes.io/name`, else the top
+Node), with Gateway API routes (GatewayClass → Gateway → routes →
+Services) where their CRDs are served, and Helm releases owning what they
+manage. Zones are namespace / app (`app.kubernetes.io/name`, else the top
 owner), laid out by `bmux_arrange` and drawn by the bmux plane, as in bdag.
 
 ## Configuration
@@ -169,6 +172,38 @@ writes and shells with a toast saying why. Rollouts and jobs a write starts
 are followed until they finish (counted in the header), with a desktop
 notification when the terminal is in the background.
 
+**Helm.** `:helm` is a synthetic kind: a reflector on Helm's storage
+(Secrets of type `helm.sh/release.v1`, or ConfigMaps, labelled
+`owner=helm`) as metadata only, grouped by release, latest revision
+first; nothing is decoded to list. Opening a release decodes its
+revisions in memory (base64, gzip through `bmux_deflate`, JSON), never
+persisted or logged: Summary, History, Values (user or computed), Manifest
+and a Diff between revisions. Uninstall deletes the manifest's objects
+(`resource-policy: keep` excepted), then the storage. Rollback follows
+`helm rollback`'s bookkeeping: a `pending-rollback` revision recorded,
+the chosen manifest server-side applied with force (each object's diff
+previewed), objects only the current revision had deleted, then the old
+revisions `superseded` and the new one `deployed` (`failed` on error);
+hooks are not run. The graph adds a Release node per release found among
+the Secrets and ConfigMaps it lists, owning what carries Helm's label and
+annotations.
+
+**RBAC.** `:rbac` flattens Roles and ClusterRoles into rules with the
+bindings and subjects that grant them. Who can / what can evaluate the
+four RBAC kinds in-house (`b9s_graph::rbac`: wildcards, subresources,
+resource names, binding scopes, ServiceAccount groups, aggregated roles as
+materialized). Can I asks the server (`SelfSubjectAccessReview`,
+`SelfSubjectRulesReview`); reviews store nothing, so they need no
+confirmation.
+
+**Apply.** `:apply <path>` and `b9s apply <path> [--dry-run]`: files or a
+directory's `.yaml`/`.yml`/`.json` (multi-document, `List`s flattened),
+each object's resource from discovery, server-side apply as `b9s`
+(`force=false`). The preview is the dry run: create, configure with the
+diff against the live object, or unchanged; conflicts name the managers
+and fields and offer force. The CLI follows the same guards
+(`--read-only`, `--confirm-context` for protected contexts).
+
 **Overview.** Tab `4` (the first three keep their keys): the context and
 namespace at a glance from one feed of reflectors (nodes, pods,
 deployments, statefulsets, daemonsets, jobs, claims, Warning events by
@@ -228,5 +263,10 @@ pane, as shells have) is later.
 5. ✓ Logs, shell, port-forward.
 6. ✓ Writes and protected contexts.
 7. ✓ Overview and metrics, user commands, performance baseline.
-8. Later: the bcode assistant; a shared app shell extracted from bdag and
+8. ✓ Parity: Helm releases (list, detail, diff, uninstall, rollback),
+   RBAC (`:rbac`, who can, what can, can I), apply (`:apply`, `b9s
+   apply`), the Gateway API in the graph, CronJob logs, compact klog, and
+   packaging (the flake's package and app, release binaries).
+9. Later: Helm hooks on rollback and uninstall; kustomize; the bcode
+   assistant; a shared app shell extracted from bdag and
    b9s; your commands in a terminal pane (`mode = "pane"`).

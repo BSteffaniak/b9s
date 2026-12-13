@@ -29,8 +29,8 @@
 │           │  alt+d        Drain the node: cordon it and evict its pods                                   │           │
 │           │  alt+e        Evict the pod (its disruption budgets allowing)                                │           │
 │           │  x            Show the Secret's values for 60 s (this Secret only)                           │           │
-│           │                                                                                              │           │
-│           │   j  scroll   ^D  page   q  close                                                     82/227 │           │
+│           │  alt+h        Show the Helm release's revisions                                              │           │
+│           │   j  scroll   ^D  page   q  close                                                     86/240 │           │
 ╰───────────╰──────────────────────────────────────────────────────────────────────────────────────────────╯───────────╯
  staging · shop                                                                                             theme vault
 

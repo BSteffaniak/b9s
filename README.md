@@ -16,11 +16,31 @@ b9s get pods -A           # the server's columns, scriptable
 
 ## Install
 
+With Nix (the flake's `packages.default` and `apps.default`):
+
 ```
 nix run github:BSteffaniak/b9s                  # try it without installing
-nix profile install github:BSteffaniak/b9s      # install with Nix
-cargo install --path packages/b9s               # from a checkout (inside `nix develop`)
+nix run github:BSteffaniak/b9s -- --help        # arguments after --
+nix profile install github:BSteffaniak/b9s      # install it
 ```
+
+From a release: each `v*` tag publishes `b9s-<tag>-<target>.tar.gz` (with a
+`.sha256` beside it, and `SHA256SUMS`) for `aarch64-apple-darwin`,
+`x86_64-unknown-linux-gnu` and `aarch64-unknown-linux-gnu` (glibc 2.35 or
+newer):
+
+```sh
+TAG=v0.1.0 TARGET=x86_64-unknown-linux-gnu
+curl -LO "https://github.com/BSteffaniak/b9s/releases/download/$TAG/b9s-$TAG-$TARGET.tar.gz"
+curl -LO "https://github.com/BSteffaniak/b9s/releases/download/$TAG/b9s-$TAG-$TARGET.tar.gz.sha256"
+shasum -a 256 -c "b9s-$TAG-$TARGET.tar.gz.sha256"
+tar -xzf "b9s-$TAG-$TARGET.tar.gz"
+install -m 755 "b9s-$TAG-$TARGET/b9s" ~/.local/bin/
+```
+
+The binaries are not signed: on macOS, `xattr -d com.apple.quarantine b9s`
+once. From a checkout, inside `nix develop`: `cargo install --path
+packages/b9s`.
 
 ## Configuration
 
@@ -212,8 +232,11 @@ only); kinds the server forbids are left out and named, and without
 **The graph.** `V` on any table swaps it for a graph of what the scope and
 filter select: what owns, selects, routes to and uses what (owner
 references, Service, PDB, NetworkPolicy and HPA selectors, Ingress and
-Gateway routes, ConfigMaps, Secrets, claims and accounts a pod uses), laid
-out by app within each namespace. The filter box reads as a selection:
+Gateway API routes, ConfigMaps, Secrets, claims and accounts a pod uses, and
+Helm releases owning what they manage), laid out by app within each
+namespace. Where the Gateway API's CRDs are installed, a GatewayClass routes
+to its Gateways, a Gateway to the HTTP, gRPC, TCP, TLS and UDP routes whose
+`parentRefs` name it, and each route to its backend Services. The filter box reads as a selection:
 empty, it shows the table's kind and everything connected to it;
 `+deploy/web+` shows everything upstream and downstream of it. Zoom is
 continuous (scroll or `+`/`-`), and nodes go from a density map to pills to
@@ -227,7 +250,8 @@ are listed as metadata only, so their contents never reach the graph.
 **Logs, shells, port-forwards.** Logs and shells are tabs of the detail
 pane, beside Describe, YAML and Events: Logs for pods and what runs or
 selects pods (deployments, statefulsets, daemonsets, replicasets, jobs,
-services), Shell for pods. `l` shows the Logs tab (opening the detail if it
+cronjobs, services), Shell for pods; a CronJob's logs are its most recent
+Job's pods. `l` shows the Logs tab (opening the detail if it
 was closed) and streams the selection: a pod, a workload's pods merged by
 timestamp (each line prefixed with its pod), or the marked rows. The tab
 follows the selection: once it has stayed on a row for a moment, the tab
@@ -260,8 +284,9 @@ formats that state it exactly: JSON lines (`level`, `lvl`, `severity`,
 every Kubernetes component writes). A line in no known format gets no
 level; b9s never guesses from words like `ERROR` in plain text. Each line
 gets a level gutter (`ERR`, `WRN`, `INF`, `DBG`, `TRC`, `FTL`); errors tint
-their message and warnings subtly. JSON and logfmt lines show compactly,
-`time message key=value …` (`v` shows them as written), and `enter` (or a
+their message and warnings subtly. JSON, logfmt and klog lines show
+compactly, `time message key=value …` (a klog line's `file:line` last and
+dim; `v` shows them as written), and `enter` (or a
 double click) expands a line into its fields, objects pretty-printed. The
 title counts errors and warnings (`E 3 · W 12`); `}` and `{` go to the next
 and previous one. ANSI colors from the app still show.
@@ -307,6 +332,59 @@ filter = "f.ms:>500 | timeout"
 A rule that cannot be used (a bad pattern, an unknown level) is reported
 with its file and position (`b9s config show` lists the warnings) and
 skipped.
+
+**Helm releases.** `:helm` (or `:releases`) lists every Helm 3 release in
+the namespace (or all of them) live: name, revision, status, chart, app
+version and when it was last updated. b9s reads Helm's own storage, the
+`sh.helm.release.v1.*` Secrets (or ConfigMaps, with the configmap driver),
+as metadata only, so listing never reads a release's contents; Chart and
+App Version fill in once a release's detail has been opened. Opening the
+detail decodes every revision it keeps (in memory only: values and
+manifests can hold secrets, so they are never written to disk or the
+session, never logged, and dropped when the selection moves). Its tabs:
+Summary (`d`: status, chart, times, notes), History (`alt+h`: every
+revision), Values (`v`: what was supplied; `alt+v` every value, computed
+with the chart's defaults), Manifest (`M`, highlighted) and Diff (`D`: the
+latest revision against the one before; `alt+m` switches between manifests
+and values, `alt+b` picks the other revision). `X` uninstalls a release:
+the objects its manifest lists (except those annotated
+`helm.sh/resource-policy: keep`), then its storage, each delete dry-run and
+listed first; its history is kept if anything fails. `alt+r` rolls back to
+a revision you choose, as Helm does: it records the next revision
+(`pending-rollback`, "Rollback to N"), applies that revision's manifest by
+server-side apply as b9s (taking fields other managers hold, as Helm's
+update does) with each object's diff in the preview, deletes what the
+current revision has and that one does not, then marks the old revision
+`superseded` and the new one `deployed` (or `failed`). Hooks are not run,
+as with `--no-hooks`. In the graph, a release owns what it manages (label
+`app.kubernetes.io/managed-by=Helm` and the `meta.helm.sh/release-*`
+annotations) and uses its storage Secrets.
+
+**RBAC.** `:rbac` lists every rule of every Role and ClusterRole (in the
+namespace, and every ClusterRole), one row per rule: its API groups,
+resources and verbs, the subjects it is granted to and the bindings that
+grant it; its detail is the role. `alt+w` asks who can (`verb resource
+[name] [-n ns | -A]`, such as `delete pods -n shop` or `get pods/log`):
+b9s reads every role and binding and lists each subject with the binding,
+role and rule that allow it, following the API server's rules (wildcards,
+`*/subresource`, `resourceNames`, a RoleBinding granting only in its
+namespace, aggregated ClusterRoles as the server materializes them).
+`alt+c` asks what a subject can do (`User alice`, `Group devs`,
+`ServiceAccount shop/web`, prefilled from a ServiceAccount or `:rbac` row),
+counting the groups a ServiceAccount is in. `alt+i` asks the server "can
+I" (a `SelfSubjectAccessReview`, and with `-n` a
+`SelfSubjectRulesReview` of everything you may do there). Reviews store
+nothing, so they run without a confirmation, even read-only. Who-can and
+what-can see RBAC only: webhook authorizers and `system:masters` are
+outside it, and the answer says so.
+
+**Apply.** `A` (or `:apply <path>`) applies a manifest file or a directory
+(its `.yaml`, `.yml` and `.json` files, recursively; `---` documents and
+`kind: List` are read; kustomize is not built) by server-side apply as
+`b9s`. The preview is the server's dry run of every object: `create`,
+`configure` with its diff against the live object, or `unchanged`. A field
+another manager owns is a conflict: the preview names the manager and the
+field and blocks confirming until `alt+f` forces it.
 
 **Writes and protected contexts.** Delete (`ctrl+d`, `ctrl+k` to force),
 edit in `$EDITOR` (`e`), scale (`alt+s`), rollout restart (`R`), set image
@@ -390,6 +468,7 @@ filters, the selected row).
 | `b9s contexts` | the kubeconfig's contexts, the one b9s opens marked `*` (`--json`) |
 | `b9s doctor` | each step of reaching the cluster: kubeconfig, sign-in, version, discovery |
 | `b9s get <kind> [name]` | like `kubectl get`: `-A`, `-l app=web`, `--field-selector`, `-o table\|wide\|json\|yaml\|name` |
+| `b9s apply <path>` | server-side apply as b9s after printing the dry run (create, configure with its diff, unchanged); `--dry-run` stops there, `--force-conflicts` takes other managers' fields; `--read-only` refuses, and a protected context needs `--confirm-context <name>` |
 | `b9s filters` | saved filters for the context (`--all`, `--json`) |
 | `b9s config path\|init\|show\|keys` | the config's paths, a starter config, the merged config (`--origins`), every key binding and your commands |
 

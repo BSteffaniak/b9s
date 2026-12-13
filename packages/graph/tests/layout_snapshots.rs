@@ -285,6 +285,18 @@ fn shop_layouts() {
 }
 
 #[test]
+fn gateway_and_helm_layout() {
+    let g = ResourceGraph::new(fixture::gateway_and_helm());
+    snapshot(
+        "gateway_helm",
+        &g,
+        &all(&g),
+        &BTreeSet::new(),
+        &LayoutOptions::default(),
+    );
+}
+
+#[test]
 fn large_synthetic_layout() {
     let objects = fixture::synthetic(3000);
     let started = Instant::now();

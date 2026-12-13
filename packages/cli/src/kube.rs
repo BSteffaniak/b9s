@@ -10,7 +10,7 @@ use b9s_config::Loaded;
 use b9s_kube::models::{Object, Table};
 use b9s_kube::{Client, Kubeconfig};
 
-use crate::args::{Cli, GetArgs, Output};
+use crate::args::{ApplyArgs, Cli, GetArgs, Output};
 
 const DIM: &str = "\x1b[2m";
 const GREEN: &str = "\x1b[32m";
@@ -168,6 +168,119 @@ pub async fn doctor(cli: &Cli, loaded: &Loaded) -> Result<()> {
     })
     .await?;
     eprintln!("{GREEN}b9s can reach {name}{RESET}");
+    Ok(())
+}
+
+/// Whether `b9s apply` may run in `context`, by the same rules as the
+/// TUI's writes: read-only refuses (the dry run too, as the TUI's preview
+/// is refused), and a protected context needs its name given with
+/// `--confirm-context` to write (a dry run changes nothing).
+///
+/// # Errors
+///
+/// * Why it may not
+pub fn apply_guard(
+    context: &str,
+    read_only: Option<&str>,
+    protected: bool,
+    dry_run: bool,
+    confirm: Option<&str>,
+) -> Result<()> {
+    if let Some(why) = read_only {
+        bail!("{context} is read-only ({why}): nothing is applied");
+    }
+    if protected && !dry_run && confirm != Some(context) {
+        bail!(
+            "{context} is protected: pass --confirm-context {context} to apply (or --dry-run to preview)"
+        );
+    }
+    Ok(())
+}
+
+/// `b9s apply <path>`: plan, dry-run and (unless `--dry-run`) apply,
+/// through the same seam as the TUI's writes.
+///
+/// # Errors
+///
+/// * The guards refuse, the manifests cannot be read or planned, the dry
+///   run is refused or conflicts, or an object fails to apply
+pub async fn apply(cli: &Cli, loaded: &Loaded, args: &ApplyArgs) -> Result<()> {
+    use b9s_app::writes::{self, LineTone, Write, WriteKind};
+    let config = kubeconfig()?;
+    let name = context_name(cli, loaded, &config)?;
+    let settings = loaded.config.context_settings(&name);
+    let read_only = if cli.read_only {
+        Some("--read-only")
+    } else if settings.read_only {
+        Some("its read_only setting")
+    } else {
+        None
+    };
+    apply_guard(
+        &name,
+        read_only,
+        settings.protected,
+        args.dry_run,
+        args.confirm_context.as_deref(),
+    )?;
+    let client = Client::from_kubeconfig(&config, &name)?;
+    let resources = client.discover().await?;
+    let namespace = cli
+        .namespace
+        .clone()
+        .or_else(|| settings.namespace.clone())
+        .unwrap_or_else(|| client.default_namespace().to_owned());
+    let path = args.path.clone();
+    let targets = writes::apply_targets(&path, &resources, &namespace).map_err(|e| anyhow!(e))?;
+    let write = Write {
+        kind: WriteKind::Apply {
+            force: args.force_conflicts,
+            source: path.display().to_string(),
+        },
+        targets,
+    };
+    eprintln!("{DIM}context {name}: dry run of {}…{RESET}", write.title());
+    let checked = writes::check(&client, &write).await;
+    for line in &checked.lines {
+        let color = match line.tone {
+            LineTone::Added => GREEN,
+            LineTone::Removed | LineTone::Error => RED,
+            LineTone::Muted => DIM,
+            LineTone::Warning => "\x1b[33m",
+            LineTone::Text | LineTone::Heading => "",
+        };
+        println!("{color}{}{RESET}", line.text);
+    }
+    if let Some(blocked) = &checked.blocked {
+        let hint = if checked
+            .lines
+            .iter()
+            .any(|l| l.text.contains("conflicts with other field managers"))
+        {
+            " (--force-conflicts takes the fields)"
+        } else {
+            ""
+        };
+        bail!("{blocked}{hint}");
+    }
+    if args.dry_run {
+        eprintln!("{DIM}dry run: nothing changed{RESET}");
+        return Ok(());
+    }
+    let outcomes = writes::execute(&client, &write).await;
+    let mut failed = 0;
+    for outcome in &outcomes {
+        match &outcome.result {
+            Ok(done) => println!("{GREEN}✓{RESET} {}: {done}", outcome.label),
+            Err(e) => {
+                failed += 1;
+                println!("{RED}✗{RESET} {}: {e}", outcome.label);
+            }
+        }
+    }
+    if failed > 0 {
+        bail!("{failed} of {} failed", outcomes.len());
+    }
     Ok(())
 }
 
@@ -390,6 +503,26 @@ mod tests {
         assert_eq!(
             format_table(&table, true, true),
             "NAMESPACE   NAME    NODE\nshop        web-1   node-a\n"
+        );
+    }
+}
+
+#[cfg(test)]
+mod apply_tests {
+    use super::apply_guard;
+
+    #[test]
+    fn apply_follows_the_write_rules() {
+        assert!(apply_guard("dev", None, false, false, None).is_ok());
+        let read_only = apply_guard("dev", Some("--read-only"), false, true, None).unwrap_err();
+        assert!(read_only.to_string().contains("read-only"));
+        let protected = apply_guard("prod", None, true, false, None).unwrap_err();
+        assert!(protected.to_string().contains("--confirm-context prod"));
+        assert!(apply_guard("prod", None, true, false, Some("staging")).is_err());
+        assert!(apply_guard("prod", None, true, false, Some("prod")).is_ok());
+        assert!(
+            apply_guard("prod", None, true, true, None).is_ok(),
+            "a dry run changes nothing"
         );
     }
 }

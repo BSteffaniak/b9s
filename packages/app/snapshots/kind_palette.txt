@@ -9,9 +9,9 @@
 │ ● shop  │ › Go to Overview: nodes, pods, what is wrong                                          global  4  │         │
 │         │ › Forward a local port to the pod, service or workload                             resources  f  │         │
 │         │ › Switch between the table and the graph                                           resources  V  │         │
+│         │ › Apply a manifest file or directory (server-side apply as b9s)                       global  A  │         │
 │         │ › Set a container's image (kubectl set image)                                      resources  i  │         │
 │         │ › Evict the pod (its disruption budgets allowing)                              resources  alt+e  │         │
-│         │                                                                                                  │         │
 │         │                                                                                                  │         │
 │         │                                                                                                  │         │
 │         │                                                                                                  │         │

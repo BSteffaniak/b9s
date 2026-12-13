@@ -33,6 +33,7 @@ switchy_http = { workspace = true, features = [
 thiserror = { workspace = true }
 
 [dev-dependencies]
+b9s_test_support = { workspace = true }
 # The fake API server of the exec, port-forward and write tests (WebSocket upgrades).
 switchy_http = { workspace = true, features = ["json", "server"] }
 

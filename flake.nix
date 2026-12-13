@@ -72,9 +72,14 @@
 
         cargoLock = {
           lockFile = ./Cargo.lock;
-          # One hash per git revision in Cargo.lock. After `cargo update` moves
-          # an upstream crate, `nix build` reports the new hash to paste here.
+          # One hash per git revision in Cargo.lock, keyed by any one crate
+          # ("name-version") from that repository. After `cargo update` moves
+          # an upstream crate, set its hash to `pkgs.lib.fakeHash` and paste
+          # the hash `nix build` reports.
           outputHashes = {
+            "bcode_config_layers-0.0.1-alpha.0" = "sha256-w9fKKFMrlCedTQchMK9MYFVaTdVYWuR9OWHEWnDWDQ4=";
+            "bmux_arrange-0.0.1-alpha.4" = "sha256-MGfqF8qm6hgDa0KjPZ9FZslUt5dxc5bftHDCcL7bI8k=";
+            "switchy_async-0.5.0" = "sha256-rKQ2So6B88xcxq3Nx7sjhY9sM8U/xMRypmyHGPgCMSQ=";
           };
         };
 
@@ -155,7 +160,6 @@
               done
             '';
 
-
         b9s = rustPlatform.buildRustPackage {
           pname = "b9s";
           version = lockedVersion "b9s";
@@ -196,7 +200,7 @@
             zlib
             zstd
           ];
-                    # CI runs the workspace tests in the dev shell.
+          # CI runs the workspace tests in the dev shell.
           doCheck = false;
           meta = {
             description = "A terminal client for Kubernetes";
@@ -216,6 +220,9 @@
         apps.default = flake-utils.lib.mkApp { drv = b9s; } // {
           inherit (b9s) meta;
         };
+
+        # The release workflow builds with plain rustup at this version.
+        rustVersion = rustToolchain.version;
 
         devShells.default = pkgs.mkShell {
           inherit buildInputs;

@@ -23,6 +23,7 @@
 //! * [`mod@write`]: delete, patch, replace, create, scale, evict, cordon, rollout restart,
 //!   set image, `CronJob` trigger and drain, each with server-side dry run
 //! * [`builtin`]: the built-in resources those helpers address
+//! * [`apply`]: manifests to apply (files, documents, resources, what an apply changes)
 //!
 //! ```no_run
 //! # async fn demo() -> Result<(), b9s_kube::Error> {
@@ -35,6 +36,7 @@
 //! # }
 //! ```
 
+pub mod apply;
 pub mod auth;
 pub mod backoff;
 pub mod builtin;

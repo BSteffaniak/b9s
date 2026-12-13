@@ -257,6 +257,16 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
                         actions.push((Action::ConfirmForce, "force"));
                         actions.push((Action::ConfirmEmptyDir, "emptyDir"));
                     }
+                    WriteKind::Apply { force, .. } => {
+                        actions.push((
+                            Action::ConfirmForce,
+                            if *force {
+                                "don't force"
+                            } else {
+                                "force conflicts"
+                            },
+                        ));
+                    }
                     _ => {}
                 }
             }

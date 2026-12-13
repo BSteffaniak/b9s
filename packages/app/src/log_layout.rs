@@ -226,9 +226,54 @@ fn compact(entry: &LogEntry, styles: &Styles, tint: Style) -> Vec<Run> {
     runs
 }
 
+/// klog's time (`1213 10:00:00.000001`) as `12-13 10:00:00.000001 `.
+fn klog_time(time: &str) -> String {
+    let mut out = String::with_capacity(time.len() + 2);
+    match (time.get(..2), time.get(2..)) {
+        (Some(month), Some(rest)) if rest.len() > 2 => {
+            out.push_str(month);
+            out.push('-');
+            out.push_str(rest);
+        }
+        _ => out.push_str(time),
+    }
+    out.push(' ');
+    out
+}
+
+/// A klog line, compact like a JSON one: `time message key=value …`, its
+/// `file:line` last and dim (the level is the gutter's).
+fn compact_klog(entry: &LogEntry, styles: &Styles, tint: Style) -> Vec<Run> {
+    let record = &entry.record;
+    let mut runs: Vec<Run> = Vec::with_capacity(2 + record.fields.len() * 2);
+    if let Some(time) = &record.time {
+        runs.push((klog_time(time), styles.muted));
+    }
+    runs.push((record.message.clone().unwrap_or_default(), tint));
+    let mut source = None;
+    for field in &record.fields {
+        if field.key == "source" && source.is_none() {
+            source = Some(field.value.as_str());
+            continue;
+        }
+        runs.push((format!(" {}=", field.key), styles.muted));
+        runs.push((shown_value(&field.value), styles.base));
+    }
+    if let Some(source) = source {
+        let mut text = String::with_capacity(source.len() + 1);
+        text.push(' ');
+        text.push_str(source);
+        runs.push((text, styles.muted.add_modifier(Modifier::DIM)));
+    }
+    runs
+}
+
 /// The body of a line (without gutter, time and source).
 fn body(view: &LogsView, entry: &LogEntry, styles: &Styles) -> Vec<Run> {
     let tint = styles.tinted(entry.record.level);
+    if entry.record.format == Some(b9s_logs::Format::Klog) && !view.raw {
+        return compact_klog(entry, styles, tint);
+    }
     let structured = entry
         .record
         .format

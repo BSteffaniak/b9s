@@ -89,8 +89,29 @@ pub fn has_pods(resource: &ApiResource) -> bool {
                     "apps",
                     "Deployment" | "StatefulSet" | "DaemonSet" | "ReplicaSet"
                 )
-                | ("batch", "Job")
+                | ("batch", "Job" | "CronJob")
         )
+}
+
+/// A `CronJob`'s most recent Job among `jobs`: the newest one it owns (by
+/// owner uid, else by name), by creation then start time.
+#[must_use]
+pub fn latest_job<'a>(cronjob: &Object, jobs: &'a [Object]) -> Option<&'a Object> {
+    let uid = cronjob.uid().filter(|u| !u.is_empty());
+    jobs.iter()
+        .filter(|job| {
+            job.owner_references().iter().any(|o| {
+                o.kind == "CronJob"
+                    && uid.map_or_else(|| o.name == cronjob.name(), |uid| o.uid == uid)
+            })
+        })
+        .max_by_key(|job| {
+            (
+                job.creation_timestamp(),
+                job.str_at("/status/startTime").map(str::to_owned),
+                job.name().to_owned(),
+            )
+        })
 }
 
 /// The port-forward target kind of `resource`, if it can be forwarded to.
@@ -262,6 +283,23 @@ pub async fn resolve_pods(
             pods.push(PodInfo::of(&object));
             continue;
         }
+        // A CronJob's logs are its most recent Job's (CronJob → Job → Pod).
+        let object = if object.kind() == Some("CronJob") {
+            let jobs = client
+                .list(
+                    &b9s_kube::builtin::jobs(),
+                    Some(&target.namespace),
+                    None,
+                    None,
+                )
+                .await
+                .map_err(|e| format!("{}: {e}", target.label()))?;
+            latest_job(&object, &jobs)
+                .cloned()
+                .ok_or_else(|| format!("{} has run no Job yet", target.label()))?
+        } else {
+            object
+        };
         let selector = pod_selector(&object)
             .filter(|s| !s.is_empty())
             .ok_or_else(|| format!("{} selects no pods", target.label()))?;
@@ -951,6 +989,33 @@ mod tests {
         assert_eq!(pod_selector(&deploy).as_deref(), Some("app=web"));
         let cron = Object(json!({"kind": "CronJob", "spec": {}}));
         assert_eq!(pod_selector(&cron), None);
+    }
+
+    #[test]
+    fn a_cronjobs_logs_are_its_latest_jobs() {
+        assert!(has_pods(&b9s_kube::builtin::cron_jobs()));
+        let cron =
+            Object(json!({"kind": "CronJob", "metadata": {"name": "report", "uid": "cj-1"}}));
+        let job = |name: &str, owner: &str, created: &str| {
+            Object(json!({"kind": "Job", "metadata": {
+                "name": name, "creationTimestamp": created,
+                "ownerReferences": [{"apiVersion": "batch/v1", "kind": "CronJob", "name": "report", "uid": owner}]
+            }, "spec": {"selector": {"matchLabels": {"batch.kubernetes.io/controller-uid": format!("uid-{name}")}}}}))
+        };
+        let jobs = [
+            job("report-100", "cj-1", "2026-12-01T10:00:00Z"),
+            job("report-300", "cj-1", "2026-12-01T12:00:00Z"),
+            job("report-200", "cj-1", "2026-12-01T11:00:00Z"),
+            // Another CronJob of the same name that was deleted and made again.
+            job("report-999", "cj-0", "2026-12-01T13:00:00Z"),
+        ];
+        let latest = latest_job(&cron, &jobs).unwrap();
+        assert_eq!(latest.name(), "report-300");
+        assert_eq!(
+            pod_selector(latest).as_deref(),
+            Some("batch.kubernetes.io/controller-uid=uid-report-300")
+        );
+        assert!(latest_job(&cron, &jobs[3..]).is_none());
     }
 
     #[test]

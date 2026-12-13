@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ releases · shop · 1 · N ago  ───────────┤ ▾ ⤢ ├╮╭ ≡ web ─────────────────────────────────╮
+│   all namespaces       ││ NAME    REVISION  STATUS    CHART  APP VERSION   ││  Summary  History  Values  Manifest    │
+│   default              ││ web     2         deployed  web-…  2.0           ││                                        │
+│   kube-system          ││                                                  ││ Release                                │
+│   payments             ││                                                  ││ Name: web                              │
+│ ● shop    ╭  Uninstall release shop/web  ────────────────────────────────────────────────────────────────╮           │
+│           │ context: staging                                                                             │▐          │
+│           │ deletes 4 objects (what the release manages, then its storage)                               │▐          │
+│           │   - shop/deployment/web                                                                      │▐          │
+│           │   - shop/service/web                                                                         │▐          │
+│           │   - shop/secret/sh.helm.release.v1.web.v1                                                    │▐:00:00Z … │
+│           │   - shop/secret/sh.helm.release.v1.web.v2                                                    │▐00:00Z (… │
+│           │ kept (helm.sh/resource-policy: keep): configmap/web-keep                                     │▐          │
+│           │ hooks are not run (as helm uninstall --no-hooks)                                             │▐kept)     │
+│           │ This cannot be undone.                                                                       │▐          │
+│           │ The server's dry run:                                                                        │▐          │
+│           │ shop/deployment/web                                                                          │▐          │
+│           │ shop/service/web                                                                             │▐          │
+│           │ shop/secret/sh.helm.release.v1.web.v1                                                        │▐          │
+│           │ shop/secret/sh.helm.release.v1.web.v2                                                        │▐          │
+│           │                                                                                              │▐          │
+│           │  y  confirm   n  cancel                                                                      │▐          │
+│           ╰──────────────────────────────────────────────────────────────────────────────────────────────╯▐          │
+│            ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀          │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+ staging · shop                                                                                             theme vault
+

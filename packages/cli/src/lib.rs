@@ -18,7 +18,7 @@ use std::process::ExitCode;
 use anyhow::{Context as _, Result};
 use clap::Parser as _;
 
-pub use args::{Cli, Command, ConfigCommand, GetArgs, Output};
+pub use args::{ApplyArgs, Cli, Command, ConfigCommand, GetArgs, Output};
 
 /// Parse arguments and run. Returns the process exit code.
 pub fn run() -> ExitCode {
@@ -82,6 +82,7 @@ async fn main(cli: Cli) -> Result<()> {
             kube::check_selector(args.selector.as_deref())?;
             kube::get(&cli, &loaded, args).await
         }
+        Some(Command::Apply(args)) => kube::apply(&cli, &loaded, args).await,
         Some(Command::Version) => Ok(()),
     }
 }

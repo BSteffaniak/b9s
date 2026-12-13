@@ -83,6 +83,15 @@ pub trait KubeApi: Send + Sync + std::fmt::Debug {
         object: &'a Value,
         dry_run: bool,
     ) -> ApiFuture<'a, Value>;
+    /// Create an object (a Helm release's revision; access reviews, which
+    /// store nothing).
+    fn create<'a>(
+        &'a self,
+        resource: &'a ApiResource,
+        namespace: Option<&'a str>,
+        object: &'a Value,
+        dry_run: bool,
+    ) -> ApiFuture<'a, Value>;
     /// Set the replica count.
     fn scale<'a>(
         &'a self,
@@ -195,6 +204,16 @@ impl KubeApi for Client {
         Box::pin(Self::replace(
             self, resource, namespace, name, object, dry_run,
         ))
+    }
+
+    fn create<'a>(
+        &'a self,
+        resource: &'a ApiResource,
+        namespace: Option<&'a str>,
+        object: &'a Value,
+        dry_run: bool,
+    ) -> ApiFuture<'a, Value> {
+        Box::pin(Self::create(self, resource, namespace, object, dry_run))
     }
 
     fn scale<'a>(
@@ -567,6 +586,25 @@ pub enum WriteKind {
     Drain(DrainOptions),
     /// Evict a pod.
     Evict,
+    /// Server-side apply each target's object (`fieldManager=b9s`), from
+    /// manifests read from `source`.
+    Apply {
+        /// Take conflicting fields from other managers.
+        force: bool,
+        /// The file or directory (for the title).
+        source: String,
+    },
+    /// Uninstall a Helm release: delete what it manages, then its storage
+    /// (the targets, in that order).
+    Uninstall {
+        /// `shop/web`.
+        release: String,
+        /// What the confirmation adds (objects kept, kinds not served).
+        notes: Vec<String>,
+    },
+    /// Roll a Helm release back to an earlier revision (no targets: the
+    /// plan has them).
+    Rollback(Box<crate::helm::RollbackPlan>),
 }
 
 impl WriteKind {
@@ -591,6 +629,10 @@ impl WriteKind {
             Self::Cordon(false) => "Uncordon",
             Self::Drain(_) => "Drain",
             Self::Evict => "Evict",
+            Self::Apply { force: true, .. } => "Force-apply",
+            Self::Apply { .. } => "Apply",
+            Self::Uninstall { .. } => "Uninstall",
+            Self::Rollback(_) => "Roll back",
         }
     }
 
@@ -598,7 +640,7 @@ impl WriteKind {
     #[must_use]
     pub const fn done(&self) -> &'static str {
         match self {
-            Self::Delete(_) => "deleted",
+            Self::Delete(_) | Self::Uninstall { .. } => "deleted",
             Self::Scale(_) => "scaled",
             Self::Restart => "restarting",
             Self::Edit(_) => "edited",
@@ -614,13 +656,18 @@ impl WriteKind {
             Self::Cordon(false) => "uncordoned",
             Self::Drain(_) => "drained",
             Self::Evict => "evicted",
+            Self::Apply { .. } => "applied",
+            Self::Rollback(_) => "rolled back",
         }
     }
 
     /// Whether it destroys something (a warning in the preview).
     #[must_use]
     pub const fn destructive(&self) -> bool {
-        matches!(self, Self::Delete(_) | Self::Drain(_) | Self::Evict)
+        matches!(
+            self,
+            Self::Delete(_) | Self::Drain(_) | Self::Evict | Self::Uninstall { .. }
+        )
     }
 }
 
@@ -644,6 +691,11 @@ impl Write {
         match &self.kind {
             WriteKind::Scale(n) => format!("Scale {what} to {n}"),
             WriteKind::Trigger => format!("Run {what} now"),
+            WriteKind::Apply { source, .. } => {
+                format!("{} {source} ({what})", self.kind.verb())
+            }
+            WriteKind::Uninstall { release, .. } => format!("Uninstall release {release}"),
+            WriteKind::Rollback(plan) => plan.title(),
             kind => format!("{} {what}", kind.verb()),
         }
     }
@@ -929,6 +981,105 @@ async fn check_one(
                 "its disruption budgets allow it now; its controller (if any) replaces it",
             ));
         }
+        WriteKind::Apply { force, .. } => return apply_preview(api, target, *force).await,
+        WriteKind::Uninstall { .. } => {
+            api.delete(r, ns, name, &DeleteChoice::default().options(), true)
+                .await
+                .map_err(e)?;
+        }
+        // Checked as a whole (`check`).
+        WriteKind::Rollback(_) => {}
+    }
+    Ok((lines, None))
+}
+
+/// The body a server-side apply sends: the object without what the server
+/// keeps for itself (a live object's `managedFields`, `resourceVersion`,
+/// `status`).
+fn apply_body(target: &Target) -> Result<Value, String> {
+    let object = target
+        .object
+        .as_ref()
+        .ok_or_else(|| format!("{}: nothing to apply", target.label()))?;
+    Ok(b9s_kube::apply::comparable(object.value()))
+}
+
+/// Dry-run a server-side apply of `target`'s object as b9s and describe
+/// it: `create`, `configure` with the diff against the live object, or
+/// `unchanged`. A conflict with other field managers is listed and blocks
+/// confirming (unless `force` takes the fields).
+///
+/// # Errors
+///
+/// The server's refusal (other than a conflict).
+pub(crate) async fn apply_preview(
+    api: &dyn KubeApi,
+    target: &Target,
+    force: bool,
+) -> Result<(Vec<PreviewLine>, Option<String>), String> {
+    let (r, ns, name) = (&target.resource, target.ns(), target.name.as_str());
+    let body = apply_body(target)?;
+    let live = match api.get(r, ns, name).await {
+        Ok(object) => Some(object.into_value()),
+        Err(error) if error.is_not_found() => None,
+        Err(error) => return Err(error.to_string()),
+    };
+    let applied = match api
+        .patch(r, ns, name, &PatchKind::apply(force), &body, true)
+        .await
+    {
+        Ok(applied) => applied,
+        Err(error) if error.is_conflict() => {
+            let conflicts = b9s_kube::apply::conflicts(&error);
+            let mut lines = vec![PreviewLine::new(
+                LineTone::Error,
+                format!("✗ {}: conflicts with other field managers", target.label()),
+            )];
+            if conflicts.is_empty() {
+                lines.push(PreviewLine::new(LineTone::Error, format!("  {error}")));
+            }
+            for conflict in &conflicts {
+                lines.push(PreviewLine::new(
+                    LineTone::Error,
+                    format!("  {} is managed by {}", conflict.field, conflict.manager),
+                ));
+            }
+            let managers: std::collections::BTreeSet<&str> =
+                conflicts.iter().map(|c| c.manager.as_str()).collect();
+            let managers: Vec<&str> = managers.into_iter().collect();
+            return Ok((
+                lines,
+                Some(format!(
+                    "{} conflicts with {}",
+                    target.label(),
+                    if managers.is_empty() {
+                        "another manager".to_owned()
+                    } else {
+                        managers.join(", ")
+                    }
+                )),
+            ));
+        }
+        Err(error) => return Err(error.to_string()),
+    };
+    let change = b9s_kube::apply::classify(live.as_ref(), &applied);
+    let head = format!("{} {}", change.word(), target.long_label());
+    let mut lines = vec![match change {
+        b9s_kube::apply::Change::Create => PreviewLine::new(LineTone::Added, format!("+ {head}")),
+        b9s_kube::apply::Change::Configure => {
+            PreviewLine::new(LineTone::Warning, format!("~ {head}"))
+        }
+        b9s_kube::apply::Change::Unchanged => {
+            PreviewLine::new(LineTone::Muted, format!("= {head}"))
+        }
+    }];
+    if let (b9s_kube::apply::Change::Configure, Some(live)) = (change, &live) {
+        let before = b9s_yaml::to_string(&b9s_kube::apply::comparable(live));
+        let after = b9s_yaml::to_string(&b9s_kube::apply::comparable(&applied));
+        lines.extend(unified_diff(&before, &after, 2).into_iter().map(|mut l| {
+            l.text.insert_str(0, "  ");
+            l
+        }));
     }
     Ok((lines, None))
 }
@@ -1037,7 +1188,10 @@ pub fn parse_changes(text: &str) -> Result<Vec<(String, Option<String>)>, String
 
 /// Dry-run `write` for each target and describe what the server answered.
 pub async fn check(api: &dyn KubeApi, write: &Write) -> Checked {
-    let several = write.targets.len() > 1;
+    if let WriteKind::Rollback(plan) = &write.kind {
+        return crate::helm::check_rollback(api, plan).await;
+    }
+    let several = write.targets.len() > 1 && !matches!(write.kind, WriteKind::Apply { .. });
     let results = bounded(
         write
             .targets
@@ -1138,7 +1292,7 @@ fn rolls_out(resource: &ApiResource) -> bool {
 
 /// One target's write.
 #[allow(clippy::too_many_lines)] // one arm per kind of write keeps each visible
-async fn execute_one(api: &dyn KubeApi, kind: &WriteKind, target: &Target) -> Outcome {
+pub(crate) async fn execute_one(api: &dyn KubeApi, kind: &WriteKind, target: &Target) -> Outcome {
     let (r, ns, name) = (&target.resource, target.ns(), target.name.as_str());
     let rollout = rolls_out(r).then(|| FollowSpec {
         resource: r.clone(),
@@ -1226,6 +1380,26 @@ async fn execute_one(api: &dyn KubeApi, kind: &WriteKind, target: &Target) -> Ou
                 api.evict(ns.unwrap_or_default(), name, false).await?;
                 done("evicted".to_owned())
             }
+            WriteKind::Apply { force, .. } => {
+                let body = apply_body(target).map_err(Error::Invalid)?;
+                let existed = api.get(r, ns, name).await.is_ok();
+                api.patch(r, ns, name, &PatchKind::apply(*force), &body, false)
+                    .await?;
+                follow.clone_from(&rollout);
+                done(if existed { "configured" } else { "created" }.to_owned())
+            }
+            WriteKind::Uninstall { .. } => {
+                match api
+                    .delete(r, ns, name, &DeleteChoice::default().options(), false)
+                    .await
+                {
+                    Ok(_) => done("deleted".to_owned()),
+                    // Already gone is what was wanted.
+                    Err(e) if e.is_not_found() => done("already gone".to_owned()),
+                    Err(e) => Err(e),
+                }
+            }
+            WriteKind::Rollback(_) => done(String::new()),
         }
     }
     .await;
@@ -1248,6 +1422,11 @@ async fn execute_one(api: &dyn KubeApi, kind: &WriteKind, target: &Target) -> Ou
 /// Carry `write` out: every target, at most [`PARALLEL`] at once; one
 /// failing never stops the others.
 pub async fn execute(api: &dyn KubeApi, write: &Write) -> Vec<Outcome> {
+    match &write.kind {
+        WriteKind::Rollback(plan) => return crate::helm::execute_rollback(api, plan).await,
+        WriteKind::Uninstall { .. } => return uninstall(api, write).await,
+        _ => {}
+    }
     bounded(
         write
             .targets
@@ -1257,6 +1436,74 @@ pub async fn execute(api: &dyn KubeApi, write: &Write) -> Vec<Outcome> {
         PARALLEL,
     )
     .await
+}
+
+/// The objects of the manifests at `path`, planned.
+///
+/// `path` is a file, or a directory's `.yaml`, `.yml` and `.json` files;
+/// each object gets its resource from
+/// discovery; namespaced objects without a namespace go to
+/// `default_namespace`. Reads files: run it off the UI thread.
+///
+/// # Errors
+///
+/// Why they cannot be read or planned (a bad document says where).
+pub fn apply_targets(
+    path: &Path,
+    resources: &[ApiResource],
+    default_namespace: &str,
+) -> Result<Vec<Target>, String> {
+    let sources = b9s_kube::apply::read_manifests(path).map_err(|e| e.to_string())?;
+    let docs = b9s_kube::apply::source_documents(&path.display().to_string(), &sources)
+        .map_err(|e| e.to_string())?;
+    let planned =
+        b9s_kube::apply::plan(docs, resources, default_namespace).map_err(|e| e.to_string())?;
+    Ok(planned
+        .into_iter()
+        .map(|p| Target {
+            resource: p.resource,
+            namespace: p.namespace,
+            name: p.name,
+            object: Some(Object(p.body)),
+        })
+        .collect())
+}
+
+/// Uninstall a release as Helm does: what it manages first, and its
+/// storage (the Secrets or `ConfigMaps` named `sh.helm.release.v1.…`) only
+/// once all of that is gone, so a failure leaves the release to retry.
+async fn uninstall(api: &dyn KubeApi, write: &Write) -> Vec<Outcome> {
+    let storage = |t: &Target| t.name.starts_with(b9s_kube::models::helm::STORAGE_PREFIX);
+    let (records, managed): (Vec<Target>, Vec<Target>) =
+        write.targets.iter().cloned().partition(storage);
+    let mut outcomes = bounded(
+        managed
+            .iter()
+            .map(|t| execute_one(api, &write.kind, t))
+            .collect(),
+        PARALLEL,
+    )
+    .await;
+    if outcomes.iter().any(|o| o.result.is_err()) {
+        outcomes.extend(records.iter().map(|t| Outcome {
+            label: t.long_label(),
+            result: Err("kept: deleting what the release manages failed".to_owned()),
+            conflict: false,
+            follow: None,
+        }));
+        return outcomes;
+    }
+    outcomes.extend(
+        bounded(
+            records
+                .iter()
+                .map(|t| execute_one(api, &write.kind, t))
+                .collect(),
+            PARALLEL,
+        )
+        .await,
+    );
+    outcomes
 }
 
 // -- Following -----------------------------------------------------------------

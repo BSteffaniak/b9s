@@ -58,6 +58,10 @@ pub enum Command {
     },
     /// List or show resources, like `kubectl get`.
     Get(GetArgs),
+    /// Apply manifests (a file, or a directory's `.yaml`, `.yml` and
+    /// `.json` files) by server-side apply as `b9s`, after a dry run that
+    /// shows what each object would become. Kustomize is not built.
+    Apply(ApplyArgs),
     /// Print the version.
     Version,
 }
@@ -101,6 +105,22 @@ pub struct GetArgs {
     /// How to print.
     #[arg(short, long, value_enum, default_value_t = Output::Table)]
     pub output: Output,
+}
+
+/// `b9s apply …`.
+#[derive(Debug, clap::Args)]
+pub struct ApplyArgs {
+    /// A manifest file or a directory of them.
+    pub path: PathBuf,
+    /// Only the server's dry run: show what would change, change nothing.
+    #[arg(long)]
+    pub dry_run: bool,
+    /// Take fields other field managers own (server-side apply's `force`).
+    #[arg(long)]
+    pub force_conflicts: bool,
+    /// The context's name, required to write to a protected context.
+    #[arg(long, value_name = "CONTEXT")]
+    pub confirm_context: Option<String>,
 }
 
 /// `-o` formats.

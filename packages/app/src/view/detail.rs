@@ -12,6 +12,7 @@ use super::panel_bg;
 use crate::describe::{self, Line as DLine};
 use crate::state::{App, DetailTab, Loadable};
 use crate::ui;
+use crate::writes::LineTone;
 
 /// The tab row: each tab a button for its action (its key before it,
 /// when every tab fits with its key).
@@ -20,6 +21,7 @@ fn tabs(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     let bg = panel_bg(&theme);
     ui::fill(cx, area, Style::new().bg(bg));
     let shown = app.detail_tab();
+    let release = app.release_target().is_some();
     let tabs: Vec<(DetailTab, String)> = app
         .detail_tabs()
         .into_iter()
@@ -27,7 +29,7 @@ fn tabs(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         .collect();
     let full: u16 = tabs
         .iter()
-        .map(|(tab, key)| ui::width_of(key) + ui::width_of(tab.label()) + 3)
+        .map(|(tab, key)| ui::width_of(key) + ui::width_of(tab_label(*tab, release)) + 3)
         .sum();
     // Narrow: no keys, and the labels' padding parts them.
     let keys = full <= area.width + 1;
@@ -35,7 +37,7 @@ fn tabs(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     let mut x = area.x;
     for (tab, key) in tabs {
         let active = shown == tab;
-        let label = format!(" {} ", tab.label());
+        let label = format!(" {} ", tab_label(tab, release));
         let mut spans = Vec::new();
         if keys {
             spans.push(Span::styled(
@@ -63,6 +65,111 @@ fn tabs(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         super::chrome::press(app, cx, tab.action(), Rect::new(x, area.y, w, 1));
         x += w + gap;
     }
+}
+
+/// A tab's label: a Helm release's Describe is its Summary.
+const fn tab_label(tab: DetailTab, release: bool) -> &'static str {
+    match tab {
+        DetailTab::Describe if release => "Summary",
+        tab => tab.label(),
+    }
+}
+
+/// A preview line's style (diffs).
+const fn preview_style(theme: &Theme, tone: LineTone) -> Style {
+    match tone {
+        LineTone::Text => theme.text(),
+        LineTone::Muted => theme.muted(),
+        LineTone::Heading => theme.accent().add_modifier(Modifier::BOLD),
+        LineTone::Warning => theme.tone_text(Tone::Warning),
+        LineTone::Error => theme.tone_text(Tone::Error).add_modifier(Modifier::BOLD),
+        LineTone::Added => theme.tone_text(Tone::Success),
+        LineTone::Removed => theme.tone_text(Tone::Error),
+    }
+}
+
+/// A Helm release's tabs: Summary, History, Values, Manifest, Diff.
+fn release(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect, tab: DetailTab) {
+    let theme = app.theme;
+    let bg = panel_bg(&theme);
+    let width = usize::from(body.width);
+    let height = usize::from(body.height);
+    let now = app.now();
+    let key = |action| app.keymap.key(action).unwrap_or_default();
+    let note = |text: String| Line::from_spans(vec![Span::styled(text, theme.muted().bg(bg))]);
+    let detail = match &app.resources.detail.release {
+        Loadable::Ready(detail) => detail,
+        Loadable::Failed(e) => {
+            let e = e.clone();
+            return state_line(app, cx, body, &e, Tone::Error);
+        }
+        Loadable::Idle | Loadable::Loading => {
+            let text = format!("{} Decoding the release…", ui::spinner(app.tick));
+            return state_line(app, cx, body, &text, Tone::Muted);
+        }
+    };
+    let scroll = app.resources.detail.scroll;
+    let lines: Vec<Line> = match tab {
+        DetailTab::History => detail
+            .history(now)
+            .into_iter()
+            .map(|(text, tone)| {
+                let style = tone
+                    .map_or_else(|| theme.text(), |t| theme.tone_text(t))
+                    .bg(bg);
+                Line::from_spans(vec![Span::styled(ui::ellipsize(&text, width), style)])
+            })
+            .collect(),
+        DetailTab::Values => {
+            let which = if detail.computed {
+                "every value (chart defaults with the user's)"
+            } else {
+                "the values supplied at install or upgrade"
+            };
+            let mut lines = vec![note(format!(
+                "# revision {}: {which} · {} toggles",
+                detail.latest().revision(),
+                key(crate::keymap::Action::HelmComputedValues)
+            ))];
+            lines.extend(yaml(
+                &theme,
+                &detail.values,
+                scroll.saturating_sub(1),
+                height,
+            ));
+            lines
+        }
+        DetailTab::Manifest => {
+            let mut lines = vec![note(format!(
+                "# revision {}: the manifest Helm applied",
+                detail.latest().revision()
+            ))];
+            lines.extend(yaml(
+                &theme,
+                &detail.manifest,
+                scroll.saturating_sub(1),
+                height,
+            ));
+            lines
+        }
+        DetailTab::Diff => {
+            let mut lines = vec![note(format!(
+                "{} · {} manifest or values · {} another revision",
+                detail.diff_title(),
+                key(crate::keymap::Action::HelmDiffValues),
+                key(crate::keymap::Action::HelmDiffRevision)
+            ))];
+            lines.extend(detail.diff_lines.iter().map(|l| {
+                Line::from_spans(vec![Span::styled(
+                    ui::ellipsize(&l.text, width),
+                    preview_style(&theme, l.tone).bg(bg),
+                )])
+            }));
+            lines
+        }
+        _ => describe_lines(&theme, &detail.summary(now), width),
+    };
+    scrolled(cx, body, &lines, &mut app.resources.detail.scroll);
 }
 
 /// Description lines as styled lines.
@@ -243,6 +350,9 @@ pub fn resource(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: bo
         }
         _ => {}
     }
+    if app.release_target().is_some() {
+        return release(app, cx, body, tab);
+    }
     let detail = &app.resources.detail;
     let lines = match (tab, &detail.object) {
         (DetailTab::Events, _) => match &detail.events {
@@ -277,7 +387,15 @@ pub fn resource(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: bo
             let scroll = detail.scroll.min(detail.yaml.len().saturating_sub(height));
             yaml(&theme, &detail.yaml, scroll, height)
         }
-        (DetailTab::Logs | DetailTab::Shell, Loadable::Ready(_)) => return,
+        (
+            DetailTab::Logs
+            | DetailTab::Shell
+            | DetailTab::History
+            | DetailTab::Values
+            | DetailTab::Manifest
+            | DetailTab::Diff,
+            Loadable::Ready(_),
+        ) => return,
     };
     scrolled(cx, body, &lines, &mut app.resources.detail.scroll);
 }

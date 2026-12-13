@@ -57,7 +57,15 @@ building.
   `panel_group`/`panel_window`; a view paints only inside the rectangle it gets.
 - Every write goes through `b9s_app::actions`: preview → confirm modal →
   execute. Protected contexts need the context name typed; `--read-only`
-  refuses writes.
+  refuses writes. The CLI's `b9s apply` follows the same rules
+  (`--read-only` refuses, a protected context needs `--confirm-context`).
+- RBAC reviews (`SelfSubjectAccessReview`, `SelfSubjectRulesReview`) are
+  POST `create`s that store nothing: they ask the server a question and
+  change no cluster state, so they skip confirmation and run read-only.
+  That is not an exception to the write rule; nothing else may skip it.
+- A Helm release's decoded contents (values, manifests) stay in memory:
+  never written to disk or the session, never logged (`Debug` impls name
+  the release only).
 - Views are pure functions of `App`; layout facts written back (visible row
   counts) are the only exception.
 - Every theme must pass the contrast test in `b9s_theme`.

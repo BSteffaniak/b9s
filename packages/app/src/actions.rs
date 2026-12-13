@@ -10,7 +10,7 @@
 //!
 //! | action | unprotected context | protected context |
 //! |---|---|---|
-//! | writes (delete, scale, restart, edit, set image, label, annotate, trigger, cordon, drain, evict) | yes/no, after the server's dry run | the context's name typed |
+//! | writes (delete, scale, restart, edit, set image, label, annotate, trigger, cordon, drain, evict, apply, Helm uninstall and rollback) | yes/no, after the server's dry run | the context's name typed |
 //! | a shell or attach (anything can run in it) | runs at once | the context's name typed |
 //! | a port-forward, revealing a Secret | runs at once | yes/no |
 //! | copying a revealed Secret, reopening a conflicting edit | yes/no | yes/no |
@@ -23,6 +23,18 @@
 //! and force above all) add a warning. `--read-only` (or a context's
 //! `read_only`) refuses writes and shells outright, with a toast that says
 //! why.
+//!
+//! Writes include applying manifests (server-side apply, a conflict listed
+//! with its managers and `force` offered as an option), and uninstalling
+//! or rolling back a Helm release ([`crate::helm`]); they ask like any
+//! other.
+//!
+//! RBAC reviews are not writes. "Can I" sends a `SelfSubjectAccessReview`
+//! and a `SelfSubjectRulesReview` ([`crate::rbac_ui`]): the API calls them
+//! `create`, but the server only answers the question and stores nothing,
+//! so they change no cluster state. They run at once, even read-only, and
+//! never come through here; that is not an exception to "every write is
+//! confirmed".
 //!
 //! Nothing here talks to the network: the dry run and the write are
 //! runtime commands over [`crate::writes`].
@@ -178,6 +190,33 @@ fn write_lines(write: &Write) -> Vec<PreviewLine> {
                     LineTone::Error,
                     "FORCE: removed from the API at once, without waiting for its containers to stop; they may keep running on their nodes",
                 ));
+            }
+        }
+        WriteKind::Apply { force, .. } => {
+            lines.push(PreviewLine::text(format!(
+                "{} · server-side apply as b9s",
+                crate::ui::plural(write.targets.len(), "object", "objects")
+            )));
+            if *force {
+                lines.push(PreviewLine::new(
+                    LineTone::Warning,
+                    "FORCE: fields other managers hold are taken over by b9s",
+                ));
+            }
+        }
+        WriteKind::Uninstall { notes, .. } => {
+            lines.push(PreviewLine::text(format!(
+                "deletes {} (what the release manages, then its storage)",
+                crate::ui::plural(write.targets.len(), "object", "objects")
+            )));
+            for target in &write.targets {
+                lines.push(PreviewLine::new(
+                    LineTone::Removed,
+                    format!("  - {}", target.long_label()),
+                ));
+            }
+            for note in notes {
+                lines.push(PreviewLine::new(LineTone::Muted, note.clone()));
             }
         }
         WriteKind::Drain(options) => {

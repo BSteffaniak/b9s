@@ -57,13 +57,29 @@ fn live_preview() {
     // Run each feed once, as its subscription's first list would.
     let specs = app.wanted_feeds();
     for spec in specs {
-        let update = runtime.block_on(crate::source::first_update(&spec));
+        // Synthetic kinds (`helm`, `rbac`) list their sources' reflectors.
+        let update = if spec.synthetic.is_some() {
+            runtime.block_on(crate::source::first_graph(&spec))
+        } else {
+            runtime.block_on(crate::source::first_update(&spec))
+        };
         let _ = app.on_message(Msg::Feed(Box::new(update)));
     }
     let _ = crate::render_to_text(&mut app, W, H);
     println!("── Resources ──");
     println!("{}", crate::render_to_text(&mut app, W, H).join("\n"));
     assert!(app.feeds.contains_key(&Feed::Table));
+    // A synthetic kind's detail is not previewed (a Helm release's would
+    // decode its values).
+    if app
+        .resources
+        .resource
+        .as_ref()
+        .and_then(crate::synthetic::of)
+        .is_some()
+    {
+        return;
+    }
 
     // The first row's Describe tab.
     let _ = app.show_detail(crate::state::DetailTab::Describe);

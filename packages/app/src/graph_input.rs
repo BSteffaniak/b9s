@@ -44,7 +44,9 @@ const INLINE_LAYOUT: usize = 400;
 
 /// The kinds the graph relates, by `(group, plural)`, in the order they
 /// are listed. Nodes only with the nodes layer on; kinds the server does
-/// not have are left out.
+/// not have are left out (the Gateway API's only where its CRDs are
+/// installed). Helm releases need no kind of their own: the graph finds
+/// them among the Secrets and `ConfigMaps` it lists as metadata.
 pub const GRAPH_KINDS: &[(&str, &str)] = &[
     ("", "pods"),
     ("apps", "replicasets"),
@@ -66,8 +68,13 @@ pub const GRAPH_KINDS: &[(&str, &str)] = &[
     ("", "persistentvolumes"),
     ("storage.k8s.io", "storageclasses"),
     ("", "nodes"),
+    ("gateway.networking.k8s.io", "gatewayclasses"),
     ("gateway.networking.k8s.io", "gateways"),
     ("gateway.networking.k8s.io", "httproutes"),
+    ("gateway.networking.k8s.io", "grpcroutes"),
+    ("gateway.networking.k8s.io", "tcproutes"),
+    ("gateway.networking.k8s.io", "tlsroutes"),
+    ("gateway.networking.k8s.io", "udproutes"),
 ];
 
 /// `kubectl get -o name` for an object (`deployment.apps/web`).

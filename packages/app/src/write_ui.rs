@@ -79,6 +79,12 @@ pub enum PromptFor {
         /// Annotations, not labels.
         annotations: bool,
     },
+    /// Who can (`verb resource [-n ns]`).
+    WhoCan,
+    /// What a subject can do.
+    WhatCan,
+    /// Can I (asks the server).
+    CanI,
 }
 
 /// What an object is fetched whole for.
@@ -512,7 +518,14 @@ impl App {
         };
         let answer = field.value().trim().to_owned();
         let purpose = purpose.clone();
+        if matches!(
+            purpose,
+            PromptFor::WhoCan | PromptFor::WhatCan | PromptFor::CanI
+        ) {
+            return self.submit_rbac(&purpose, &answer);
+        }
         let kind = match purpose {
+            PromptFor::WhoCan | PromptFor::WhatCan | PromptFor::CanI => return Update::none(),
             PromptFor::SaveLogs(slot) => {
                 self.modal = None;
                 if answer.is_empty() {
@@ -937,5 +950,69 @@ impl App {
             Err(e) => self.toast(Tone::Error, format!("Clipboard: {e}")),
         }
         Update::redraw()
+    }
+
+    // -- Apply ------------------------------------------------------------------
+
+    /// Read and plan the manifests at `path`, then preview applying them.
+    pub(crate) fn load_apply(&mut self, path: &str) -> Update<Msg> {
+        if let Some(why) = refusal(self) {
+            self.toast(Tone::Warning, why);
+            return Update::redraw();
+        }
+        let path = path.trim();
+        if path.is_empty() {
+            self.toast(
+                Tone::Info,
+                "Apply: write a file or directory after `apply `",
+            );
+            return Update::redraw();
+        }
+        let resources = self.cluster.resources.clone();
+        let namespace = self
+            .namespace
+            .clone()
+            .or_else(|| {
+                self.cluster
+                    .client
+                    .as_ref()
+                    .map(|c| c.default_namespace().to_owned())
+            })
+            .unwrap_or_else(|| "default".to_owned());
+        let file = crate::dispatch::expand_home(path);
+        let path = path.to_owned();
+        Update::redraw().with_command(Command::replace(
+            CommandKey::new("apply-load"),
+            async move {
+                let result = switchy_async::task::spawn_blocking(move || {
+                    writes::apply_targets(&file, &resources, &namespace)
+                })
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|r| r);
+                Some(Msg::ApplyLoaded { path, result })
+            },
+        ))
+    }
+
+    /// Manifests were read: preview and confirm applying them.
+    pub fn on_apply_loaded(
+        &mut self,
+        path: &str,
+        result: Result<Vec<Target>, String>,
+    ) -> Update<Msg> {
+        match result {
+            Ok(targets) => self.request_write(
+                WriteKind::Apply {
+                    force: false,
+                    source: path.to_owned(),
+                },
+                targets,
+            ),
+            Err(e) => {
+                self.toast(Tone::Error, format!("Apply: {e}"));
+                Update::redraw()
+            }
+        }
     }
 }

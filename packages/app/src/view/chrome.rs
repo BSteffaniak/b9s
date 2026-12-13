@@ -709,6 +709,25 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                 (A::Palette, "commands"),
                 (A::Help, "help"),
             ],
+            (Screen::Resources, Focus::Detail | Focus::List)
+                if !app.graph_active() && app.release_target().is_some() =>
+            {
+                let mut hints = if app.focus == Focus::Detail {
+                    vec![(A::Escape, "back"), (A::Describe, "summary")]
+                } else {
+                    vec![(A::Filter, "filter"), (A::Describe, "summary")]
+                };
+                hints.extend([
+                    (A::HelmHistory, "history"),
+                    (A::HelmValues, "values"),
+                    (A::HelmManifest, "manifest"),
+                    (A::HelmDiff, "diff"),
+                    (A::HelmRollback, "rollback"),
+                    (A::HelmUninstall, "uninstall"),
+                    (A::Help, "help"),
+                ]);
+                hints
+            }
             (Screen::Resources, Focus::Detail) => vec![
                 (A::Escape, "back"),
                 (A::Describe, "describe"),

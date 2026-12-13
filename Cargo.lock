@@ -197,6 +197,7 @@ name = "b9s_kube"
 version = "0.1.0"
 dependencies = [
  "b9s_kube_models",
+ "b9s_test_support",
  "b9s_yaml",
  "log",
  "rustls",
@@ -211,6 +212,7 @@ dependencies = [
 name = "b9s_kube_models"
 version = "0.1.0"
 dependencies = [
+ "bmux_deflate",
  "serde",
  "serde_json",
  "thiserror",

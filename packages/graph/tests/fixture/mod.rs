@@ -627,3 +627,120 @@ pub fn synthetic(n: usize) -> Vec<Object> {
     out.truncate(n);
     out
 }
+
+/// Gateway API objects and a Helm release in `shop`: a `GatewayClass`, a
+/// Gateway of it, an HTTP, gRPC, TCP and TLS route to Services, and the
+/// release `web` (two revisions stored as Secrets, listed as metadata)
+/// managing the Deployment and Service it installed.
+#[must_use]
+#[allow(clippy::too_many_lines)] // one namespace's objects, in reading order
+pub fn gateway_and_helm() -> Vec<Object> {
+    let ns = Some("shop");
+    let gw = "gateway.networking.k8s.io/v1";
+    let helm = |extra: Value| {
+        let mut meta = json!({
+            "labels": {"app.kubernetes.io/managed-by": "Helm", "app.kubernetes.io/name": "web"},
+            "annotations": {"meta.helm.sh/release-name": "web", "meta.helm.sh/release-namespace": "shop"}
+        });
+        if let Value::Object(extra) = extra {
+            for (k, v) in extra {
+                meta[k] = v;
+            }
+        }
+        meta
+    };
+    let managed = |kind: &str, api: &str, name: &str, body: Value| {
+        let mut o = object(api, kind, ns, name, &[], None, body);
+        let meta = helm(json!({"name": name, "namespace": "shop", "uid": uid(kind, ns, name)}));
+        o.0["metadata"] = meta;
+        o
+    };
+    let storage = |revision: u32, status: &str| {
+        object(
+            "v1",
+            "Secret",
+            ns,
+            &format!("sh.helm.release.v1.web.v{revision}"),
+            &[
+                ("owner", "helm"),
+                ("name", "web"),
+                ("status", status),
+                ("version", &revision.to_string()),
+            ],
+            None,
+            json!({}),
+        )
+    };
+    let route = |kind: &str, name: &str, backend: &str| {
+        object(
+            gw,
+            kind,
+            ns,
+            name,
+            &[("app.kubernetes.io/name", "web")],
+            None,
+            json!({"spec": {
+                "parentRefs": [{"name": "public"}],
+                "rules": [{"backendRefs": [{"name": backend, "port": 80}]}]
+            }}),
+        )
+    };
+    vec![
+        object(
+            gw,
+            "GatewayClass",
+            None,
+            "public-lb",
+            &[],
+            None,
+            json!({"spec": {"controllerName": "example.com/gateway"}}),
+        ),
+        object(
+            gw,
+            "Gateway",
+            ns,
+            "public",
+            &[],
+            None,
+            json!({"spec": {"gatewayClassName": "public-lb", "listeners": []}}),
+        ),
+        route("HTTPRoute", "web", "web"),
+        route("GRPCRoute", "api", "api"),
+        object(
+            "gateway.networking.k8s.io/v1alpha2",
+            "TCPRoute",
+            ns,
+            "db",
+            &[],
+            None,
+            json!({"spec": {"parentRefs": [{"name": "public"}],
+                            "rules": [{"backendRefs": [{"name": "db", "port": 5432}]}]}}),
+        ),
+        object(
+            "gateway.networking.k8s.io/v1alpha2",
+            "TLSRoute",
+            ns,
+            "tls",
+            &[],
+            None,
+            json!({"spec": {"parentRefs": [{"name": "public", "namespace": "shop"}],
+                            "rules": [{"backendRefs": [{"kind": "Service", "name": "web"}]}]}}),
+        ),
+        managed(
+            "Service",
+            "v1",
+            "web",
+            json!({"spec": {"selector": {"app": "web"}}}),
+        ),
+        object("v1", "Service", ns, "api", &[], None, json!({})),
+        object("v1", "Service", ns, "db", &[], None, json!({})),
+        managed(
+            "Deployment",
+            "apps/v1",
+            "web",
+            json!({"spec": {"replicas": 1}, "status": {"replicas": 1, "readyReplicas": 1, "availableReplicas": 1, "updatedReplicas": 1}}),
+        ),
+        storage(1, "superseded"),
+        storage(2, "deployed"),
+    ]
+}

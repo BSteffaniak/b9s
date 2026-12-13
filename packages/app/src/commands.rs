@@ -19,6 +19,7 @@ use crate::streams::StreamTarget;
 impl Action {
     /// Whether the action does something right now.
     #[must_use]
+    #[allow(clippy::too_many_lines)] // one table for every action
     pub fn available(self, app: &App) -> bool {
         if let Some(available) = self.stream_available(app) {
             return available;
@@ -58,6 +59,23 @@ impl Action {
             Self::TabOverview => app.tab != Screen::Overview,
             Self::ProblemOpen | Self::ProblemGraph => app.problem_selected(),
             Self::CommandOutput => app.writes.last_output.is_some(),
+            Self::WhoCan | Self::WhatCan => {
+                app.cluster.live() && crate::rbac_ui::feed_kinds(&app.cluster.resources).len() == 4
+            }
+            Self::CanI => app.cluster.live(),
+            Self::Apply => app.cluster.live() && !app.read_only(),
+            Self::HelmHistory | Self::HelmValues | Self::HelmManifest | Self::HelmDiff => {
+                resources && app.release_target().is_some()
+            }
+            Self::HelmComputedValues | Self::HelmDiffValues | Self::HelmDiffRevision => {
+                resources && app.release_target().is_some() && app.release_detail().is_some()
+            }
+            Self::HelmUninstall | Self::HelmRollback => {
+                resources
+                    && app.cluster.live()
+                    && !app.read_only()
+                    && app.release_target().is_some()
+            }
             Self::User(_) => app.user_command_available(self),
             Self::ToggleGraph | Self::Describe | Self::Yaml | Self::ObjectEvents => resources,
             Self::SortNext | Self::SortReverse | Self::ToggleWide => {
@@ -440,9 +458,28 @@ fn kind_items(app: &App, q: &str) -> Vec<(i64, PaletteItem)> {
 /// label, keywords and name, the current screen's first; the discovered
 /// kinds; or, after `ctx ` / `ns `, contexts or namespaces.
 #[must_use]
+#[allow(clippy::too_many_lines)] // every kind of entry, ranked together
 pub fn palette_items(app: &App, query: &str) -> Vec<PaletteItem> {
     if let Some((contexts, rest)) = picker(query) {
         return picker_items(app, contexts, rest);
+    }
+    // `apply <path>`: apply manifests (previewed and confirmed first).
+    if let Some(path) = query
+        .trim_start()
+        .strip_prefix("apply ")
+        .map(str::trim)
+        .filter(|_| Action::Apply.available(app))
+    {
+        return vec![PaletteItem {
+            target: PaletteTarget::Apply(path.to_owned()),
+            label: if path.is_empty() {
+                "apply <file or directory>".to_owned()
+            } else {
+                format!("Apply {path}")
+            },
+            hint: "server-side apply as b9s · dry run first · kustomize not supported".to_owned(),
+            key: None,
+        }];
     }
     let q = query.trim();
     let mut scored: Vec<(i64, PaletteItem)> = kind_items(app, q);

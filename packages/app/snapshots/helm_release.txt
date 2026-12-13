@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ releases · shop · 1 · N ago  ───────────┤ ▾ ⤢ ├╮╭ ≡ web ─────────────────────────────────╮
+│   all namespaces       ││ NAME    REVISION  STATUS    CHART  APP VERSION   ││  Summary  History  Values  Manifest    │
+│   default              ││ web     2         deployed  web-…  2.0           ││                                        │
+│   kube-system          ││                                                  ││ Release                                │
+│   payments             ││                                                  ││ Name: web                              │
+│ ● shop                 ││                                                  ││ Namespace: shop                        │
+│                        ││                                                  ││ Revision: 2                            │
+│                        ││                                                  ││ Status: deployed                       │
+│                        ││                                                  ││ Chart: web-1.2.0                       │
+│                        ││                                                  ││ App version: 2.0                       │
+│                        ││                                                  ││ First deployed: yyyy-mm-ddThh:mm:ssZ … │
+│                        ││                                                  ││ Last deployed: yyyy-mm-ddThh:mm:ssZ (… │
+│                        ││                                                  ││ Description: Upgrade complete          │
+│                        ││                                                  ││ Storage: Secret (2 revisions kept)     │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││ Notes                                  │
+│                        ││                                                  ││ Visit https://web.example.com          │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+ staging · shop                                                                                             theme vault
+  /  filter   d  summary   alt+h  history   v  values   M  manifest   D  diff   alt+r  rollback   X  uninstall

@@ -32,10 +32,15 @@ const fn known(
 /// runs.
 const KNOWN: &[Known] = &[
     known("Namespace", "namespaces", &["ns"], "ns"),
+    known("Release", "releases", &["helm"], "helm"),
+    known("GatewayClass", "gatewayclasses", &["gc"], "gatewayclass"),
     known("Gateway", "gateways", &["gtw"], "gtw"),
     known("Ingress", "ingresses", &["ing"], "ing"),
     known("HTTPRoute", "httproutes", &[], "httproute"),
     known("GRPCRoute", "grpcroutes", &[], "grpcroute"),
+    known("TLSRoute", "tlsroutes", &[], "tlsroute"),
+    known("TCPRoute", "tcproutes", &[], "tcproute"),
+    known("UDPRoute", "udproutes", &[], "udproute"),
     known("Service", "services", &["svc"], "svc"),
     known("EndpointSlice", "endpointslices", &[], "eps"),
     known("Endpoints", "endpoints", &["ep"], "ep"),

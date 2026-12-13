@@ -1,0 +1,50 @@
+direction LeftToRight
+bounds [0.0 0.0 162.0 33.709773622927926]
+nodes 13
+  0 shop/secret/sh.helm.release.v1.web.v1 label=secret/sh.helm.release.v1.web.v1 x=44.0 y=23.709773622927926 w=30.0 h=4.0 layer=1
+  1 shop/secret/sh.helm.release.v1.web.v2 label=secret/sh.helm.release.v1.web.v2 x=44.0 y=29.709773622927926 w=30.0 h=4.0 layer=1
+  2 shop/svc/api label=svc/api x=132.0 y=0.0 w=30.0 h=4.0 layer=3
+  3 shop/svc/db label=svc/db x=132.0 y=20.0 w=30.0 h=4.0 layer=3
+  4 shop/svc/web label=svc/web x=132.0 y=11.333333333333332 w=30.0 h=4.0 layer=3
+  5 shop/deploy/web label=deploy/web x=44.0 y=15.709773622927925 w=30.0 h=4.0 layer=1
+  6 shop/grpcroute/api label=grpcroute/api x=88.0 y=0.0 w=30.0 h=4.0 layer=2
+  7 shop/gtw/public label=gtw/public x=44.0 y=7.645113188536037 w=30.0 h=4.0 layer=1
+  8 (cluster)/gatewayclass/public-lb label=gatewayclass/public-lb x=0.0 y=7.645113188536037 w=30.0 h=4.0 layer=0
+  9 shop/httproute/web label=httproute/web x=88.0 y=6.0 w=30.0 h=4.0 layer=2
+  10 shop/tcproute/db label=tcproute/db x=88.0 y=20.0 w=30.0 h=4.0 layer=2
+  11 shop/tlsroute/tls label=tlsroute/tls x=88.0 y=12.0 w=30.0 h=4.0 layer=2
+  12 shop/helm/web label=helm/web x=0.0 y=21.709773622927926 w=30.0 h=4.0 layer=0
+edges 13
+  0 6->2 routes (118.0,2.0) (132.0,2.0)
+  1 7->6 routes (74.0,9.645113188536037) (88.0,2.0)
+  2 7->9 routes (74.0,9.645113188536037) (88.0,8.0)
+  3 7->10 routes (74.0,9.645113188536037) (88.0,22.0)
+  4 7->11 routes (74.0,9.645113188536037) (88.0,14.0)
+  5 8->7 routes (30.0,9.645113188536037) (44.0,9.645113188536037)
+  6 9->4 routes (118.0,8.0) (132.0,13.333333333333332)
+  7 10->3 routes (118.0,22.0) (132.0,22.0)
+  8 11->4 routes (118.0,14.0) (132.0,13.333333333333332)
+  9 12->0 uses (30.0,23.709773622927926) (44.0,25.709773622927926)
+  10 12->1 uses (30.0,23.709773622927926) (44.0,31.709773622927926)
+  11 12->4 owns (30.0,23.709773622927926) (44.0,21.709773622927926) (74.0,21.709773622927926) (88.0,18.0) (118.0,18.0) (132.0,13.333333333333332)
+  12 12->5 owns (30.0,23.709773622927926) (44.0,17.709773622927926)
+adjacency
+  0 in [9] out []
+  1 in [10] out []
+  2 in [0] out []
+  3 in [7] out []
+  4 in [6, 8, 11] out []
+  5 in [12] out []
+  6 in [1] out [0]
+  7 in [5] out [1, 2, 3, 4]
+  8 in [] out [5]
+  9 in [2] out [6]
+  10 in [3] out [7]
+  11 in [4] out [8]
+  12 in [] out [9, 10, 11, 12]
+regions 4
+  namespace (cluster) namespace=0 count=1 spans [0.0 7.645113188536037 30.0 11.645113188536037]
+  namespace shop namespace=1 count=12 spans [0.0 21.709773622927926 30.0 25.709773622927926] [44.0 7.645113188536037 74.0 33.709773622927926] [88.0 0.0 118.0 24.0] [132.0 0.0 162.0 24.0]
+  app (cluster)/public-lb namespace=0 count=1 spans [0.0 7.645113188536037 30.0 11.645113188536037]
+  app shop/web namespace=1 count=12 spans [0.0 21.709773622927926 30.0 25.709773622927926] [44.0 7.645113188536037 74.0 33.709773622927926] [88.0 0.0 118.0 24.0] [132.0 0.0 162.0 24.0]
+folds 0

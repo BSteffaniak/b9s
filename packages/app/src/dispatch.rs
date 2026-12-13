@@ -264,6 +264,17 @@ impl App {
             Action::ProblemOpen => self.open_problem(false),
             Action::ProblemGraph => self.open_problem(true),
             Action::CommandOutput => self.show_command_output(),
+            Action::WhoCan | Action::WhatCan | Action::CanI => self.rbac_action(action),
+            Action::Apply => self.open_palette_with("apply "),
+            Action::HelmHistory
+            | Action::HelmValues
+            | Action::HelmManifest
+            | Action::HelmDiff
+            | Action::HelmComputedValues
+            | Action::HelmDiffValues
+            | Action::HelmDiffRevision
+            | Action::HelmUninstall
+            | Action::HelmRollback => self.helm_action(action),
             Action::User(_) => self.run_user_command(action),
             Action::Palette => self.open_palette(),
             Action::Help => {
@@ -417,6 +428,10 @@ impl App {
                 _ => false,
             }),
             Action::ConfirmForce => self.change_write(|kind| match kind {
+                crate::writes::WriteKind::Apply { force, .. } => {
+                    *force = !*force;
+                    true
+                }
                 crate::writes::WriteKind::Delete(choice) => {
                     choice.force = !choice.force;
                     true
@@ -681,6 +696,7 @@ impl App {
                                 self.apply_favorite(screen, &label)
                             }
                             Some(PaletteTarget::Node(key)) => self.go_to_node(key),
+                            Some(PaletteTarget::Apply(path)) => self.load_apply(&path),
                             None => Update::redraw(),
                         }
                     }

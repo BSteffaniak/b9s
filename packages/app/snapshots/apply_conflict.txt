@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                    ⠋ ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop ────────────────────────────┤ ▾ ⤢ ├╮╭ ≡ Detail ──────────────────────────────╮
+│   all namespaces       ││                                                  ││                                        │
+│   default              ││                                                  ││                                        │
+│   kube-system          ││                                                  ││                                        │
+│   payments             ││                                                  ││                                        │
+│ ● shop                 ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│           ╭  Apply manifests/ (3 objects)  ──────────────────────────────────────────────────────────────╮           │
+│           │ context: staging                                                                             │▐          │
+│           │ 3 objects · server-side apply as b9s                                                         │▐          │
+│           │ The server's dry run:                                                                        │▐          │
+│           │ ✗ deployment/api: conflicts with other field managers                                        │▐          │
+│           │   .spec.replicas is managed by kubectl-client-side-apply                                     │▐          │
+│           │ = unchanged shop/deployment/web                                                              │▐          │
+│           │ + create shop/configmap/web-config                                                           │▐          │
+│           │ Cannot confirm: deployment/api conflicts with kubectl-client-side-apply                      │▐be it,    │
+│           │                                                                                              │▐nts       │
+│           │  y  confirm   n  cancel   alt+f  force conflicts                                             │▐          │
+│           ╰──────────────────────────────────────────────────────────────────────────────────────────────╯▐          │
+│            ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀          │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+ staging · shop                                                                                             theme vault
+

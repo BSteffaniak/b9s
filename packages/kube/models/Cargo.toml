@@ -11,11 +11,12 @@ repository.workspace = true
 version.workspace    = true
 
 [dependencies]
-serde      = { workspace = true }
-serde_json = { workspace = true }
-thiserror  = { workspace = true }
+bmux_deflate = { workspace = true }
+serde        = { workspace = true }
+serde_json   = { workspace = true }
+thiserror    = { workspace = true }
 
 [features]
 default = []
 
-fail-on-warnings = []
+fail-on-warnings = ["bmux_deflate/fail-on-warnings"]
