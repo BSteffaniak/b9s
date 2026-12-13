@@ -6,19 +6,22 @@
 │           │  Y            Show the resource's YAML                                                       │           │
 │           │  E            Show the resource's events                                                     │           │
 │           │  o            Sort by the next column                                                        │           │
-│           │  O            Reverse the sort                                                               │           │
+│           │  alt+o        Reverse the sort                                                               │           │
 │           │  w            Show every column (wide) or the default ones                                   │           │
+│           │  space        Mark the row, or unmark it                                                     │           │
+│           │  S            Mark the rows from the anchor to here                                          │           │
+│           │  O            Show only the marked rows (again: every row)                                   │           │
 │           │                                                                                              │           │
 │           │ Menus and pickers ────────────────────────────────────────────────────────────────────────── │           │
 │           │  ^P  ↑        Previous entry                                                                 │           │
 │           │  ^N  ↓        Next entry                                                                     │           │
-│           │  pgup         Up a page                                                                      │           │
+│      Nothi│  pgup         Up a page                                                                      │           │
 │           │  pgdn         Down a page                                                                    │           │
-│           │  enter        Choose the entry                                                               │           │
-│      Nothi│  esc          Close                                                                          │           │
+│     Waitin│  enter        Choose the entry                                                               │t          │
+│        con│  esc          Close                                                                          │           │
 │           │                                                                                              │           │
-│     Waitin│ Menus without a text box ─────────────────────────────────────────────────────────────────── │t          │
-│        con│  k            Previous entry                                                                 │           │
+│           │ Menus without a text box ─────────────────────────────────────────────────────────────────── │           │
+│           │  k            Previous entry                                                                 │           │
 │           │  j            Next entry                                                                     │           │
 │           │  space        Toggle the entry                                                               │           │
 │           │                                                                                              │           │
@@ -27,10 +30,7 @@
 │           │  n  q  esc    Cancel                                                                         │           │
 │           │                                                                                              │           │
 │           │ Scrollable text ──────────────────────────────────────────────────────────────────────────── │           │
-│           │  k  ↑         Scroll up                                                                      │           │
-│           │  j  ↓         Scroll down                                                                    │           │
-│           │  ^U  pgup     Scroll up a page                                                               │           │
-│           │   j  scroll   ^D  page   q  close                                                     80/124 │           │
+│           │   j  scroll   ^D  page   q  close                                                     80/127 │           │
 ╰───────────╰──────────────────────────────────────────────────────────────────────────────────────────────╯───────────╯
  staging · shop                                                                                             theme vault
 

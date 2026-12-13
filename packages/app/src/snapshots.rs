@@ -304,3 +304,64 @@ fn snapshot_kind_palette() {
     }
     check("kind_palette", &mut app);
 }
+
+#[test]
+fn snapshot_save_filter_editor() {
+    let mut app = app("staging");
+    crate::fixtures::live(&mut app);
+    let _ = app.on_event(&ch('/'));
+    crate::tests::type_in(&mut app, "name:web-* !status:crashloop");
+    let _ = app.on_event(&key(KeyCode::Enter));
+    let _ = app.on_event(&ctrl('s'));
+    crate::tests::type_in(&mut app, "healthy web");
+    // Through the filter (its helper opens there) to the description.
+    let _ = app.on_event(&key(KeyCode::Tab));
+    let _ = app.on_event(&key(KeyCode::Escape));
+    let back = bmux_tui::event::Event::Key(bmux_keyboard::KeyStroke {
+        key: KeyCode::Tab,
+        modifiers: bmux_keyboard::Modifiers {
+            shift: true,
+            ..bmux_keyboard::Modifiers::NONE
+        },
+    });
+    let _ = app.on_event(&back);
+    let _ = app.on_event(&back);
+    crate::tests::type_in(&mut app, "web pods that are not crash-looping");
+    check("save_filter_editor", &mut app);
+}
+
+#[test]
+fn snapshot_saved_filters_panel() {
+    let mut config = test_config();
+    config.filters.resources.insert(
+        "crashing".to_owned(),
+        b9s_config::SavedFilter {
+            filter: "status:crashloop".to_owned(),
+            description: Some("pods that keep restarting".to_owned()),
+            ..b9s_config::SavedFilter::default()
+        },
+    );
+    let mut app = App::new(Launch {
+        config,
+        ..crate::tests::launch("staging")
+    });
+    crate::fixtures::live(&mut app);
+    crate::tests::save_filter(&mut app, "name:web-*", "web");
+    crate::tests::save_filter(&mut app, "@web restarts:>0", "restarting web");
+    let _ = app.on_event(&crate::tests::alt('f'));
+    let _ = app.on_event(&ch('j'));
+    let _ = app.on_event(&ch('d'));
+    check("saved_filters_panel", &mut app);
+}
+
+#[test]
+fn snapshot_marked_table() {
+    let mut app = app("staging");
+    crate::fixtures::live(&mut app);
+    let _ = app.on_event(&key(KeyCode::Char(' ')));
+    let _ = app.on_event(&ch('j'));
+    let _ = app.on_event(&ch('j'));
+    let _ = app.on_event(&key(KeyCode::Char(' ')));
+    let _ = app.on_event(&ch('j'));
+    check("marked_table", &mut app);
+}

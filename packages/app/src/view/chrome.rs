@@ -210,6 +210,24 @@ pub fn status(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         )])
     };
     ui::put(cx, area.x, area.y, area.width, &left);
+    // A kept filter: ★ its saved label (the saved filters), or ☆ to save it.
+    if !list.filter_editing
+        && !list.filter.is_empty()
+        && let Some(screen) = crate::saved_filters::filter_screen(app.tab)
+    {
+        let (label, action) = app
+            .favorite_matching(screen, list.filter.value())
+            .map_or_else(
+                || (" ☆ save ".to_owned(), Action::SaveFilter),
+                |f| (format!(" ★ {} ", f.label), Action::SavedFilters),
+            );
+        let x = area.x + ui::line_width(&left) + 2;
+        let w = ui::width_of(&label);
+        if x + w < area.right() {
+            ui::put_str(cx, x, area.y, w, &label, theme.accent().bg(raised));
+            press(app, cx, action, Rect::new(x, area.y, w, 1));
+        }
+    }
 
     let mut right = Vec::new();
     let back_key = app
@@ -283,7 +301,6 @@ fn filter_line(app: &App, area: Rect, field: &crate::field::TextField, editing: 
 
 /// The filter helper, above the filter row: the filter as typed, its
 /// problems, and suggestions to complete with.
-#[allow(clippy::too_many_lines)] // one panel, top to bottom
 pub fn filter_help(app: &App, cx: &mut PaintCx<'_, '_>, full: Rect) {
     if app.modal.is_some() {
         return;
@@ -291,8 +308,6 @@ pub fn filter_help(app: &App, cx: &mut PaintCx<'_, '_>, full: Rect) {
     let Some((_, field)) = app.help_target() else {
         return;
     };
-    let typed = field.value().to_owned();
-    let problems = app.filter_problems();
     let summary = match app.tab {
         Screen::Resources => app.resources.table.as_ref().map_or_else(String::new, |t| {
             format!("{} of {}", app.resources.visible.len(), t.rows.len())
@@ -300,24 +315,89 @@ pub fn filter_help(app: &App, cx: &mut PaintCx<'_, '_>, full: Rect) {
         Screen::Events => format!("{} of {}", app.events.visible.len(), app.events.items.len()),
         Screen::PortForwards => String::new(),
     };
+    help_panel(
+        app,
+        cx,
+        HelpPlace::Above {
+            x: full.x + 1,
+            width: full.width.saturating_sub(2).min(96),
+            top: full.y + 3,
+            bottom: full.y + full.height.saturating_sub(2),
+        },
+        field.value(),
+        &summary,
+        app.filter_problems(),
+        ("done", "clear"),
+    );
+}
+
+/// Where the filter helper goes.
+#[derive(Debug, Clone, Copy)]
+pub enum HelpPlace {
+    /// Growing up from `bottom` (the screen's filter row).
+    Above {
+        /// Left edge.
+        x: u16,
+        /// Width.
+        width: u16,
+        /// Highest it may reach.
+        top: u16,
+        /// Its bottom edge.
+        bottom: u16,
+    },
+    /// Growing down from `top` (under the editor's filter field).
+    Below {
+        /// Left edge.
+        x: u16,
+        /// Width.
+        width: u16,
+        /// Its top edge.
+        top: u16,
+        /// Lowest it may reach.
+        bottom: u16,
+    },
+}
+
+/// The filter helper panel: the filter as typed (with `summary`), its
+/// problems, and suggestions; `labels` name what enter and escape do.
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)] // one panel, top to bottom
+pub fn help_panel(
+    app: &App,
+    cx: &mut PaintCx<'_, '_>,
+    place: HelpPlace,
+    typed: &str,
+    summary: &str,
+    problems: &[String],
+    labels: (&str, &str),
+) {
+    let typed = typed.to_owned();
     let theme = app.theme;
     let bg = super::panel_bg(&theme);
     let help = &app.filter_help;
     let shown_problems = problems.len().min(2);
     let rows = shown_problems + 1 + usize::from(!help.items.is_empty()) + help.items.len() + 1;
     let wanted = u16::try_from(rows + 2).unwrap_or(u16::MAX);
-    let bottom = full.y + full.height.saturating_sub(2);
-    let top = full.y + 3;
+    let (HelpPlace::Above {
+        x,
+        width,
+        top,
+        bottom,
+    }
+    | HelpPlace::Below {
+        x,
+        width,
+        top,
+        bottom,
+    }) = place;
     if bottom < top + 4 {
         return;
     }
     let height = wanted.min(bottom - top);
-    let area = Rect::new(
-        full.x + 1,
-        bottom - height,
-        full.width.saturating_sub(2).min(96),
-        height,
-    );
+    let y = match place {
+        HelpPlace::Above { .. } => bottom - height,
+        HelpPlace::Below { .. } => top,
+    };
+    let area = Rect::new(x, y, width, height);
     app.regions.borrow_mut().filter_help = Some(area);
     ui::fill(cx, area, theme.base());
     let title = Line::from_spans(vec![Span::styled(" Filter help ", theme.title().bg(bg))]);
@@ -430,8 +510,11 @@ pub fn filter_help(app: &App, cx: &mut PaintCx<'_, '_>, full: Rect) {
         row(cx, y, i + 1, &item.label, &item.detail);
         y += 1;
     }
-    let enter = if app.filter_pick > 0 { "use" } else { "done" };
-    let mut hints = vec![(Action::InputSubmit, enter), (Action::InputCancel, "clear")];
+    let enter = if app.filter_pick > 0 { "use" } else { labels.0 };
+    let mut hints = vec![
+        (Action::InputSubmit, enter),
+        (Action::InputCancel, labels.1),
+    ];
     if !help.items.is_empty() {
         hints.push((Action::FilterComplete, "complete"));
         hints.push((Action::FilterNextSuggestion, "choose"));
@@ -500,6 +583,22 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                 (A::Escape, "back"),
                 (A::NextPane, "focus"),
                 (A::PaneMaximize, "maximize"),
+                (A::Palette, "commands"),
+                (A::Help, "help"),
+            ],
+            (Screen::Resources, _) if !app.resources.marks.is_empty() => vec![
+                (A::MarkToggle, "toggle"),
+                (A::MarkRange, "range"),
+                (
+                    A::ShowMarked,
+                    if app.resources.only_marked {
+                        "every row"
+                    } else {
+                        "only these"
+                    },
+                ),
+                (A::Copy, "copy names"),
+                (A::Escape, "clear"),
                 (A::Palette, "commands"),
                 (A::Help, "help"),
             ],

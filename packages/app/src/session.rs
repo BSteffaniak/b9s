@@ -3,7 +3,8 @@
 //! Adapted from bdag's `session.rs`. `$XDG_STATE_HOME/b9s/state.toml` holds
 //! the pane layout (`[panes]`), and per kubeconfig context the screen, the
 //! kind, its filters, the namespace and the selected row
-//! (`[sessions.<context>]`), plus whether the first-run tip was shown.
+//! (`[sessions.<context>]`), the filters saved from the app (`[[filters]]`,
+//! shared by every context), plus whether the first-run tip was shown.
 //!
 //! Each part is written by reading the file, changing its own table and
 //! writing it back, so the parts never overwrite each other.
@@ -31,6 +32,9 @@ pub struct StateFile {
     pub sessions: BTreeMap<String, Session>,
     /// The first-run tip has been shown.
     pub tip_shown: bool,
+    /// Filters saved from the app, shared by every context.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub filters: Vec<crate::saved_filters::StoredFilter>,
 }
 
 /// Where one context was left.

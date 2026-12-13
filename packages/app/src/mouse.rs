@@ -120,9 +120,26 @@ impl App {
                 self.last_click = if double { None } else { Some((now, x, y)) };
                 if self.modal.is_some() {
                     self.modal_click(x, y, double)
+                } else if let Some(update) = self.select_click(mouse) {
+                    update
                 } else {
                     self.click(x, y, double)
                 }
+            }
+            MouseEventKind::Up(MouseButton::Left) if self.resources.mark_drag.is_some() => {
+                let start = self.resources.mark_drag.take().unwrap_or(0);
+                let list = self
+                    .regions
+                    .borrow()
+                    .lists
+                    .iter()
+                    .find(|l| l.kind == ListKind::Table)
+                    .copied();
+                let end = list.map_or(start, |l| {
+                    let y = y.clamp(l.rect.y, l.rect.y + l.rect.height.saturating_sub(1));
+                    row_at(&l, y).unwrap_or_else(|| l.len.saturating_sub(1))
+                });
+                self.toggle_rows(start, end)
             }
             MouseEventKind::Move if matches!(self.modal, Some(Modal::Context(_))) => {
                 let row = self
@@ -138,6 +155,38 @@ impl App {
             MouseEventKind::ScrollDown => self.wheel(x, y, WHEEL_ROWS),
             _ => Update::none(),
         }
+    }
+
+    /// Marking gestures on the resource table: ctrl+press starts a row
+    /// range (released on the same row, it toggles that row), alt+click
+    /// marks the rows from the anchor, and a plain click starts over.
+    fn select_click(&mut self, mouse: &MouseEvent) -> Option<Update<Msg>> {
+        let (x, y) = (mouse.position.x, mouse.position.y);
+        let list = self
+            .regions
+            .borrow()
+            .lists
+            .iter()
+            .find(|l| l.kind == ListKind::Table && contains(l.rect, x, y))
+            .copied()?;
+        let row = row_at(&list, y)?;
+        if mouse.modifiers.ctrl {
+            self.resources.mark_drag = Some(row);
+            self.focus = crate::state::Focus::List;
+            return Some(Update::redraw());
+        }
+        if mouse.modifiers.alt {
+            let update = self.pick(ListKind::Table, row, false);
+            return Some(update.merge(self.mark_range(row)));
+        }
+        if !self.resources.marks.is_empty() {
+            let _ = self.clear_marks();
+        }
+        let table = self.resources.table.as_ref()?;
+        let index = *self.resources.visible.get(row)?;
+        let name = table.column_index("Name");
+        self.resources.anchor = Some(crate::browse::mark_key(&table.rows[index], name));
+        None
     }
 
     fn click(&mut self, x: u16, y: u16, double: bool) -> Update<Msg> {
@@ -174,8 +223,18 @@ impl App {
 
     fn modal_click(&mut self, x: u16, y: u16, double: bool) -> Update<Msg> {
         let regions = self.regions.borrow().clone();
+        // The editor's filter helper may reach outside the dialog.
+        if let Some((index, _)) = regions.suggestions.iter().find(|(_, r)| contains(*r, x, y)) {
+            return self.use_suggestion(*index);
+        }
+        if regions.filter_help.is_some_and(|r| contains(r, x, y)) {
+            return Update::none();
+        }
         if !regions.modal.is_some_and(|r| contains(r, x, y)) {
             return self.close_modal();
+        }
+        if let Some((hit, _)) = regions.favorites.iter().find(|(_, r)| contains(*r, x, y)) {
+            return self.favorites_click(*hit);
         }
         if let Some(update) = self.field_click(regions.field, x, y) {
             return update;
@@ -230,6 +289,9 @@ impl App {
                 Some(row) => self.appearance_contrast(row, Some(delta < 0)),
                 None => self.appearance_step(delta.signum()),
             };
+        }
+        if matches!(self.modal, Some(Modal::Favorites(_))) {
+            return self.panel_menu(Action::MenuDown, Some(delta.signum()));
         }
         if let Some(modal) = self.modal.as_ref() {
             return match modal {

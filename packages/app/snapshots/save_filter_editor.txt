@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 1 of 4 · N ago  ──────────┤ ▾ ⤢ ├╮╭ ≡ web-7d9f-abcde ──────────────────────╮
+│   all namespaces       ││ NAME            READY  STATUS    RESTARTS  AGE   ││ d Describe  Y YAML  E Events           │
+│   default              ││ web-7d9f-abcde  1/1    Running   0         3d    ││                                        │
+│   kube-system          ││                                                  ││ ⠋ Loading…                             │
+│   payments             ││                                                  ││                                        │
+│ ● shop                 ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│           ╭  New saved resources filter  ────────────────────────────────────────────────────────────────╮           │
+│           │  label        healthy web                                                                    │▐          │
+│           │                                                                                              │▐          │
+│           │  filter       name:web-* !status:crashloop                                                   │▐          │
+│           │                                                                                              │▐          │
+│           │  description  web pods that are not crash-looping▏                                           │▐          │
+│           │                                                                                              │▐          │
+│           │  contexts     every context (or: staging, prod)                                              │▐          │
+│           │                                                                                              │▐          │
+│           │               ✓ 1 of 4 pods here                                                             │▐          │
+│           │                                                                                              │▐          │
+│           │                Save    Cancel                                                                │▐          │
+│           │   enter  save   tab  next field   esc  leave field                                           │▐          │
+│           ╰──────────────────────────────────────────────────────────────────────────────────────────────╯▐          │
+│            ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀          │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+ /  name:web-* !status:crashloop   ☆ save                                                                   theme vault
+

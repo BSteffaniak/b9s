@@ -139,11 +139,18 @@ pub fn resources(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: b
             floors[i] = natural[i].min(12);
         }
     }
-    let widths = fit_widths(&natural, &floors, usize::from(area.width.saturating_sub(1)));
+    // With marks, a gutter shows them (✓).
+    let marking = !app.resources.marks.is_empty();
+    let gutter: u16 = if marking { 2 } else { 0 };
+    let widths = fit_widths(
+        &natural,
+        &floors,
+        usize::from(area.width.saturating_sub(1 + gutter)),
+    );
 
     // Header.
     let sort = app.resources.sort.clone();
-    let mut x = area.x;
+    let mut x = area.x + gutter;
     let header_style = theme.muted().bg(bg).add_modifier(Modifier::BOLD);
     ui::fill(cx, ui::row(area, 0), Style::new().bg(bg));
     let mut header_rects = Vec::new();
@@ -194,12 +201,33 @@ pub fn resources(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: b
         .collect();
     let len = visible.len();
     let rows = &table.rows;
+    let marks = &app.resources.marks;
+    let name_index = table.column_index("Name");
+    let marked_bg = color(b9s_theme::bcode::mix(theme.surface, theme.special, 0.16));
     let state = &mut app.resources.list.rows;
     UniformList::new("resources", len).paint(list_area, state, cx, |i, r, selected, cx| {
         let row = &rows[visible[i]];
-        let (fill, text) = row_styles(&theme, selected, focused);
+        let marked = marking && marks.contains(&crate::browse::mark_key(row, name_index));
+        let (fill, text) = if marked && !selected {
+            (Style::new().bg(marked_bg), theme.text().bg(marked_bg))
+        } else {
+            row_styles(&theme, selected, focused)
+        };
         ui::fill(cx, r, fill);
-        let mut x = r.x;
+        if marked {
+            ui::put_str(
+                cx,
+                r.x,
+                r.y,
+                gutter,
+                "✓",
+                theme
+                    .tone_text(Tone::Special)
+                    .bg(fill.bg.unwrap_or(bg))
+                    .add_modifier(Modifier::BOLD),
+            );
+        }
+        let mut x = r.x + gutter;
         for (c, column) in columns.iter().enumerate() {
             let w = widths[c];
             if w == 0 {

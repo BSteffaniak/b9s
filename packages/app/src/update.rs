@@ -187,6 +187,7 @@ impl App {
         if self.modal.is_some() {
             return match &mut self.modal {
                 Some(Modal::Palette { query, .. }) => Some(query),
+                Some(Modal::FilterEditor(editor)) => editor.field(),
                 _ => None,
             };
         }
@@ -198,6 +199,12 @@ impl App {
     pub(crate) fn after_field_change(&mut self) -> Update<Msg> {
         if matches!(self.modal, Some(Modal::Palette { .. })) {
             self.refresh_palette();
+            return Update::redraw();
+        }
+        if let Some(Modal::FilterEditor(editor)) = self.modal.as_mut() {
+            editor.error = None;
+            self.refresh_editor_preview();
+            self.refresh_filter_help();
             return Update::redraw();
         }
         self.refresh_filter_help();
@@ -335,10 +342,16 @@ impl App {
         }
     }
 
-    /// What copying copies: the selected row's name (an event's object),
-    /// else the context's name.
+    /// What copying copies: the marked rows (`kind/name` per line), the
+    /// selected row's name (an event's object), else the context's name.
     #[must_use]
     pub fn copy_text(&self) -> Option<String> {
+        if self.tab == Screen::Resources && !self.resources.marks.is_empty() {
+            let names = self.marked_names();
+            if !names.is_empty() {
+                return Some(names.join("\n"));
+            }
+        }
         let row = match self.tab {
             Screen::Resources => self.selected_row_name(),
             Screen::Events => self.selected_event().map(|e| {
@@ -358,8 +371,14 @@ impl App {
         let Some(text) = self.copy_text() else {
             return Update::none();
         };
+        let lines = text.lines().count();
+        let what = if lines > 1 {
+            format!("{lines} names")
+        } else {
+            text.clone()
+        };
         match crate::outside::copy(&text) {
-            Ok(()) => self.toast(Tone::Success, format!("Copied {text}")),
+            Ok(()) => self.toast(Tone::Success, format!("Copied {what}")),
             Err(e) => self.toast(Tone::Error, format!("Clipboard: {e}")),
         }
         Update::redraw()

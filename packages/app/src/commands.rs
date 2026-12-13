@@ -49,6 +49,13 @@ impl Action {
             Self::SortNext | Self::SortReverse | Self::ToggleWide => {
                 resources && app.resources.table.is_some()
             }
+            Self::MarkToggle | Self::MarkRange => resources && app.selected_row().is_some(),
+            Self::ShowMarked => {
+                resources && (app.resources.only_marked || !app.resources.marks.is_empty())
+            }
+            Self::SaveFilter => crate::saved_filters::filter_screen(app.tab)
+                .is_some_and(|s| !app.screen_filter(s).is_empty()),
+            Self::SavedFilters => crate::saved_filters::filter_screen(app.tab).is_some(),
             Self::PaneMaximize
             | Self::PaneMinimize
             | Self::PaneWider
@@ -58,8 +65,7 @@ impl Action {
             Self::PaneClose => app
                 .focused_pane()
                 .is_some_and(crate::panes::PaneId::closable),
-            // Saved filters arrive with the filter language; every
-            // arrangement is side by side, so taller and shorter never
+            // Every arrangement is side by side, so taller and shorter never
             // apply; movement, menus and editing are not palette commands.
             _ => false,
         }
@@ -278,6 +284,39 @@ pub fn palette_items(app: &App, query: &str) -> Vec<PaletteItem> {
     }
     let q = query.trim();
     let mut scored: Vec<(i64, PaletteItem)> = kind_items(app, q);
+    // Saved filters, of either screen.
+    for screen in [
+        b9s_config::FilterScreen::Resources,
+        b9s_config::FilterScreen::Events,
+    ] {
+        for favorite in app.favorites(screen) {
+            let score = if q.is_empty() {
+                Some(600)
+            } else {
+                [
+                    fuzzy_score(q, &favorite.label).map(|s| s + 30),
+                    fuzzy_score(q, &format!("filter {}", favorite.label)),
+                ]
+                .into_iter()
+                .flatten()
+                .max()
+            };
+            if let Some(score) = score {
+                scored.push((
+                    score,
+                    PaletteItem {
+                        target: PaletteTarget::Favorite {
+                            screen,
+                            label: favorite.label.clone(),
+                        },
+                        label: format!("★ {}", favorite.label),
+                        hint: format!("{} filter", screen.name()),
+                        key: None,
+                    },
+                ));
+            }
+        }
+    }
     for action in Action::ALL {
         if !action.in_palette() || !action.available(app) {
             continue;

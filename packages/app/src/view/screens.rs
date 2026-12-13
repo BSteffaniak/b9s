@@ -53,6 +53,12 @@ fn title(app: &App, pane: PaneId) -> String {
                     format!("{shown} of {total}")
                 });
             }
+            if !app.resources.marks.is_empty() {
+                parts.push(format!("✓ {} marked", app.resources.marks.len()));
+            }
+            if app.resources.only_marked {
+                parts.push("only marked".to_owned());
+            }
             parts.extend(app.resources.fetched.map(|t| ago(t, app.now())));
             parts.extend(feed_note(app.resources.status.as_ref()).map(str::to_owned));
             parts.join(" · ")

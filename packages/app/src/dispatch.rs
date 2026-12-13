@@ -49,6 +49,14 @@ impl App {
                 scopes.extend([Scope::Appearance, Scope::ListMenu, Scope::Menu]);
             }
             Some(Modal::Help { .. } | Modal::Text { .. }) => scopes.push(Scope::Pager),
+            Some(Modal::Favorites(_)) => {
+                scopes.extend([Scope::SavedFilters, Scope::ListMenu, Scope::Menu]);
+            }
+            // Typing the filter: the filter helper's keys first.
+            Some(Modal::FilterEditor(_)) if self.filter_help_open() => {
+                scopes.extend([Scope::Filter, Scope::FilterEditor, Scope::Input]);
+            }
+            Some(Modal::FilterEditor(_)) => scopes.extend([Scope::FilterEditor, Scope::Input]),
             None if self.editing() => scopes.extend([Scope::Filter, Scope::Input, Scope::Global]),
             None => scopes.extend(self.screen_scopes()),
         }
@@ -67,7 +75,7 @@ impl App {
     /// Whether a text box has the keyboard (printable keys type into it).
     const fn typing(&self) -> bool {
         match &self.modal {
-            Some(Modal::Palette { .. }) => true,
+            Some(Modal::Palette { .. } | Modal::FilterEditor(_)) => true,
             Some(_) => false,
             None => self.editing(),
         }
@@ -142,6 +150,7 @@ impl App {
     /// Close the open dialog the way its cancel action would.
     pub fn close_modal(&mut self) -> Update<Msg> {
         let action = match &self.modal {
+            Some(Modal::FilterEditor(_)) => return self.editor_cancel(),
             Some(Modal::Help { .. } | Modal::Text { .. }) => Action::PagerClose,
             Some(_) => Action::MenuClose,
             None => return Update::none(),
@@ -222,16 +231,14 @@ impl App {
             }
             Action::PaneLeft => self.focus_pane(-1),
             Action::PaneRight => self.focus_pane(1),
-            // TODO: saving filters from the app (bdag's saved_filters.rs,
-            // favorites_ui.rs); `@label` already expands declared ones.
-            Action::SaveFilter | Action::SavedFilters => {
-                self.toast(
-                    Tone::Info,
-                    "Saving filters in b9s comes later: declare them under [filters.resources] \
-                     or [filters.events] and use @label",
-                );
-                Update::redraw()
+            Action::SaveFilter => self.prompt_save_filter(),
+            Action::SavedFilters => self.open_saved_filters(),
+            Action::SavedFilterEdit | Action::SavedFilterNew | Action::SavedFilterDelete => {
+                self.panel_action(action)
             }
+            Action::EditorNextField => self.editor_step(1),
+            Action::EditorPreviousField => self.editor_step(-1),
+            Action::EditorDelete => self.editor_delete(),
 
             Action::Left => self.navigate_side(false),
             Action::Right => self.navigate_side(true),
@@ -246,6 +253,9 @@ impl App {
             Action::SortNext => self.sort_next(1),
             Action::SortReverse => self.sort_reverse(),
             Action::ToggleWide => self.toggle_wide(),
+            Action::MarkToggle => self.toggle_mark_cursor(),
+            Action::MarkRange => self.mark_range_cursor(),
+            Action::ShowMarked => self.toggle_only_marked(),
 
             // Dialogs
             Action::MenuUp
@@ -272,8 +282,20 @@ impl App {
             | Action::ContrastRaise
             | Action::ContrastReset => self.appearance_action(action),
 
-            // Text boxes
+            // Text boxes. In the saved filter editor, the helper's keys move
+            // between fields when there is nothing to complete or choose.
             Action::InputSubmit => self.submit_field(),
+            Action::FilterNextSuggestion
+                if self.help_in_editor() && self.filter_help.items.is_empty() =>
+            {
+                self.editor_step(1)
+            }
+            Action::FilterComplete if self.help_in_editor() && !self.completion_changes() => {
+                self.editor_step(1)
+            }
+            Action::FilterPreviousSuggestion if self.help_in_editor() && self.filter_pick == 0 => {
+                self.editor_step(-1)
+            }
             Action::FilterNextSuggestion => self.pick_suggestion(1),
             Action::FilterPreviousSuggestion => self.pick_suggestion(-1),
             Action::FilterComplete => self.complete_filter(),
@@ -288,16 +310,9 @@ impl App {
             | Action::InputDeleteToStart
             | Action::InputDeleteToEnd => self.edit_field(action),
 
-            // Nothing to confirm, complete, or edit yet (writes and saved
-            // filters come in later milestones).
+            // Nothing to confirm yet (writes come in a later milestone).
             Action::ConfirmYes
             | Action::ConfirmNo
-            | Action::SavedFilterEdit
-            | Action::SavedFilterNew
-            | Action::SavedFilterDelete
-            | Action::EditorNextField
-            | Action::EditorPreviousField
-            | Action::EditorDelete
             | Action::Up
             | Action::Down
             | Action::PageUp
@@ -324,11 +339,14 @@ impl App {
 
     /// Leave the filter, keeping it (or use the highlighted suggestion).
     fn submit_field(&mut self) -> Update<Msg> {
-        if self.modal.is_some() {
-            return Update::none();
-        }
         if self.filter_pick > 0 && self.filter_help_open() {
             return self.use_suggestion(self.filter_pick);
+        }
+        if matches!(self.modal, Some(Modal::FilterEditor(_))) {
+            return self.editor_save();
+        }
+        if self.modal.is_some() {
+            return Update::none();
         }
         self.stop_editing();
         Update::redraw()
@@ -336,6 +354,9 @@ impl App {
 
     /// Cancel the filter: it clears.
     fn cancel_field(&mut self) -> Update<Msg> {
+        if matches!(self.modal, Some(Modal::FilterEditor(_))) {
+            return self.editor_escape();
+        }
         if self.modal.is_some() {
             return Update::none();
         }
@@ -378,11 +399,15 @@ impl App {
         }
     }
 
-    /// Back out of whatever is most specific: a docked detail, a filter.
+    /// Back out of whatever is most specific: a docked detail, the marks,
+    /// a filter.
     fn escape(&mut self) -> Update<Msg> {
         if self.focus == Focus::Detail {
             self.focus = Focus::List;
             return Update::redraw();
+        }
+        if self.tab == Screen::Resources && !self.resources.marks.is_empty() {
+            return self.clear_marks();
         }
         if !self.list().filter.is_empty() {
             self.list_mut().filter.clear();
@@ -401,6 +426,9 @@ impl App {
             Action::MenuPageDown => Some(10),
             _ => None,
         };
+        if matches!(self.modal, Some(Modal::Favorites(_))) {
+            return self.panel_menu(action, step);
+        }
         if matches!(self.modal, Some(Modal::Appearance(_))) {
             return match (action, step) {
                 (_, Some(delta)) => self.appearance_menu_step(delta),
@@ -426,6 +454,9 @@ impl App {
                             Some(PaletteTarget::Context(name)) => self.switch_context(&name),
                             Some(PaletteTarget::Namespace(ns)) => {
                                 self.set_namespace(ns).merge(Update::redraw())
+                            }
+                            Some(PaletteTarget::Favorite { screen, label }) => {
+                                self.apply_favorite(screen, &label)
                             }
                             None => Update::redraw(),
                         }

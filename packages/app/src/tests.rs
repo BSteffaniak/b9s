@@ -47,6 +47,17 @@ pub fn ctrl(c: char) -> Event {
     })
 }
 
+/// Alt+letter.
+pub fn alt(c: char) -> Event {
+    Event::Key(KeyStroke {
+        key: KeyCode::Char(c),
+        modifiers: Modifiers {
+            alt: true,
+            ..Modifiers::NONE
+        },
+    })
+}
+
 /// A config with a plain `staging` context and a protected `prod` one.
 pub fn test_config() -> Config {
     let mut config = Config::default();
@@ -479,7 +490,7 @@ fn sorting_by_a_column_and_reversing() {
             "web-7d9f-abcde"
         ]
     );
-    press(&mut app, &ch('O'));
+    press(&mut app, &alt('o'));
     assert_eq!(names(&app)[0], "web-7d9f-abcde");
     // o moves to the next column.
     press(&mut app, &ch('o'));
@@ -653,4 +664,334 @@ fn the_events_screen_lists_newest_first_and_filters() {
     assert_eq!(app.events.visible.len(), 1);
     let text = screen(&mut app, 140, 36);
     assert!(text.contains("pod/api-5c4b-xyz12"), "{text}");
+}
+
+// -- Marking several rows ------------------------------------------------------
+
+fn marked(app: &App) -> Vec<String> {
+    app.resources.marks.iter().map(|(_, n)| n.clone()).collect()
+}
+
+/// A left press (or release) on row `row` of the table, with modifiers.
+fn table_mouse(
+    app: &mut App,
+    row: usize,
+    kind: MouseEventKind,
+    modifiers: bmux_tui::event::MouseModifiers,
+) {
+    let _ = screen(app, 140, 36);
+    let list = app
+        .regions
+        .borrow()
+        .lists
+        .iter()
+        .find(|l| l.kind == crate::state::ListKind::Table)
+        .copied()
+        .unwrap();
+    let y = list.rect.y + u16::try_from(row - list.first).unwrap();
+    let mut event = MouseEvent::new(kind, Point::new(list.rect.x + 2, y));
+    event.modifiers = modifiers;
+    press(app, &Event::Mouse(event));
+}
+
+const CTRL: bmux_tui::event::MouseModifiers = bmux_tui::event::MouseModifiers {
+    shift: false,
+    alt: false,
+    ctrl: true,
+};
+const ALT: bmux_tui::event::MouseModifiers = bmux_tui::event::MouseModifiers {
+    shift: false,
+    alt: true,
+    ctrl: false,
+};
+
+#[test]
+fn marks_survive_live_updates_and_resorts() {
+    let mut app = app("staging");
+    fixtures::live(&mut app);
+    press(&mut app, &key(KeyCode::Char(' ')));
+    press(&mut app, &ch('j'));
+    press(&mut app, &key(KeyCode::Char(' ')));
+    assert_eq!(marked(&app), ["api-5c4b-xyz12", "web-7d9f-abcde"]);
+    // Sorting by status reorders the rows; the marks stay with theirs.
+    let _ = app.sort_by("Status", Some(true));
+    assert_eq!(names(&app)[0], "web-7d9f-abcde");
+    // A live update with the rows reordered and one changed keeps them.
+    let mut table = fixtures::pods();
+    table.rows.reverse();
+    table.rows[0].cells[2] = serde_json::json!("Error");
+    fixtures::feed(&mut app, Feed::Table, Snapshot::Table(table.clone()));
+    assert_eq!(marked(&app), ["api-5c4b-xyz12", "web-7d9f-abcde"]);
+    let selected: Vec<String> = app
+        .selected_objects()
+        .iter()
+        .map(|r| r.name().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        selected,
+        ["web-7d9f-abcde", "api-5c4b-xyz12"],
+        "table order"
+    );
+    let text = screen(&mut app, 140, 36);
+    assert!(text.contains("✓ 2 marked"), "{text}");
+    // A row that goes away loses its mark.
+    table.rows.retain(|r| r.name() != Some("api-5c4b-xyz12"));
+    fixtures::feed(&mut app, Feed::Table, Snapshot::Table(table));
+    assert_eq!(marked(&app), ["web-7d9f-abcde"]);
+    // The detail keeps following the cursor, not the marks.
+    let cursor = app.selected_row_name().unwrap();
+    assert!(screen(&mut app, 140, 36).contains(&format!("≡ {cursor}")));
+}
+
+#[test]
+fn ranges_extend_from_the_anchor_by_key_and_click() {
+    let mut app = app("staging");
+    fixtures::live(&mut app);
+    press(&mut app, &ch('j'));
+    press(&mut app, &key(KeyCode::Char(' ')));
+    press(&mut app, &ch('G'));
+    press(&mut app, &ch('S'));
+    assert_eq!(
+        marked(&app),
+        ["web-7d9f-abcde", "web-7d9f-fghij", "worker-6b8c-klmno"]
+    );
+    // esc clears the marks before anything else.
+    press(&mut app, &key(KeyCode::Escape));
+    assert!(app.resources.marks.is_empty());
+
+    // ctrl+click toggles one row; alt+click marks the range from it.
+    let down = MouseEventKind::Down(MouseButton::Left);
+    let up = MouseEventKind::Up(MouseButton::Left);
+    table_mouse(&mut app, 0, down, CTRL);
+    table_mouse(&mut app, 0, up, CTRL);
+    assert_eq!(marked(&app), ["api-5c4b-xyz12"]);
+    table_mouse(&mut app, 2, down, ALT);
+    assert_eq!(
+        marked(&app),
+        ["api-5c4b-xyz12", "web-7d9f-abcde", "web-7d9f-fghij"]
+    );
+    assert_eq!(app.resources.list.rows.selected, 2, "alt+click moves there");
+    // ctrl+drag toggles every row it covers.
+    table_mouse(&mut app, 1, down, CTRL);
+    table_mouse(&mut app, 3, up, CTRL);
+    assert_eq!(marked(&app), ["api-5c4b-xyz12", "worker-6b8c-klmno"]);
+    // A plain click starts over.
+    table_mouse(&mut app, 1, down, bmux_tui::event::MouseModifiers::NONE);
+    assert!(app.resources.marks.is_empty());
+}
+
+#[test]
+fn only_marked_rows_show_and_copy_names() {
+    let mut app = app("staging");
+    fixtures::live(&mut app);
+    press(&mut app, &ch('O'));
+    assert!(!app.resources.only_marked, "nothing marked");
+    press(&mut app, &key(KeyCode::Char(' ')));
+    press(&mut app, &ch('G'));
+    press(&mut app, &key(KeyCode::Char(' ')));
+    press(&mut app, &ch('O'));
+    assert_eq!(names(&app), ["api-5c4b-xyz12", "worker-6b8c-klmno"]);
+    let text = screen(&mut app, 140, 36);
+    assert!(text.contains("only marked"), "{text}");
+    let _ = crate::outside::recorded();
+    press(&mut app, &ch('y'));
+    assert_eq!(
+        crate::outside::recorded(),
+        ["copy pod/api-5c4b-xyz12\npod/worker-6b8c-klmno"]
+    );
+    // esc clears the marks and shows every row again.
+    press(&mut app, &key(KeyCode::Escape));
+    assert_eq!(names(&app).len(), 4);
+    // Across namespaces, names carry theirs.
+    let _ = app.set_namespace(None);
+    fixtures::feed(&mut app, Feed::Table, Snapshot::Table(fixtures::pods()));
+    press(&mut app, &key(KeyCode::Char(' ')));
+    let _ = crate::outside::recorded();
+    press(&mut app, &ch('y'));
+    assert_eq!(crate::outside::recorded(), ["copy shop/pod/api-5c4b-xyz12"]);
+}
+
+#[test]
+fn marks_belong_to_the_kind_and_namespace() {
+    let mut app = app("staging");
+    fixtures::live(&mut app);
+    press(&mut app, &key(KeyCode::Char(' ')));
+    assert_eq!(marked(&app).len(), 1);
+    let _ = app.set_namespace(Some("payments".to_owned()));
+    assert!(app.resources.marks.is_empty());
+    fixtures::feed(&mut app, Feed::Table, Snapshot::Table(fixtures::pods()));
+    press(&mut app, &key(KeyCode::Char(' ')));
+    let _ = app.show_kind("deploy");
+    assert!(app.resources.marks.is_empty());
+}
+
+// -- Saved filters --------------------------------------------------------------
+
+pub fn type_in(app: &mut App, text: &str) {
+    for c in text.chars() {
+        press(app, &key(KeyCode::Char(c)));
+    }
+}
+
+/// Filter the pods with `filter` and save it as `label` (ctrl+s).
+pub fn save_filter(app: &mut App, filter: &str, label: &str) {
+    press(app, &ch('/'));
+    press(app, &ctrl('u'));
+    type_in(app, filter);
+    press(app, &key(KeyCode::Enter));
+    press(app, &ctrl('s'));
+    assert!(matches!(app.modal, Some(Modal::FilterEditor(_))));
+    type_in(app, label);
+    press(app, &key(KeyCode::Enter));
+    assert!(app.modal.is_none(), "saved");
+}
+
+#[test]
+fn saving_a_filter_previews_it_and_stars_the_filter_row() {
+    let dir = b9s_test_support::TempDir::new();
+    let path = dir.path().join("state.toml");
+    let launch = || Launch {
+        panes: Some(crate::panes::Panes::new(
+            crate::panes::SavedPanes::default(),
+            Some(path.clone()),
+        )),
+        ..launch("staging")
+    };
+    let mut app = App::new(launch());
+    fixtures::live(&mut app);
+    let text = screen(&mut app, 140, 36);
+    assert!(!text.contains("☆ save"), "no filter, nothing to save");
+    press(&mut app, &ch('/'));
+    type_in(&mut app, "name:web-*");
+    press(&mut app, &key(KeyCode::Enter));
+    assert!(screen(&mut app, 140, 36).contains("☆ save"));
+    press(&mut app, &ctrl('s'));
+    let Some(Modal::FilterEditor(editor)) = &app.modal else {
+        panic!("no editor");
+    };
+    assert_eq!(editor.preview, "2 of 4 pods here");
+    assert_eq!(editor.filter.value(), "name:web-*");
+    // Typing the filter updates the preview as it goes.
+    press(&mut app, &key(KeyCode::Tab));
+    type_in(&mut app, "f");
+    let Some(Modal::FilterEditor(editor)) = &app.modal else {
+        panic!("no editor");
+    };
+    assert_eq!(editor.preview, "0 of 4 pods here");
+    press(&mut app, &key(KeyCode::Backspace));
+    press(&mut app, &key(KeyCode::Escape));
+    press(&mut app, &key(KeyCode::Enter));
+    let Some(Modal::FilterEditor(editor)) = &app.modal else {
+        panic!("no editor");
+    };
+    assert!(
+        editor.error.as_deref().unwrap().contains("empty"),
+        "a label first"
+    );
+    press(&mut app, &key(KeyCode::Tab));
+    type_in(&mut app, "web pods");
+    press(&mut app, &key(KeyCode::Enter));
+    assert!(app.modal.is_none());
+    let text = screen(&mut app, 140, 36);
+    assert!(text.contains("★ web pods"), "{text}");
+    // Kept in the state file, for every context.
+    assert_eq!(crate::session::read(&path).filters[0].label, "web pods");
+    let app = App::new(launch());
+    assert_eq!(
+        app.favorites(b9s_config::FilterScreen::Resources)[0].filter,
+        "name:web-*"
+    );
+}
+
+#[test]
+fn the_panel_applies_edits_renames_and_deletes() {
+    let mut app = app("staging");
+    fixtures::live(&mut app);
+    save_filter(&mut app, "name:web-*", "web");
+    save_filter(&mut app, "@web status:running", "web up");
+    // Clear the filter, then apply `web` from the panel.
+    press(&mut app, &key(KeyCode::Escape));
+    assert_eq!(names(&app).len(), 4);
+    press(&mut app, &alt('f'));
+    let Some(Modal::Favorites(panel)) = &app.modal else {
+        panic!("no panel");
+    };
+    assert_eq!(panel.rows.selected, 0);
+    press(&mut app, &key(KeyCode::Enter));
+    assert_eq!(app.resources.list.filter.value(), "name:web-*");
+    assert_eq!(names(&app).len(), 2);
+    // Rename `web`: `web up` and the filter row follow.
+    press(&mut app, &alt('f'));
+    press(&mut app, &ch('e'));
+    press(&mut app, &key(KeyCode::Tab));
+    press(&mut app, &ctrl('u'));
+    type_in(&mut app, "web-pods");
+    press(&mut app, &key(KeyCode::Enter));
+    assert!(
+        matches!(app.modal, Some(Modal::Favorites(_))),
+        "back to the panel"
+    );
+    let up = app
+        .favorite(b9s_config::FilterScreen::Resources, "web up")
+        .unwrap();
+    assert_eq!(up.filter, "@web-pods status:running");
+    assert!(
+        app.toasts
+            .iter()
+            .any(|t| t.text.contains("1 filter that uses it"))
+    );
+    // d twice deletes the highlighted one.
+    press(&mut app, &ch('j'));
+    press(&mut app, &ch('d'));
+    assert_eq!(app.saved_filters.len(), 2, "armed");
+    press(&mut app, &ch('d'));
+    assert_eq!(app.saved_filters.len(), 1);
+    press(&mut app, &key(KeyCode::Escape));
+    assert!(app.modal.is_none());
+}
+
+#[test]
+fn declared_filters_are_read_only_and_the_palette_applies_any() {
+    let mut config = test_config();
+    config.filters.events.insert(
+        "warnings".to_owned(),
+        b9s_config::SavedFilter {
+            filter: "type:warning".to_owned(),
+            description: Some("what went wrong".to_owned()),
+            ..b9s_config::SavedFilter::default()
+        },
+    );
+    let mut app = App::new(Launch {
+        config,
+        ..launch("staging")
+    });
+    fixtures::live(&mut app);
+    press(&mut app, &ch('2'));
+    press(&mut app, &alt('f'));
+    press(&mut app, &ch('d'));
+    assert!(app.toasts.iter().any(|t| t.text.contains("declared")));
+    press(&mut app, &ch('e'));
+    let Some(Modal::FilterEditor(editor)) = &app.modal else {
+        panic!("no editor");
+    };
+    assert!(editor.read_only);
+    press(&mut app, &key(KeyCode::Enter));
+    let Some(Modal::FilterEditor(editor)) = &app.modal else {
+        panic!("still open");
+    };
+    assert!(editor.error.as_deref().unwrap().contains("declared"));
+    press(&mut app, &key(KeyCode::Escape));
+    press(&mut app, &key(KeyCode::Escape));
+    assert!(app.modal.is_none());
+    // From resources, the palette applies the events filter there.
+    press(&mut app, &ch('1'));
+    press(&mut app, &ch(':'));
+    type_in(&mut app, "warnings");
+    let Some(Modal::Palette { items, .. }) = &app.modal else {
+        panic!("no palette");
+    };
+    assert_eq!(items[0].label, "★ warnings");
+    press(&mut app, &key(KeyCode::Enter));
+    assert_eq!(app.tab, Screen::Events);
+    assert_eq!(app.events.list.filter.value(), "type:warning");
 }

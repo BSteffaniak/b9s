@@ -89,6 +89,8 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         Some(Modal::Appearance(_)) => return super::appearance::render(app, cx, stage),
         Some(Modal::Layout { .. }) => return layout(app, cx, stage),
         Some(Modal::Context(_)) => return context(app, cx, stage),
+        Some(Modal::Favorites(_)) => return super::favorites::panel(app, cx, stage),
+        Some(Modal::FilterEditor(_)) => return super::favorites::editor(app, cx, stage),
         _ => {}
     }
     let theme = app.theme;
@@ -100,7 +102,11 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
     };
     pointer::backdrop(cx, stage);
     match modal {
-        Modal::Appearance(_) | Modal::Layout { .. } | Modal::Context(_) => {}
+        Modal::Appearance(_)
+        | Modal::Layout { .. }
+        | Modal::Context(_)
+        | Modal::Favorites(_)
+        | Modal::FilterEditor(_) => {}
         Modal::Help { scroll } => {
             let lines = &help;
             let h = u16::try_from(lines.len() + 3)

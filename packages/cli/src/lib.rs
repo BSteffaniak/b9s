@@ -67,6 +67,17 @@ async fn main(cli: Cli) -> Result<()> {
         Some(Command::Config(command)) => commands::config(&loaded, command),
         Some(Command::Contexts { json }) => kube::contexts(&cli, &loaded, *json),
         Some(Command::Doctor) => kube::doctor(&cli, &loaded).await,
+        Some(Command::Filters { all, json }) => {
+            let context = if *all {
+                None
+            } else {
+                let current = kube::kubeconfig()
+                    .ok()
+                    .and_then(|config| config.current_context);
+                loaded.context_name(cli.context.as_deref(), current.as_deref())
+            };
+            commands::filters(&loaded, context.as_deref(), *json)
+        }
         Some(Command::Get(args)) => {
             kube::check_selector(args.selector.as_deref())?;
             kube::get(&cli, &loaded, args).await

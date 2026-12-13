@@ -31,9 +31,11 @@
 //! * `d` describes, `Y` shows YAML (`y` copies, as in bdag), `E` shows the
 //!   selected object's events (k9s's `e` is edit, kept for writes).
 //! * `0` shows every namespace, as in k9s.
-//! * `o` sorts by the next column and `O` reverses the sort (k9s's
+//! * `o` sorts by the next column and `alt+o` reverses the sort (k9s's
 //!   `shift+<letter>` sorts would take the letters writes and logs need);
 //!   clicking a column header sorts by it.
+//! * Several rows, as in bdag: `space` marks a row, `S` extends a range
+//!   from the anchor, `O` shows only the marked rows, `esc` clears them.
 //! * `w` toggles the wide columns (`kubectl get -o wide`).
 //! * `r` refreshes now, and retries after an error.
 //! * `V` switches to the graph (a later milestone).
@@ -225,7 +227,7 @@ actions! {
     Refresh => Global, "refresh", "refresh", "Refresh now (reconnect after an error)", "reload update retry", true, ["r"];
     HistoryBack => Global, "back", "back", "Go back", "history previous", true, ["[", "ctrl+o"];
     HistoryForward => Global, "forward", "forward", "Go forward", "history next", true, ["]"];
-    Copy => Global, "copy", "copy", "Copy the selected name", "yank clipboard", true, ["y"];
+    Copy => Global, "copy", "copy", "Copy the selected name (or the marked rows)", "yank clipboard", true, ["y"];
     ContextMenu => Global, "context-menu", "menu", "What can be done with the selection (right click)", "actions context right click", false, ["shift+f10"];
     NextPane => Global, "next-pane", "focus", "Focus the next pane", "switch panel", true, ["tab"];
     PreviousPane => Global, "previous-pane", "focus back", "Focus the previous pane", "switch panel", true, ["shift+tab"];
@@ -257,7 +259,7 @@ actions! {
     Left => Navigation, "left", "left", "Left: the previous pane", "", false, ["h", "left"];
     Right => Navigation, "right", "right", "Right: the next pane", "", false, ["l", "right"];
     Open => Navigation, "open", "open", "Open the selected item", "", false, ["enter"];
-    Escape => Navigation, "escape", "back", "Back out: clear the filter, leave a pane", "", false, ["escape"];
+    Escape => Navigation, "escape", "back", "Back out: leave a pane, clear the marks, then the filter", "", false, ["escape"];
 
     // Resources
     ToggleGraph => Resources, "graph", "graph", "Switch between the table and the graph", "view map relations owners", true, ["shift+v"];
@@ -265,8 +267,11 @@ actions! {
     Yaml => Resources, "yaml", "yaml", "Show the resource's YAML", "manifest spec kubectl get -o yaml", true, ["shift+y"];
     ObjectEvents => Resources, "events", "events", "Show the resource's events", "warnings history kubectl events", true, ["shift+e"];
     SortNext => Resources, "sort", "sort", "Sort by the next column", "order column", true, ["o"];
-    SortReverse => Resources, "sort-reverse", "reverse", "Reverse the sort", "order descending ascending", true, ["shift+o"];
+    SortReverse => Resources, "sort-reverse", "reverse", "Reverse the sort", "order descending ascending", true, ["alt+o"];
     ToggleWide => Resources, "wide", "wide", "Show every column (wide) or the default ones", "columns -o wide", true, ["w"];
+    MarkToggle => Resources, "select", "select", "Mark the row, or unmark it", "multi select mark toggle ctrl+click", true, ["space"];
+    MarkRange => Resources, "select-range", "range", "Mark the rows from the anchor to here", "range span alt+click multi", true, ["shift+s"];
+    ShowMarked => Resources, "show-selection", "only these", "Show only the marked rows (again: every row)", "filter narrow only marked", true, ["shift+o"];
 
     // Menus
     MenuUp => Menu, "up", "up", "Previous entry", "", false, ["up", "ctrl+p"];

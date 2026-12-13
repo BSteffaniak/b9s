@@ -65,6 +65,15 @@ pub fn row_name(row: &TableRow, name_column: Option<usize>) -> String {
         .map_or_else(|| row.cell_text(name_column.unwrap_or(0)), str::to_owned)
 }
 
+/// A row's identity for marks: `(namespace, name)`.
+#[must_use]
+pub fn mark_key(row: &TableRow, name_column: Option<usize>) -> crate::state::MarkKey {
+    (
+        row.namespace().unwrap_or_default().to_owned(),
+        row_name(row, name_column),
+    )
+}
+
 /// What identifies a row's object: its uid, else `namespace/name`.
 fn row_key(row: &TableRow, name_column: Option<usize>) -> String {
     row.object.as_ref().and_then(Object::uid).map_or_else(
@@ -319,6 +328,7 @@ impl App {
                 if let Some(Snapshot::Table(table)) = update.snapshot {
                     self.resources.table = Some(table);
                     self.resources.fetched = Some(update.at);
+                    self.prune_marks();
                     self.refilter_resources(true);
                 }
                 return self.sync_detail().merge(Update::redraw());
@@ -404,6 +414,10 @@ impl App {
         r.visible.clear();
         r.sort = None;
         r.list.rows.selected = 0;
+        r.marks.clear();
+        r.anchor = None;
+        r.only_marked = false;
+        r.mark_drag = None;
         let tab = r.detail.tab;
         r.detail = Detail {
             tab,
@@ -436,37 +450,106 @@ impl App {
 
     // -- Rows -----------------------------------------------------------------
 
-    /// The saved filter labelled `label` for `screen`, in this context.
-    fn saved_filter(&self, screen: b9s_config::FilterScreen, label: &str) -> Option<String> {
-        let context = self.context_label();
-        self.config
-            .filters
-            .of(screen)
-            .get(label)
-            .filter(|f| f.applies_to(context))
-            .map(|f| f.filter.clone())
+    /// `text` parsed as a filter for `screen`, its `@label` references
+    /// expanded with this context's saved filters.
+    #[must_use]
+    pub fn parse_filter(&self, screen: b9s_config::FilterScreen, text: &str) -> filter::Filter {
+        let favorites = self.favorites(screen);
+        let lookup = |label: &str| {
+            favorites
+                .iter()
+                .find(|f| f.label == label)
+                .map(|f| f.filter.clone())
+        };
+        let scope = match screen {
+            b9s_config::FilterScreen::Resources => filter::Scope::Resources,
+            b9s_config::FilterScreen::Events => filter::Scope::Events,
+        };
+        filter::parse(text, scope, &lookup)
     }
 
     /// The resource filter, parsed.
     #[must_use]
     pub fn resource_filter(&self) -> filter::Filter {
-        let lookup = |label: &str| self.saved_filter(b9s_config::FilterScreen::Resources, label);
-        filter::parse(
+        self.parse_filter(
+            b9s_config::FilterScreen::Resources,
             self.resources.list.filter.value(),
-            filter::Scope::Resources,
-            &lookup,
         )
     }
 
     /// The events filter, parsed.
     #[must_use]
     pub fn events_filter(&self) -> filter::Filter {
-        let lookup = |label: &str| self.saved_filter(b9s_config::FilterScreen::Events, label);
-        filter::parse(
+        self.parse_filter(
+            b9s_config::FilterScreen::Events,
             self.events.list.filter.value(),
-            filter::Scope::Events,
-            &lookup,
         )
+    }
+
+    /// The table rows `filter` matches (indices, in table order).
+    #[must_use]
+    pub fn resource_matches(&self, filter: &filter::Filter) -> Vec<usize> {
+        let Some(table) = &self.resources.table else {
+            return Vec::new();
+        };
+        let columns = Columns::of(table);
+        let now = self.now();
+        let empty = BTreeMap::new();
+        let mut out = Vec::new();
+        for (i, row) in table.rows.iter().enumerate() {
+            if filter.is_empty() {
+                out.push(i);
+                continue;
+            }
+            let labels = row.object.as_ref().map(Object::labels);
+            let name = row_name(row, columns.name);
+            let status = columns.status.map(|c| row.cell_text(c));
+            let node = columns.node.map(|c| row.cell_text(c));
+            let facts = Facts {
+                name: &name,
+                namespace: row.namespace(),
+                labels: Some(labels.as_ref().unwrap_or(&empty)),
+                status: status.as_deref(),
+                node: node.as_deref(),
+                restarts: columns
+                    .restarts
+                    .and_then(|c| filter::leading_number(&row.cell_text(c))),
+                age: row
+                    .object
+                    .as_ref()
+                    .and_then(Object::creation_timestamp)
+                    .map(|t| t.seconds_until(now)),
+                ..Facts::default()
+            };
+            if filter.matches(&facts) {
+                out.push(i);
+            }
+        }
+        out
+    }
+
+    /// The events `filter` matches (indices into the events listed).
+    #[must_use]
+    pub fn event_matches(&self, filter: &filter::Filter) -> Vec<usize> {
+        let now = self.now();
+        let mut out = Vec::new();
+        for (i, e) in self.events.items.iter().enumerate() {
+            let facts = Facts {
+                name: e.str_at("/involvedObject/name").unwrap_or_default(),
+                namespace: e.namespace(),
+                kind_of_event: e.str_at("/type"),
+                reason: e.str_at("/reason"),
+                object_kind: e.str_at("/involvedObject/kind"),
+                object_name: e.str_at("/involvedObject/name"),
+                message: Some(e.str_at("/message").unwrap_or_default()),
+                age: event_time(e).map(|t| t.seconds_until(now)),
+                ..Facts::default()
+            };
+            if filter.matches(&facts) {
+                out.push(i);
+            }
+        }
+        out
     }
 
     /// The columns shown, in order.
@@ -556,37 +639,10 @@ impl App {
             .clone()
             .or_else(|| keep.then(|| self.selected_row_name()).flatten());
         let filter = self.resource_filter();
-        let now = self.now();
-        let mut visible: Vec<usize> = Vec::new();
-        let empty = BTreeMap::new();
-        for (i, row) in table.rows.iter().enumerate() {
-            if filter.is_empty() {
-                visible.push(i);
-                continue;
-            }
-            let labels = row.object.as_ref().map(Object::labels);
-            let name = row_name(row, columns.name);
-            let status = columns.status.map(|c| row.cell_text(c));
-            let node = columns.node.map(|c| row.cell_text(c));
-            let facts = Facts {
-                name: &name,
-                namespace: row.namespace(),
-                labels: Some(labels.as_ref().unwrap_or(&empty)),
-                status: status.as_deref(),
-                node: node.as_deref(),
-                restarts: columns
-                    .restarts
-                    .and_then(|c| filter::leading_number(&row.cell_text(c))),
-                age: row
-                    .object
-                    .as_ref()
-                    .and_then(Object::creation_timestamp)
-                    .map(|t| t.seconds_until(now)),
-                ..Facts::default()
-            };
-            if filter.matches(&facts) {
-                visible.push(i);
-            }
+        let mut visible = self.resource_matches(&filter);
+        if self.resources.only_marked {
+            let marks = &self.resources.marks;
+            visible.retain(|i| marks.contains(&mark_key(&table.rows[*i], columns.name)));
         }
         if let Some(sort) = self.resources.sort.clone() {
             let column = self
@@ -639,7 +695,6 @@ impl App {
     /// Filter the events again.
     pub fn refilter_events(&mut self, keep: bool) {
         let filter = self.events_filter();
-        let now = self.now();
         let selected = keep
             .then(|| {
                 self.selected_event()
@@ -647,23 +702,7 @@ impl App {
                     .map(str::to_owned)
             })
             .flatten();
-        let mut visible = Vec::new();
-        for (i, e) in self.events.items.iter().enumerate() {
-            let facts = Facts {
-                name: e.str_at("/involvedObject/name").unwrap_or_default(),
-                namespace: e.namespace(),
-                kind_of_event: e.str_at("/type"),
-                reason: e.str_at("/reason"),
-                object_kind: e.str_at("/involvedObject/kind"),
-                object_name: e.str_at("/involvedObject/name"),
-                message: Some(e.str_at("/message").unwrap_or_default()),
-                age: event_time(e).map(|t| t.seconds_until(now)),
-                ..Facts::default()
-            };
-            if filter.matches(&facts) {
-                visible.push(i);
-            }
-        }
+        let visible = self.event_matches(&filter);
         let position = selected.and_then(|uid| {
             visible
                 .iter()

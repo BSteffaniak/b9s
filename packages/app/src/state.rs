@@ -222,7 +222,19 @@ pub struct ResourcesState {
     pub detail: Detail,
     /// The filter's problems (shown with ⚠).
     pub problems: Vec<String>,
+    /// Marked rows, by `(namespace, name)` (`""` for cluster-scoped
+    /// objects), so they survive live updates and re-sorts.
+    pub marks: std::collections::BTreeSet<MarkKey>,
+    /// Where a range of marks starts (the last row marked or clicked).
+    pub anchor: Option<MarkKey>,
+    /// Only the marked rows are shown.
+    pub only_marked: bool,
+    /// A ctrl+drag over the rows started at this row.
+    pub mark_drag: Option<usize>,
 }
+
+/// A row's identity for marks: `(namespace, name)`.
+pub type MarkKey = (String, String);
 
 impl Default for ResourcesState {
     fn default() -> Self {
@@ -240,6 +252,10 @@ impl Default for ResourcesState {
             restore: None,
             detail: Detail::default(),
             problems: Vec::new(),
+            marks: std::collections::BTreeSet::new(),
+            anchor: None,
+            only_marked: false,
+            mark_drag: None,
         }
     }
 }
@@ -301,6 +317,13 @@ pub enum PaletteTarget {
     Context(String),
     /// Show a namespace (`None`: every namespace).
     Namespace(Option<String>),
+    /// Apply a saved filter.
+    Favorite {
+        /// Which filter.
+        screen: b9s_config::FilterScreen,
+        /// Its label.
+        label: String,
+    },
 }
 
 /// A modal overlay.
@@ -329,6 +352,10 @@ pub enum Modal {
     },
     /// What can be done with the thing under the pointer (right click).
     Context(crate::context::ContextMenu),
+    /// The saved filters of a screen.
+    Favorites(crate::favorites_ui::Panel),
+    /// Editing a saved filter.
+    FilterEditor(Box<crate::favorites_ui::Editor>),
     /// A scrollable text.
     Text {
         /// Title.
@@ -405,6 +432,8 @@ pub struct Regions {
     pub suggestions: Vec<(usize, Rect)>,
     /// The filter helper's frame.
     pub filter_help: Option<Rect>,
+    /// The saved filters panel and editor's click targets.
+    pub favorites: Vec<(crate::favorites_ui::Hit, Rect)>,
 }
 
 /// Where a text box's text was drawn.
@@ -529,6 +558,9 @@ pub struct App {
     pub filter_pick: usize,
     /// A fixed time for ages (tests and snapshots); `None`: the clock.
     pub clock: Option<b9s_kube::models::Timestamp>,
+    /// Filters saved from the app (the state file's, shared by every
+    /// context).
+    pub saved_filters: Vec<crate::saved_filters::StoredFilter>,
 }
 
 impl App {
@@ -590,6 +622,7 @@ impl App {
             filter_help: crate::suggest::Help::default(),
             filter_pick: 0,
             clock: None,
+            saved_filters: Vec::new(),
         };
         match crate::keymap::Keymap::new(&app.config.keys) {
             Ok(keymap) => app.keymap = keymap,
@@ -601,6 +634,7 @@ impl App {
         // Back where this context was left.
         if let Some(path) = app.panes.state_file.clone() {
             let file = crate::session::read(&path);
+            app.saved_filters.clone_from(&file.filters);
             if let Some(session) = file.sessions.get(app.session_key()) {
                 app.restore_session(session);
             }

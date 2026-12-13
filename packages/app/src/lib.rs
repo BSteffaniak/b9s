@@ -22,6 +22,9 @@
 //!   filtering, sorting, the detail.
 //! * [`filter`], [`suggest`], [`describe`]: the filter language, its
 //!   suggestions, and `kubectl describe`.
+//! * [`saved_filters`], [`favorites_ui`]: saved filters (`@label`), their
+//!   panel and editor.
+//! * `marks`: marking several rows of the resource table.
 //! * `view`: pure rendering onto a bmux `PaintCx`.
 //! * `program`: the runtime loop, terminal guard, input, tick.
 
@@ -32,10 +35,12 @@ pub mod commands;
 pub mod context;
 pub mod describe;
 mod dispatch;
+pub mod favorites_ui;
 pub mod field;
 pub mod filter;
 mod filter_help;
 pub mod keymap;
+mod marks;
 mod mouse;
 pub mod msg;
 mod nav;
@@ -43,6 +48,7 @@ pub mod output;
 pub mod outside;
 pub mod panes;
 mod program;
+pub mod saved_filters;
 pub mod session;
 pub mod source;
 pub mod state;

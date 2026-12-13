@@ -46,6 +46,16 @@ pub enum Command {
     /// Check each step of reaching the cluster: kubeconfig, sign-in,
     /// version, discovery.
     Doctor,
+    /// List saved filters (declared in configuration and saved in the TUI)
+    /// for the context; `@label` uses one in another filter.
+    Filters {
+        /// Every context's, not only the current one's.
+        #[arg(long)]
+        all: bool,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
     /// List or show resources, like `kubectl get`.
     Get(GetArgs),
     /// Print the version.

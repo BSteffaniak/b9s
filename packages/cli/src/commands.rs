@@ -1,5 +1,5 @@
 //! Scriptable commands. Output goes to stdout; decoration and errors to
-//! stderr. Adapted from bdag's `commands.rs` (`config` only, so far).
+//! stderr. Adapted from bdag's `commands.rs` (`config` and `filters`).
 
 use anyhow::Result;
 use b9s_config::Loaded;
@@ -7,6 +7,7 @@ use b9s_config::Loaded;
 use crate::args::ConfigCommand;
 
 const DIM: &str = "\x1b[2m";
+const BOLD: &str = "\x1b[1m";
 const RESET: &str = "\x1b[0m";
 
 /// `b9s config …`.
@@ -43,6 +44,80 @@ pub fn config(loaded: &Loaded, command: &ConfigCommand) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// `b9s filters`: the saved filters for `context` (`None`: every one).
+///
+/// # Errors
+///
+/// * JSON cannot be written
+pub fn filters(loaded: &Loaded, context: Option<&str>, json: bool) -> Result<()> {
+    let saved = b9s_app::saved_filters::read_saved();
+    print!("{}", format_filters(&loaded.config, &saved, context, json)?);
+    Ok(())
+}
+
+/// The saved filters as `b9s filters` prints them.
+fn format_filters(
+    config: &b9s_config::Config,
+    saved: &[b9s_app::saved_filters::StoredFilter],
+    context: Option<&str>,
+    json: bool,
+) -> Result<String> {
+    use b9s_app::saved_filters::{Origin, favorites_of};
+    use std::fmt::Write as _;
+
+    let mut rows = Vec::new();
+    for screen in [
+        b9s_config::FilterScreen::Resources,
+        b9s_config::FilterScreen::Events,
+    ] {
+        for f in favorites_of(config, saved, context, screen) {
+            rows.push((screen, f));
+        }
+    }
+    if json {
+        let list: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|(screen, f)| {
+                serde_json::json!({
+                    "screen": screen.name(),
+                    "label": f.label,
+                    "filter": f.filter,
+                    "description": f.description,
+                    "contexts": f.contexts,
+                    "declared": f.origin == Origin::Declared,
+                })
+            })
+            .collect();
+        return Ok(format!("{}\n", serde_json::to_string_pretty(&list)?));
+    }
+    let mut out = String::new();
+    if rows.is_empty() {
+        out.push_str(
+            "No saved filters. Save one in the TUI (ctrl+s) or declare them in filters.toml.\n",
+        );
+    }
+    for (screen, f) in rows {
+        let mut notes = vec![screen.name().to_owned()];
+        if f.origin == Origin::Declared {
+            notes.push("declared".to_owned());
+        }
+        if !f.contexts.is_empty() {
+            notes.push(format!("only {}", f.contexts.join(", ")));
+        }
+        let _ = writeln!(
+            out,
+            "{BOLD}{}{RESET} {DIM}{}{RESET}  {}",
+            b9s_config::filters::reference(&f.label),
+            notes.join(" · "),
+            f.filter
+        );
+        if let Some(description) = &f.description {
+            let _ = writeln!(out, "  {DIM}{description}{RESET}");
+        }
+    }
+    Ok(out)
 }
 
 /// Every scope, action and binding, with the config's `[keys]` applied.
@@ -84,6 +159,58 @@ mod tests {
             .find(|l| l.trim_start().starts_with("describe "))
             .unwrap();
         assert!(line.contains(" x "), "{line}");
+    }
+
+    #[test]
+    fn filters_lists_declared_then_saved_for_the_context() {
+        use b9s_app::saved_filters::StoredFilter;
+        use b9s_config::FilterScreen;
+
+        let mut config = b9s_config::Config::default();
+        config.filters.resources.insert(
+            "crashing".to_owned(),
+            b9s_config::SavedFilter {
+                filter: "status:crashloop".to_owned(),
+                description: Some("pods that keep restarting".to_owned()),
+                ..b9s_config::SavedFilter::default()
+            },
+        );
+        let saved = vec![
+            StoredFilter {
+                screen: FilterScreen::Resources,
+                label: "web pods".to_owned(),
+                filter: "name:web-*".to_owned(),
+                description: None,
+                contexts: Vec::new(),
+            },
+            StoredFilter {
+                screen: FilterScreen::Events,
+                label: "warnings".to_owned(),
+                filter: "type:warning".to_owned(),
+                description: None,
+                contexts: vec!["staging".to_owned()],
+            },
+        ];
+        let plain = |text: String| text.replace(BOLD, "").replace(DIM, "").replace(RESET, "");
+        let text = plain(format_filters(&config, &saved, Some("prod"), false).unwrap());
+        assert_eq!(
+            text,
+            "@crashing resources · declared  status:crashloop\n  pods that keep restarting\n\
+             @\"web pods\" resources  name:web-*\n"
+        );
+        let text = plain(format_filters(&config, &saved, None, false).unwrap());
+        assert!(
+            text.contains("@warnings events · only staging  type:warning"),
+            "{text}"
+        );
+        let json: serde_json::Value =
+            serde_json::from_str(&format_filters(&config, &saved, Some("staging"), true).unwrap())
+                .unwrap();
+        assert_eq!(json.as_array().unwrap().len(), 3);
+        assert_eq!(json[0]["declared"], true);
+        assert_eq!(json[2]["screen"], "events");
+        let empty = format_filters(&b9s_config::Config::default(), &[], None, false).unwrap();
+        assert!(empty.starts_with("No saved filters"), "{empty}");
     }
 
     #[test]

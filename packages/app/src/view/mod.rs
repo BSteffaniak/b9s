@@ -7,6 +7,7 @@ mod appearance;
 mod chrome;
 mod detail;
 mod events;
+mod favorites;
 pub mod modals;
 mod panes;
 pub mod pointer;

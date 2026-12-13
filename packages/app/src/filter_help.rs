@@ -11,11 +11,23 @@ use crate::state::{App, Screen};
 use crate::suggest::{self, Help, Sources};
 
 impl App {
-    /// The filter being typed that the helper serves.
+    /// The filter being typed that the helper serves: a screen's filter, or
+    /// the saved filter editor's filter field.
     #[must_use]
-    pub const fn help_target(&self) -> Option<(Scope, &crate::field::TextField)> {
-        if self.modal.is_some() {
-            return None;
+    pub fn help_target(&self) -> Option<(Scope, &crate::field::TextField)> {
+        match &self.modal {
+            Some(crate::state::Modal::FilterEditor(editor))
+                if editor.focus == Some(crate::favorites_ui::EditorField::Filter)
+                    && !editor.read_only =>
+            {
+                let scope = match editor.screen {
+                    b9s_config::FilterScreen::Resources => Scope::Resources,
+                    b9s_config::FilterScreen::Events => Scope::Events,
+                };
+                return Some((scope, &editor.filter));
+            }
+            Some(_) => return None,
+            None => {}
         }
         match self.tab {
             Screen::Resources if self.resources.list.filter_editing => {
@@ -30,8 +42,33 @@ impl App {
 
     /// Whether the helper is shown.
     #[must_use]
-    pub const fn filter_help_open(&self) -> bool {
+    pub fn filter_help_open(&self) -> bool {
         self.help_target().is_some()
+    }
+
+    /// Whether the helper serves the saved filter editor.
+    #[must_use]
+    pub const fn help_in_editor(&self) -> bool {
+        matches!(self.modal, Some(crate::state::Modal::FilterEditor(_)))
+    }
+
+    /// Whether tab would change the filter (the highlighted or first
+    /// suggestion is more than what is typed).
+    #[must_use]
+    pub fn completion_changes(&self) -> bool {
+        let Some((_, field)) = self.help_target() else {
+            return false;
+        };
+        // With nothing chosen, only a word being typed completes.
+        let before = field.value().chars().take(field.cursor()).last();
+        if self.filter_pick == 0 && before.is_none_or(char::is_whitespace) {
+            return false;
+        }
+        let index = self.filter_pick.saturating_sub(1);
+        self.filter_help.items.get(index).is_some_and(|item| {
+            let (after, _) = suggest::apply(field.value(), item);
+            after.trim_end() != field.value().trim_end()
+        })
     }
 
     /// The problems of the current screen's filter.
@@ -46,13 +83,9 @@ impl App {
 
     /// The saved filters for `screen` in this context: `(label, filter)`.
     fn saved_pairs(&self, screen: b9s_config::FilterScreen) -> Vec<(String, String)> {
-        let context = self.context_label();
-        self.config
-            .filters
-            .of(screen)
-            .iter()
-            .filter(|(_, f)| f.applies_to(context))
-            .map(|(label, f)| (label.clone(), f.filter.clone()))
+        self.favorites(screen)
+            .into_iter()
+            .map(|f| (f.label, f.filter))
             .collect()
     }
 
@@ -142,13 +175,17 @@ impl App {
         Update::redraw()
     }
 
-    /// Use suggestion `index` (0: the filter as typed, which leaves the box).
+    /// Use suggestion `index` (0: the filter as typed, which leaves the box;
+    /// in the saved filter editor, for the next field).
     pub fn use_suggestion(&mut self, index: usize) -> Update<Msg> {
         let Some(item) = index
             .checked_sub(1)
             .and_then(|i| self.filter_help.items.get(i))
             .cloned()
         else {
+            if self.help_in_editor() {
+                return self.editor_step(1);
+            }
             self.stop_editing();
             return self.after_filter_change(true);
         };
@@ -156,9 +193,11 @@ impl App {
             return Update::none();
         };
         let (text, cursor) = suggest::apply(field.value(), &item);
-        let list = self.list_mut();
-        list.filter.set(&text);
-        list.filter.set_cursor(cursor);
+        let Some(field) = self.active_field() else {
+            return Update::none();
+        };
+        field.set(&text);
+        field.set_cursor(cursor);
         self.after_field_change()
     }
 
