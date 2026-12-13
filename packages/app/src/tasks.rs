@@ -88,14 +88,7 @@ fn config_fingerprint(options: &b9s_config::LoadOptions) -> Vec<(PathBuf, Option
             std::fs::metadata(path).and_then(|m| m.modified()).ok(),
         )
     };
-    let mut out: Vec<_> = options
-        .user
-        .iter()
-        .chain(options.filters.iter())
-        .chain(options.project.iter())
-        .chain(options.explicit.iter())
-        .map(|p| stamp(p))
-        .collect();
+    let mut out: Vec<_> = options.watched_files().iter().map(|p| stamp(p)).collect();
     if let Some(dir) = &options.fragments {
         let mut fragments: Vec<_> = std::fs::read_dir(dir)
             .into_iter()

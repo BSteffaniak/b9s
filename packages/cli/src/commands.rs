@@ -33,11 +33,17 @@ pub fn config(loaded: &Loaded, command: &ConfigCommand) -> Result<()> {
                 eprintln!("{} already exists", path.display());
             }
         }
-        ConfigCommand::Show => {
-            for source in &loaded.sources {
-                eprintln!("{DIM}# from {}{RESET}", source.display());
+        ConfigCommand::Show { origins: false } => {
+            for layer in &loaded.layers {
+                eprintln!("{DIM}# from {layer}{RESET}");
             }
             println!("{}", serde_json::to_string_pretty(&loaded.config)?);
+        }
+        ConfigCommand::Show { origins: true } => {
+            let width = loaded.origins.keys().map(String::len).max().unwrap_or(0);
+            for (key, origin) in &loaded.origins {
+                println!("{key:width$}  {origin}");
+            }
         }
         ConfigCommand::Keys => {
             print!("{}", keys_reference(loaded)?);
@@ -137,8 +143,7 @@ mod tests {
                 keys: toml_keys(keys),
                 ..b9s_config::Config::default()
             },
-            sources: Vec::new(),
-            warnings: Vec::new(),
+            ..Loaded::default()
         }
     }
 

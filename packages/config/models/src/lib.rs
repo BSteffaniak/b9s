@@ -24,8 +24,17 @@ pub struct Config {
     /// `current-context`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_context: Option<String>,
-    /// Settings per kubeconfig context, by context name.
+    /// Settings per kubeconfig context, by context name. A key with `*`
+    /// (any run of characters) or `?` (one character) is a pattern:
+    /// `[context."*prod*"]` applies to every context whose name matches,
+    /// before the context's own entry (see [`Config::context_settings`]).
     pub context: BTreeMap<String, ContextSettings>,
+    /// Named, reusable context settings: `[profiles.guarded] protected =
+    /// true`, then `[context.prod] extends = ["guarded"]`. A profile may
+    /// extend others; the loader resolves every `extends` chain into the
+    /// contexts, so these are kept only for reference.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub profiles: BTreeMap<String, ContextSettings>,
     /// Color theme name.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
@@ -47,10 +56,82 @@ pub struct Config {
 
 impl Config {
     /// The settings for `context` (defaults when it has none).
+    ///
+    /// Every pattern key that matches `context` applies first, least
+    /// specific (fewest literal characters) first, then the entry named
+    /// exactly `context`. Guards only accumulate: `protected` and
+    /// `read_only` are on when any matching entry turns them on, so a
+    /// narrower entry can add a guard but never remove one a pattern set.
+    /// `namespace` comes from the most specific entry that sets it.
     #[must_use]
     pub fn context_settings(&self, context: &str) -> ContextSettings {
-        self.context.get(context).cloned().unwrap_or_default()
+        let mut patterns: Vec<(&String, &ContextSettings)> = self
+            .context
+            .iter()
+            .filter(|(key, _)| key.as_str() != context && is_pattern(key))
+            .filter(|(key, _)| glob_matches(key, context))
+            .collect();
+        // Stable: equally specific patterns keep their key order.
+        patterns.sort_by_key(|(key, _)| literal_chars(key));
+        let exact = self.context.get_key_value(context);
+        let mut out = ContextSettings::default();
+        for (_, settings) in patterns.into_iter().chain(exact) {
+            out.protected |= settings.protected;
+            out.read_only |= settings.read_only;
+            if settings.namespace.is_some() {
+                out.namespace.clone_from(&settings.namespace);
+            }
+            for parent in &settings.extends {
+                if !out.extends.contains(parent) {
+                    out.extends.push(parent.clone());
+                }
+            }
+        }
+        out
     }
+}
+
+/// Whether a `[context]` key is a name pattern (has `*` or `?`).
+#[must_use]
+pub fn is_pattern(key: &str) -> bool {
+    key.contains(['*', '?'])
+}
+
+fn literal_chars(pattern: &str) -> usize {
+    pattern.chars().filter(|c| !matches!(c, '*' | '?')).count()
+}
+
+/// Whether `name` matches `pattern`, where `*` matches any run of
+/// characters (including none) and `?` exactly one; everything else
+/// matches itself.
+#[must_use]
+pub fn glob_matches(pattern: &str, name: &str) -> bool {
+    let pattern: Vec<char> = pattern.chars().collect();
+    let name: Vec<char> = name.chars().collect();
+    let (mut p, mut n) = (0, 0);
+    // The last `*` seen and the name position it was tried at.
+    let mut star: Option<(usize, usize)> = None;
+    while n < name.len() {
+        match pattern.get(p) {
+            Some('*') => {
+                star = Some((p, n));
+                p += 1;
+            }
+            Some(&c) if c == '?' || c == name[n] => {
+                p += 1;
+                n += 1;
+            }
+            _ => match star {
+                Some((star_p, star_n)) => {
+                    p = star_p + 1;
+                    n = star_n + 1;
+                    star = Some((star_p, star_n + 1));
+                }
+                None => return false,
+            },
+        }
+    }
+    pattern[p..].iter().all(|c| *c == '*')
 }
 
 /// b9s's settings for one kubeconfig context.
@@ -64,6 +145,11 @@ pub struct ContextSettings {
     /// The namespace to open (else the context's namespace, else all).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub namespace: Option<String>,
+    /// Profiles (`[profiles.<name>]`) whose settings this inherits, applied
+    /// left to right before its own. The loader resolves them; after
+    /// loading this only records where the settings came from.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub extends: Vec<String>,
 }
 
 /// UI behavior.
@@ -197,6 +283,50 @@ mod tests {
             toml::from_str("[ui]\nlog_lines = 1000\nshell = [\"/bin/bash\"]\n").unwrap();
         assert_eq!(config.ui.log_lines, 1000);
         assert_eq!(config.ui.shell, vec!["/bin/bash".to_owned()]);
+    }
+
+    #[test]
+    fn patterns_apply_before_the_exact_name_and_guards_accumulate() {
+        let config: Config = toml::from_str(
+            r#"
+            [context."*"]
+            namespace = "default"
+            [context."*prod*"]
+            protected = true
+            namespace = "shop"
+            [context."prod-?"]
+            read_only = true
+            [context.prod-1]
+            namespace = "web"
+            "#,
+        )
+        .unwrap();
+        let prod = config.context_settings("prod-1");
+        assert!(prod.protected, "from *prod*");
+        assert!(prod.read_only, "from prod-?");
+        assert_eq!(prod.namespace.as_deref(), Some("web"), "exact wins");
+        let other = config.context_settings("eu-prod-west");
+        assert!(other.protected);
+        assert!(!other.read_only);
+        assert_eq!(other.namespace.as_deref(), Some("shop"), "more specific");
+        let dev = config.context_settings("dev");
+        assert!(!dev.protected);
+        assert_eq!(dev.namespace.as_deref(), Some("default"));
+    }
+
+    #[test]
+    fn globs_match_runs_and_single_characters() {
+        assert!(glob_matches("*", ""));
+        assert!(glob_matches("*prod*", "prod"));
+        assert!(glob_matches("*prod*", "eu-prod-1"));
+        assert!(!glob_matches("*prod*", "staging"));
+        assert!(glob_matches("a*b*c", "axxbyyc"));
+        assert!(!glob_matches("a*b*c", "axxbyy"));
+        assert!(glob_matches("p?d", "pod"));
+        assert!(!glob_matches("p?d", "pd"));
+        assert!(glob_matches("ab", "ab"));
+        assert!(!glob_matches("ab", "abc"));
+        assert!(is_pattern("*x") && is_pattern("x?") && !is_pattern("x"));
     }
 
     #[test]

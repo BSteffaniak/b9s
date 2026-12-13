@@ -81,10 +81,19 @@ owner), laid out by `bmux_arrange` and drawn by the bmux plane, as in bdag.
 
 ## Configuration
 
-Layered TOML like bdag's: `~/.config/b9s/config.toml`, `config.d/*.toml`, a
-project `b9s.toml` limited to UI settings, and `--config`. Per context:
-`protected`, `read_only`, default namespace. Plus aliases, user commands,
-`[keys]`, `[ui]` and declared filters.
+Composed with `bmux_config_composition`, like bmux's and bcode's: built-in
+defaults, the user file (`AppDirs` config dir, `~/.config/b9s/config.toml`
+on macOS too, or `$B9S_CONFIG`), `config.d/*.toml`, `filters.toml`, project
+`b9s.toml` files from the git repository root down to the working directory
+(a `SearchPolicy` with the `.git` boundary; limited to UI settings),
+`$B9S_CONFIG_TOML` (any key from the environment), and `--config`. Per
+context: `protected`, `read_only`, default namespace, and `extends` naming
+`[profiles.<name>]` (inheritance, cycles and depth by the library's
+`resolve_profile_cached`); `[context."*prod*"]` patterns apply before exact
+names and can only add guards. Plus aliases, `[keys]`, `[ui]` and declared
+filters. Values keep their origin (file, environment, profile) for
+`b9s config show --origins` and located errors. State is in the `AppDirs`
+state dir (`~/.local/state/b9s`).
 
 ## UX
 

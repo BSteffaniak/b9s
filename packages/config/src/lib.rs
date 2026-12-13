@@ -2,48 +2,94 @@
 #![warn(clippy::all, clippy::pedantic, clippy::nursery, clippy::cargo)]
 #![allow(clippy::multiple_crate_versions)]
 
-//! Configuration loading for `b9s`, composed with `bmux_config_composition`.
+//! Configuration loading for `b9s`, composed with `bmux_config_composition`
+//! the way bmux and bcode compose theirs.
 //!
-//! Layers, lowest first:
+//! # Layers
+//!
+//! Lowest first; tables merge recursively, and scalars and arrays replace:
 //!
 //! 1. Built-in defaults.
-//! 2. The user file, `~/.config/b9s/config.toml` (or `$B9S_CONFIG`).
+//! 2. The user file, `config.toml` in the config directory (see
+//!    [Directories](#directories)), or `$B9S_CONFIG`. A missing user file is
+//!    fine; a missing `$B9S_CONFIG` is an error.
 //! 3. Fragments: every `*.toml` in `config.d/` next to the user file, in
 //!    filename order. Generated or shared settings (an organization's
 //!    protected contexts) can live in their own files.
-//! 4. A project file, `./b9s.toml`, which is *restricted*: it may set only
+//! 4. `filters.toml` next to the user file, read as the `[filters]` table
+//!    (`[resources.<label>]`, `[events.<label>]`). Filters may also be
+//!    declared under `[filters]` in any other layer.
+//! 5. Project files: every `b9s.toml` from the root of the git repository
+//!    holding the working directory down to the working directory itself,
+//!    outermost first, so the nearest wins (outside a repository, only the
+//!    working directory's). They are *restricted*: they may set only
 //!    [`PROJECT_KEYS`]. Anything else (which contexts are protected or
-//!    read-only, key bindings) is ignored with a warning, so a checked-out
-//!    repository can't loosen b9s's guards.
-//! 5. Explicit files (`--config`, repeatable), in order.
+//!    read-only, profiles, key bindings) is dropped with a warning, so a
+//!    checked-out repository can't loosen b9s's guards.
+//! 6. `$B9S_CONFIG_TOML`: TOML text, so any key can be set from the
+//!    environment: `B9S_CONFIG_TOML='ui.color = "16"'`. This is the
+//!    `<APP>_CONFIG_TOML` convention bmux and bcode share; no other `B9S_*`
+//!    variable is read as configuration.
+//! 7. Explicit files (`--config`, repeatable), in order; each must exist.
 //!
-//! `filters.toml` next to the user file declares saved filters
-//! (`[resources.<label>]`, `[events.<label>]`); it is read as the `[filters]`
-//! table of a layer right after `config.d/`. Filters may also be declared
-//! under `[filters]` in any config file, the project file included.
+//! # Profiles and patterns
 //!
-//! Tables merge recursively and scalars and arrays replace, so
-//! `[context.prod] read_only = true` in a later layer keeps the
-//! `protected = true` an earlier one set.
+//! `[profiles.<name>]` holds context settings that a context, or another
+//! profile, inherits with `extends = ["<name>", ...]` (left to right, then
+//! its own keys). See [`profiles`]. A `[context]` key with `*` or `?` is a
+//! name pattern applied before the exact entry; see
+//! [`Config::context_settings`].
+//!
+//! # Directories
+//!
+//! From [`AppDirs`] for `b9s`: configuration in `$XDG_CONFIG_HOME/b9s`, else
+//! `~/.config/b9s` (macOS included, like bmux and bcode; `%APPDATA%\b9s` on
+//! Windows); state (saved filters, window layout, logs, crash log) in
+//! `$XDG_STATE_HOME/b9s`, else `~/.local/state/b9s` (`%LOCALAPPDATA%\b9s\state`
+//! on Windows).
+//!
+//! # Policies
+//!
+//! * Symlinks are followed (dotfiles managed by Nix or stow are links).
+//! * Duplicates are allowed: a file named twice (say `--config` naming the
+//!   user file) applies at each position, as in bmux and bcode.
+//! * No containment boundary: `$B9S_CONFIG` and `--config` may be anywhere.
+//!   The project search stops at the repository root (a `.git` directory or
+//!   worktree file).
+//! * The library's default limits: 1 MiB per file, 8 MiB in all, 128 files.
+//! * Profile chains are at most 32 deep; cycles are errors.
 
+mod profiles;
+
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub use b9s_config_models::{
     ColorMode, Config, ContextSettings, DeclaredFilters, FilterScreen, GlyphMode, SavedFilter,
-    UiConfig, filters,
+    UiConfig, filters, glob_matches, is_pattern,
 };
+pub use bmux_config_composition::{AppDirs, Platform};
 use bmux_config_composition::{
-    DecodeDetail, Layer, LoadContext, Loader, PathSegment, Requirement, TomlCodec,
+    ConfigValue, DecodeDetail, DuplicatePolicy, Layer, LoadContext, Loader, PathSegment,
+    Requirement, SearchBoundary, SearchMatches, SearchOrder, SearchPolicy, Source, SourceId,
+    SymlinkPolicy, TomlCodec,
 };
-use toml::Table;
+
+/// The application name: the directory under the platform's config and
+/// state directories.
+pub const APPLICATION: &str = "b9s";
 
 /// The user config file's environment override.
 pub const CONFIG_ENV: &str = "B9S_CONFIG";
 
+/// The environment variable holding TOML applied over the files.
+pub const CONFIG_TOML_ENV: &str = "B9S_CONFIG_TOML";
+
 /// The fragments directory, next to the user config file.
 pub const FRAGMENTS_DIR: &str = "config.d";
 
-/// The project file name, looked up in the current directory.
+/// The project file name, looked up from the working directory to the
+/// repository root.
 pub const PROJECT_FILE: &str = "b9s.toml";
 
 /// Top-level keys a project file may set.
@@ -51,6 +97,15 @@ pub const PROJECT_KEYS: [&str; 5] = ["aliases", "default_context", "filters", "t
 
 /// Declared saved filters, next to the user config file.
 pub const FILTERS_FILE: &str = "filters.toml";
+
+/// How far the project search walks up looking for the repository root.
+const MAX_PROJECT_DEPTH: usize = 64;
+
+const DEFAULTS_LAYER: &str = "defaults";
+const USER_LAYER: &str = "user";
+const FRAGMENTS_LAYER: &str = "config.d";
+const FILTERS_LAYER: &str = "filters";
+const PROJECT_LAYER: &str = "project";
 
 /// Errors loading configuration.
 #[derive(Debug, thiserror::Error)]
@@ -62,14 +117,6 @@ pub enum ConfigError {
         path: PathBuf,
         /// The cause.
         source: std::io::Error,
-    },
-    /// A file is not valid TOML.
-    #[error("{path}: {message}")]
-    Parse {
-        /// The file.
-        path: PathBuf,
-        /// The parser's message.
-        message: String,
     },
     /// The merged configuration is invalid.
     #[error("invalid configuration: {0}")]
@@ -94,6 +141,16 @@ pub enum ConfigError {
         /// What is wrong.
         detail: String,
     },
+    /// A profile is unknown, or profiles extend each other in a cycle.
+    #[error("{origin}: `{key}`: {detail}")]
+    Profile {
+        /// The file or layer that set the key.
+        origin: String,
+        /// Dotted key path.
+        key: String,
+        /// What is wrong.
+        detail: String,
+    },
     /// No config directory could be determined.
     #[error("cannot determine the config directory (is $HOME set?)")]
     NoConfigDir,
@@ -107,13 +164,40 @@ pub enum ConfigError {
     },
 }
 
+/// One layer that contributed to a [`Loaded`] configuration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LayerSource {
+    /// What it is: `defaults`, `user`, `config.d`, `filters`, `project`,
+    /// [`CONFIG_TOML_ENV`] or `--config #N`.
+    pub layer: String,
+    /// The file, for file layers.
+    pub path: Option<PathBuf>,
+}
+
+impl std::fmt::Display for LayerSource {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match (&self.path, self.layer.as_str()) {
+            (Some(path), _) => write!(f, "{}", path.display()),
+            (None, DEFAULTS_LAYER) => f.write_str("built-in defaults"),
+            (None, CONFIG_TOML_ENV) => write!(f, "${CONFIG_TOML_ENV}"),
+            (None, layer) => f.write_str(layer),
+        }
+    }
+}
+
 /// A loaded configuration plus where it came from.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Loaded {
     /// The merged config.
     pub config: Config,
     /// Files that contributed, lowest layer first.
     pub sources: Vec<PathBuf>,
+    /// Every layer that contributed (files, the environment, defaults),
+    /// lowest first.
+    pub layers: Vec<LayerSource>,
+    /// Where each value was set: dotted key (`context.prod.protected`) to
+    /// the layer, with ` (profile <name>)` when a context inherited it.
+    pub origins: BTreeMap<String, String>,
     /// Non-fatal problems (ignored project keys, …).
     pub warnings: Vec<String>,
 }
@@ -130,27 +214,38 @@ impl Loaded {
     }
 }
 
-/// The home directory (`$HOME`, or `%USERPROFILE%` on Windows).
+/// The process environment (variables that are not UTF-8 are skipped).
 #[must_use]
-pub fn home_dir() -> Option<PathBuf> {
-    ["HOME", "USERPROFILE"]
-        .into_iter()
-        .find_map(|var| std::env::var_os(var).filter(|v| !v.is_empty()))
-        .map(PathBuf::from)
+pub fn process_environment() -> BTreeMap<String, String> {
+    std::env::vars_os()
+        .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
+        .collect()
 }
 
-/// `~/.config/b9s` (or `$XDG_CONFIG_HOME/b9s`).
+/// b9s's directories for this platform and process environment.
 ///
 /// # Errors
 ///
-/// * [`ConfigError::NoConfigDir`] if neither `$XDG_CONFIG_HOME` nor `$HOME` is set
+/// * [`ConfigError::NoConfigDir`] if the home directory is unknown
+pub fn app_dirs() -> Result<AppDirs, ConfigError> {
+    AppDirs::resolve(APPLICATION, &process_environment(), Platform::current())
+        .map_err(|_| ConfigError::NoConfigDir)
+}
+
+/// The home directory (`$HOME`, or `%USERPROFILE%` on Windows).
+#[must_use]
+pub fn home_dir() -> Option<PathBuf> {
+    bmux_config_composition::home_dir(&process_environment(), Platform::current())
+}
+
+/// The config directory: `$XDG_CONFIG_HOME/b9s`, else `~/.config/b9s`
+/// (`%APPDATA%\b9s` on Windows).
+///
+/// # Errors
+///
+/// * [`ConfigError::NoConfigDir`] if the home directory is unknown
 pub fn config_dir() -> Result<PathBuf, ConfigError> {
-    if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
-        return Ok(PathBuf::from(xdg).join("b9s"));
-    }
-    home_dir()
-        .map(|home| home.join(".config").join("b9s"))
-        .ok_or(ConfigError::NoConfigDir)
+    app_dirs().map(|dirs| dirs.config)
 }
 
 /// The user config file path (`$B9S_CONFIG` overrides).
@@ -159,25 +254,78 @@ pub fn config_dir() -> Result<PathBuf, ConfigError> {
 ///
 /// * [`ConfigError::NoConfigDir`] if no config directory can be determined
 pub fn user_config_path() -> Result<PathBuf, ConfigError> {
-    if let Some(path) = std::env::var_os("B9S_CONFIG").filter(|v| !v.is_empty()) {
-        return Ok(PathBuf::from(path));
-    }
-    Ok(config_dir()?.join("config.toml"))
+    user_config_path_in(&process_environment(), Platform::current())
 }
 
-/// A state directory for logs and history (`$XDG_STATE_HOME/b9s`, else
-/// `~/.local/state/b9s`).
+/// [`user_config_path`] for an explicit environment and platform.
+///
+/// # Errors
+///
+/// * [`ConfigError::NoConfigDir`] if no config directory can be determined
+pub fn user_config_path_in(
+    environment: &BTreeMap<String, String>,
+    platform: Platform,
+) -> Result<PathBuf, ConfigError> {
+    if let Some(path) = environment.get(CONFIG_ENV).filter(|v| !v.is_empty()) {
+        return Ok(PathBuf::from(path));
+    }
+    AppDirs::resolve(APPLICATION, environment, platform)
+        .map(|dirs| dirs.config_file())
+        .map_err(|_| ConfigError::NoConfigDir)
+}
+
+/// The state directory for saved filters, window layout, logs and the
+/// crash log: `$XDG_STATE_HOME/b9s`, else `~/.local/state/b9s`.
 #[must_use]
 pub fn state_dir() -> Option<PathBuf> {
-    std::env::var_os("XDG_STATE_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| home_dir().map(|h| h.join(".local").join("state")))
-        .map(|d| d.join("b9s"))
+    state_dir_in(&process_environment(), Platform::current())
+}
+
+/// [`state_dir`] for a given environment and platform.
+// TODO(bmux): use `AppDirs::state` once bmux_config_composition has it
+// (proposed upstream); this is the same rule.
+#[must_use]
+pub fn state_dir_in(
+    environment: &std::collections::BTreeMap<String, String>,
+    platform: Platform,
+) -> Option<PathBuf> {
+    let var = |name: &str| {
+        environment
+            .get(name)
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+    };
+    if platform == Platform::Windows {
+        return var("LOCALAPPDATA").map(|d| d.join(APPLICATION).join("state"));
+    }
+    var("XDG_STATE_HOME")
+        .or_else(|| var("HOME").map(|h| h.join(".local").join("state")))
+        .map(|d| d.join(APPLICATION))
+}
+
+/// Expand a leading `~` to the home directory (unchanged when it is
+/// unknown).
+#[must_use]
+pub fn expand_home(path: &str) -> PathBuf {
+    bmux_config_composition::expand_home(path, &process_environment(), Platform::current())
+        .unwrap_or_else(|_| PathBuf::from(path))
+}
+
+/// Which project files to read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ProjectFiles {
+    /// None.
+    #[default]
+    None,
+    /// Exactly this file (skipped when missing).
+    File(PathBuf),
+    /// Every [`PROJECT_FILE`] from this directory up to its repository root.
+    Search(PathBuf),
 }
 
 /// Which layers to load.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct LoadOptions {
     /// The user file (`None` skips it).
     pub user: Option<PathBuf>,
@@ -185,31 +333,128 @@ pub struct LoadOptions {
     pub fragments: Option<PathBuf>,
     /// Declared saved filters (`None` skips it).
     pub filters: Option<PathBuf>,
-    /// The project file (`None` skips it).
-    pub project: Option<PathBuf>,
+    /// Project files.
+    pub project: ProjectFiles,
     /// Explicit files, applied last in order; each must exist.
     pub explicit: Vec<PathBuf>,
+    /// The environment: [`CONFIG_ENV`] makes the user file required and
+    /// [`CONFIG_TOML_ENV`] is a layer. Empty reads neither.
+    pub environment: BTreeMap<String, String>,
+    /// The directory relative paths are anchored to (`None`: the process's).
+    pub cwd: Option<PathBuf>,
+}
+
+impl std::fmt::Debug for LoadOptions {
+    // The environment may hold credentials: list only what is set.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LoadOptions")
+            .field("user", &self.user)
+            .field("fragments", &self.fragments)
+            .field("filters", &self.filters)
+            .field("project", &self.project)
+            .field("explicit", &self.explicit)
+            .field("environment", &self.environment.len())
+            .field("cwd", &self.cwd)
+            .finish()
+    }
 }
 
 impl LoadOptions {
-    /// The standard layers: user file, its `config.d/`, `./b9s.toml`, and
-    /// `explicit`.
+    /// The standard layers for this process: its environment and working
+    /// directory, and `explicit`.
     ///
     /// # Errors
     ///
     /// * [`ConfigError::NoConfigDir`] if no config directory can be determined
+    /// * [`ConfigError::Read`] if the working directory is unavailable
     pub fn standard(explicit: Vec<PathBuf>) -> Result<Self, ConfigError> {
-        let user = user_config_path()?;
+        let cwd = std::env::current_dir().map_err(|source| ConfigError::Read {
+            path: PathBuf::from("."),
+            source,
+        })?;
+        Self::standard_in(&cwd, process_environment(), Platform::current(), explicit)
+    }
+
+    /// The standard layers for an explicit working directory, environment
+    /// and platform: the user file and its `config.d/` and `filters.toml`,
+    /// project files from `cwd` up, `$B9S_CONFIG_TOML`, and `explicit`.
+    ///
+    /// # Errors
+    ///
+    /// * [`ConfigError::NoConfigDir`] if no config directory can be determined
+    pub fn standard_in(
+        cwd: &Path,
+        environment: BTreeMap<String, String>,
+        platform: Platform,
+        explicit: Vec<PathBuf>,
+    ) -> Result<Self, ConfigError> {
+        let user = user_config_path_in(&environment, platform)?;
+        let user = if user.is_relative() {
+            cwd.join(user)
+        } else {
+            user
+        };
         let fragments = user.parent().map(|dir| dir.join(FRAGMENTS_DIR));
         let filters = user.parent().map(|dir| dir.join(FILTERS_FILE));
         Ok(Self {
             user: Some(user),
             fragments,
             filters,
-            project: std::env::current_dir().ok().map(|d| d.join(PROJECT_FILE)),
+            project: ProjectFiles::Search(cwd.to_owned()),
             explicit,
+            environment,
+            cwd: Some(cwd.to_owned()),
         })
     }
+
+    /// Every file whose change should reload the configuration, existing
+    /// or not: the user file, `filters.toml`, each project file the search
+    /// could find, and the explicit files. (`config.d/` is a directory:
+    /// watch [`LoadOptions::fragments`]' entries too.)
+    #[must_use]
+    pub fn watched_files(&self) -> Vec<PathBuf> {
+        let project = match &self.project {
+            ProjectFiles::None => Vec::new(),
+            ProjectFiles::File(path) => vec![path.clone()],
+            ProjectFiles::Search(start) => project_dirs(start)
+                .into_iter()
+                .map(|dir| dir.join(PROJECT_FILE))
+                .collect(),
+        };
+        self.user
+            .iter()
+            .chain(self.filters.iter())
+            .cloned()
+            .chain(project)
+            .chain(self.explicit.iter().cloned())
+            .collect()
+    }
+
+    fn user_required(&self) -> bool {
+        self.environment
+            .get(CONFIG_ENV)
+            .is_some_and(|value| !value.is_empty())
+    }
+}
+
+/// The directories a project search visits: `start` and its ancestors up
+/// to the first holding `.git` (inclusive), nearest first; only `start`
+/// when none does.
+fn project_dirs(start: &Path) -> Vec<PathBuf> {
+    let start = std::fs::canonicalize(start).unwrap_or_else(|_| start.to_owned());
+    let mut dirs = Vec::new();
+    let mut dir = Some(start.as_path());
+    while let Some(path) = dir {
+        if dirs.len() > MAX_PROJECT_DEPTH {
+            break;
+        }
+        dirs.push(path.to_owned());
+        if std::fs::symlink_metadata(path.join(".git")).is_ok() {
+            return dirs;
+        }
+        dir = path.parent();
+    }
+    vec![start]
 }
 
 /// Load the standard layers.
@@ -230,43 +475,66 @@ pub fn load() -> Result<Loaded, ConfigError> {
 pub fn load_from(user: Option<&Path>, project: Option<&Path>) -> Result<Loaded, ConfigError> {
     load_with(&LoadOptions {
         user: user.map(Path::to_owned),
-        fragments: None,
-        filters: None,
-        project: project.map(Path::to_owned),
-        explicit: Vec::new(),
+        project: project.map_or(ProjectFiles::None, |p| ProjectFiles::File(p.to_owned())),
+        ..LoadOptions::default()
     })
 }
 
-/// Load the layers `options` names.
-///
-/// # Errors
-///
-/// * [`ConfigError`] if a file cannot be read or parsed, an explicit file
-///   is missing, or the merged result is invalid
-#[allow(clippy::too_many_lines)] // every layer, in order, in one place
-pub fn load_with(options: &LoadOptions) -> Result<Loaded, ConfigError> {
-    let defaults =
-        toml::to_string(&Config::default()).map_err(|e| ConfigError::Invalid(e.to_string()))?;
-    let mut builder = Loader::builder().layer("built-in defaults", Layer::Text(defaults));
-    let mut warnings = Vec::new();
+fn layer_label(sources: &[Source], id: Option<SourceId>) -> String {
+    id.and_then(|id| sources.iter().find(|s| s.id == id))
+        .map_or_else(
+            || "configuration".to_owned(),
+            |s| {
+                LayerSource {
+                    layer: s.layer.clone(),
+                    path: s.path.clone(),
+                }
+                .to_string()
+            },
+        )
+}
 
+fn layer_error(error: bmux_config_composition::Error, sources: &[Source]) -> ConfigError {
+    ConfigError::Layer {
+        origin: layer_label(sources, error.source),
+        kind: describe_kind(error.kind),
+        location: error
+            .location
+            .map_or_default(|l| format!(" at line {}, column {}", l.line, l.column)),
+    }
+}
+
+fn describe_kind(kind: bmux_config_composition::ErrorKind) -> String {
+    use bmux_config_composition::ErrorKind;
+    match kind {
+        ErrorKind::Missing => "no such file".to_owned(),
+        ErrorKind::Parse => "invalid TOML".to_owned(),
+        ErrorKind::NotRegular => "not a regular file".to_owned(),
+        ErrorKind::Limit => "too large (more than 1 MiB, or too deeply nested)".to_owned(),
+        ErrorKind::Io => "cannot be read".to_owned(),
+        kind => format!("{kind:?}"),
+    }
+}
+
+/// Build the loader for `options`.
+fn loader(options: &LoadOptions) -> Result<Loader, ConfigError> {
+    let defaults = TomlCodec::from_serde(&Config::default())
+        .map_err(|e| ConfigError::Invalid(format!("built-in defaults: {:?}", e.kind)))?;
+    let mut builder = Loader::builder()
+        .defaults(defaults)
+        .symlinks(SymlinkPolicy::Follow)
+        .duplicates(DuplicatePolicy::Allow);
     if let Some(user) = &options.user {
-        let requirement = if std::env::var_os(CONFIG_ENV).is_some() {
+        let requirement = if options.user_required() {
             Requirement::Required
         } else {
             Requirement::Optional
         };
-        builder = builder.layer(
-            "user config",
-            Layer::File {
-                path: user.clone(),
-                requirement,
-            },
-        );
+        builder = builder.file(USER_LAYER, Some(user), requirement);
     }
     if let Some(fragments) = &options.fragments {
         builder = builder.layer(
-            "config.d",
+            FRAGMENTS_LAYER,
             Layer::Fragments {
                 directory: fragments.clone(),
                 extension: "toml".to_owned(),
@@ -274,141 +542,180 @@ pub fn load_with(options: &LoadOptions) -> Result<Loaded, ConfigError> {
             },
         );
     }
-    let mut extra_sources = Vec::new();
-    if let Some(path) = &options.filters
-        && let Some(text) = filters_layer(path)?
-    {
-        builder = builder.layer(path.display().to_string(), Layer::Text(text));
-        extra_sources.push(path.clone());
+    builder = builder.file(
+        FILTERS_LAYER,
+        options.filters.as_deref(),
+        Requirement::Optional,
+    );
+    match &options.project {
+        ProjectFiles::None => {}
+        ProjectFiles::File(path) => {
+            builder = builder.file(PROJECT_LAYER, Some(path), Requirement::Optional);
+        }
+        ProjectFiles::Search(start) => {
+            let dirs = project_dirs(start);
+            builder = builder.layer(
+                PROJECT_LAYER,
+                Layer::AncestorSearch {
+                    start: dirs.first().cloned(),
+                    file_name: PROJECT_FILE.to_owned(),
+                    max_depth: dirs.len().saturating_sub(1),
+                    policy: SearchPolicy {
+                        matches: SearchMatches::All,
+                        order: SearchOrder::OuterFirst,
+                        boundary: SearchBoundary::git_repository(),
+                    },
+                },
+            );
+        }
     }
-    if let Some(project) = &options.project
-        && let Some(text) = restricted_project(project, options.user.as_deref(), &mut warnings)?
-    {
-        builder = builder.layer(project.display().to_string(), Layer::Text(text));
-    }
+    builder = builder.layer(
+        CONFIG_TOML_ENV,
+        Layer::EnvironmentText {
+            variable: CONFIG_TOML_ENV.to_owned(),
+        },
+    );
     for (i, path) in options.explicit.iter().enumerate() {
+        builder = builder.file(
+            format!("--config #{}", i + 1),
+            Some(path),
+            Requirement::Required,
+        );
+    }
+    builder.build().map_err(|e| layer_error(e, &[]))
+}
+
+/// Load the layers `options` names.
+///
+/// # Errors
+///
+/// * [`ConfigError`] if a file cannot be read or parsed, an explicit file
+///   is missing, a profile is unknown or cyclic, or the merged result is
+///   invalid
+pub fn load_with(options: &LoadOptions) -> Result<Loaded, ConfigError> {
+    let required_user = options.user.iter().filter(|_| options.user_required());
+    for path in required_user.chain(&options.explicit) {
         if !path.is_file() {
             return Err(ConfigError::Read {
                 path: path.clone(),
                 source: std::io::Error::new(std::io::ErrorKind::NotFound, "no such file"),
             });
         }
-        builder = builder.layer(
-            format!("--config #{}", i + 1),
-            Layer::File {
-                path: path.clone(),
-                requirement: Requirement::Required,
-            },
-        );
     }
-
-    let names = |sources: &[bmux_config_composition::Source],
-                 id: Option<bmux_config_composition::SourceId>| {
-        id.and_then(|id| sources.iter().find(|s| s.id == id))
-            .map_or_else(
-                || "configuration".to_owned(),
-                |s| {
-                    s.path
-                        .as_ref()
-                        .map_or_else(|| s.layer.clone(), |p| p.display().to_string())
-                },
-            )
+    let loader = loader(options)?;
+    let cwd = match &options.cwd {
+        Some(cwd) => cwd.clone(),
+        None => std::env::current_dir().map_err(|source| ConfigError::Read {
+            path: PathBuf::from("."),
+            source,
+        })?,
     };
-    let layer_error = |e: bmux_config_composition::Error,
-                       sources: &[bmux_config_composition::Source]| {
-        ConfigError::Layer {
-            origin: names(sources, e.source),
-            kind: format!("{:?}", e.kind),
-            location: e
-                .location
-                .map_or_default(|l| format!(" at line {}, column {}", l.line, l.column)),
-        }
-    };
-    let loader = builder.build().map_err(|e| layer_error(e, &[]))?;
-    let cwd = std::env::current_dir().map_err(|source| ConfigError::Read {
-        path: PathBuf::from("."),
-        source,
-    })?;
     let context =
-        LoadContext::new(cwd, std::env::vars().collect()).map_err(|e| layer_error(e, &[]))?;
+        LoadContext::new(cwd, options.environment.clone()).map_err(|e| layer_error(e, &[]))?;
     let captured = loader.capture(&context).map_err(|e| layer_error(e, &[]))?;
     let sources = captured.sources().to_vec();
-    let resolved = captured
+    let user = options.user.as_deref();
+    let mut warnings = Vec::new();
+    let captured = captured
+        .try_map_documents(&TomlCodec, |source, value| {
+            Ok::<_, bmux_config_composition::Error>(match source.layer.as_str() {
+                FILTERS_LAYER => {
+                    ConfigValue::Table(BTreeMap::from([("filters".to_owned(), value)]))
+                }
+                PROJECT_LAYER => restrict_project(value, source, user, &mut warnings),
+                _ => value,
+            })
+        })
+        .map_err(|e| layer_error(e, &sources))?;
+    let mut resolved = captured
         .resolve(&TomlCodec)
         .map_err(|e| layer_error(e, &sources))?;
+    let inherited = profiles::resolve(&mut resolved.document).map_err(|error| {
+        let origin = resolved.document.origin(&error.path);
+        ConfigError::Profile {
+            origin: layer_label(&sources, origin),
+            key: dotted(&error.path),
+            detail: error.detail,
+        }
+    })?;
     let config: Config = resolved
         .decode_located()
         .map_err(|failure| ConfigError::Decode {
-            origin: names(&sources, failure.error.source),
+            origin: layer_label(&sources, failure.error.source),
             key: dotted(&failure.path),
             detail: describe(&failure.detail),
         })?;
     validate(&config)?;
-    let mut sources: Vec<PathBuf> = sources.iter().filter_map(|s| s.path.clone()).collect();
-    sources.extend(extra_sources);
+    let origins = origins(&resolved.document, &sources, &inherited);
     Ok(Loaded {
         config,
-        sources,
+        sources: sources.iter().filter_map(|s| s.path.clone()).collect(),
+        layers: sources
+            .iter()
+            .map(|s| LayerSource {
+                layer: s.layer.clone(),
+                path: s.path.clone(),
+            })
+            .collect(),
+        origins,
         warnings,
     })
 }
 
-/// `filters.toml` as a layer: its tables become the `[filters]` table.
-fn filters_layer(path: &Path) -> Result<Option<String>, ConfigError> {
-    let Some(table) = read_table(path)? else {
-        return Ok(None);
-    };
-    let mut wrapped = Table::new();
-    wrapped.insert("filters".to_owned(), toml::Value::Table(table));
-    toml::to_string(&wrapped)
-        .map(Some)
-        .map_err(|e| ConfigError::Invalid(e.to_string()))
-}
-
-/// The project file's text with keys outside [`PROJECT_KEYS`] removed.
-fn restricted_project(
-    path: &Path,
+/// A project file's document with keys outside [`PROJECT_KEYS`] removed.
+fn restrict_project(
+    value: ConfigValue,
+    source: &Source,
     user: Option<&Path>,
     warnings: &mut Vec<String>,
-) -> Result<Option<String>, ConfigError> {
-    let Some(mut table) = read_table(path)? else {
-        return Ok(None);
+) -> ConfigValue {
+    let ConfigValue::Table(mut table) = value else {
+        return value;
     };
     let ignored: Vec<String> = table
         .keys()
         .filter(|k| !PROJECT_KEYS.contains(&k.as_str()))
         .cloned()
         .collect();
+    let file = source
+        .path
+        .as_ref()
+        .map_or_else(|| PROJECT_FILE.to_owned(), |p| p.display().to_string());
     for key in &ignored {
         table.remove(key);
         warnings.push(format!(
-            "{}: `{key}` is ignored in project files (set it in {})",
-            path.display(),
+            "{file}: `{key}` is ignored in project files (set it in {})",
             user.map_or_else(|| "the user config".to_owned(), |p| p.display().to_string())
         ));
     }
-    toml::to_string(&table)
-        .map(Some)
-        .map_err(|e| ConfigError::Invalid(e.to_string()))
+    ConfigValue::Table(table)
 }
 
-fn read_table(path: &Path) -> Result<Option<Table>, ConfigError> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(source) => {
-            return Err(ConfigError::Read {
-                path: path.to_owned(),
-                source,
-            });
+/// Each leaf value's layer, keyed by its dotted path.
+fn origins(
+    document: &bmux_config_composition::Document,
+    sources: &[Source],
+    inherited: &profiles::Inherited,
+) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    let mut stack: Vec<(Vec<PathSegment>, &ConfigValue)> = vec![(Vec::new(), &document.value)];
+    while let Some((path, value)) = stack.pop() {
+        if let ConfigValue::Table(entries) = value {
+            for (key, value) in entries {
+                let mut child = path.clone();
+                child.push(PathSegment::Key(key.clone()));
+                stack.push((child, value));
+            }
+            continue;
         }
-    };
-    text.parse::<Table>()
-        .map(Some)
-        .map_err(|e| ConfigError::Parse {
-            path: path.to_owned(),
-            message: e.to_string(),
-        })
+        let layer = layer_label(sources, document.origin(&path));
+        let label = match inherited.get(&path) {
+            Some(profile) => format!("{layer} (profile {profile})"),
+            None => layer,
+        };
+        out.insert(dotted(&path), label);
+    }
+    out
 }
 
 fn dotted(path: &[PathSegment]) -> String {
@@ -465,27 +772,21 @@ fn validate(config: &Config) -> Result<(), ConfigError> {
     Ok(())
 }
 
-/// Expand a leading `~` to the home directory.
-#[must_use]
-pub fn expand_home(path: &str) -> PathBuf {
-    if path == "~" {
-        return home_dir().unwrap_or_else(|| PathBuf::from(path));
-    }
-    if let Some(rest) = path.strip_prefix("~/")
-        && let Some(home) = home_dir()
-    {
-        return home.join(rest);
-    }
-    PathBuf::from(path)
-}
-
 /// A commented starter config for `b9s config init`.
 #[must_use]
 pub const fn starter_config() -> &'static str {
     r#"# b9s configuration. Clusters, users and contexts come from your
-# kubeconfig; this file adds what kubectl has no place for. Every *.toml in
-# config.d/ next to this file is applied after it, in filename order, and
-# `b9s --config FILE` after those.
+# kubeconfig; this file adds what kubectl has no place for.
+#
+# Layers, lowest first: this file; every *.toml in config.d/ next to it, in
+# filename order; filters.toml next to it; b9s.toml files from the git
+# repository root down to the working directory (only aliases,
+# default_context, filters, theme and ui); $B9S_CONFIG_TOML; then each
+# `b9s --config FILE`. `b9s config show` prints the result and its sources.
+#
+# Any key can come from the environment as TOML:
+#   B9S_CONFIG_TOML='ui.color = "16"' b9s
+#   B9S_CONFIG_TOML='context.dev.namespace = "shop"' b9s get pods
 
 # default_context = "dev"   # else the kubeconfig's current-context
 # theme = "nord"            # pins a palette; otherwise b9s follows bcode's (`T` picks)
@@ -494,6 +795,21 @@ pub const fn starter_config() -> &'static str {
 # protected = true   # writes need the context name typed
 # read_only = true   # refuse every write
 # namespace = "shop" # open in this namespace
+
+# Profiles: settings several contexts share. A profile may extend others.
+# [profiles.guarded]
+# protected = true
+# [profiles.locked]
+# extends = ["guarded"]
+# read_only = true
+# [context.prod-eu]
+# extends = ["locked"]
+# namespace = "shop"   # its own keys win over the profiles'
+
+# A key with * or ? matches context names; matching patterns apply before
+# the exact entry, and a guard a pattern turns on stays on.
+# [context."*prod*"]
+# protected = true
 
 # Extra names for kinds in the palette (short names like `po` always work).
 # [aliases]
@@ -533,165 +849,4 @@ pub fn init() -> Result<(PathBuf, bool), ConfigError> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use b9s_test_support::TempDir;
-
-    #[test]
-    fn later_layers_merge_into_earlier_tables() {
-        let dir = TempDir::new();
-        let user = dir.path().join("config.toml");
-        std::fs::write(&user, "[context.prod]\nprotected = true\n").unwrap();
-        let explicit = dir.path().join("extra.toml");
-        std::fs::write(&explicit, "[context.prod]\nread_only = true\n").unwrap();
-        let loaded = load_with(&LoadOptions {
-            user: Some(user),
-            explicit: vec![explicit],
-            ..LoadOptions::default()
-        })
-        .unwrap();
-        let prod = loaded.config.context_settings("prod");
-        assert!(prod.protected);
-        assert!(prod.read_only);
-    }
-
-    #[test]
-    fn project_file_cannot_loosen_guards() {
-        let dir = TempDir::new();
-        let user = dir.path().join("config.toml");
-        std::fs::write(&user, "[context.prod]\nprotected = true\n").unwrap();
-        let project = dir.path().join(PROJECT_FILE);
-        std::fs::write(
-            &project,
-            "theme = \"paper\"\n[context.prod]\nprotected = false\n",
-        )
-        .unwrap();
-        let loaded = load_from(Some(&user), Some(&project)).unwrap();
-        assert_eq!(loaded.config.theme.as_deref(), Some("paper"));
-        assert!(loaded.config.context_settings("prod").protected);
-        assert_eq!(loaded.warnings.len(), 1);
-    }
-
-    #[test]
-    fn context_name_prefers_request_then_default_then_current() {
-        let mut loaded = load_from(None, None).unwrap();
-        assert_eq!(
-            loaded.context_name(None, Some("kind")).as_deref(),
-            Some("kind")
-        );
-        loaded.config.default_context = Some("dev".to_owned());
-        assert_eq!(
-            loaded.context_name(None, Some("kind")).as_deref(),
-            Some("dev")
-        );
-        assert_eq!(
-            loaded.context_name(Some("prod"), Some("kind")).as_deref(),
-            Some("prod")
-        );
-    }
-
-    #[test]
-    fn fragments_compose_in_filename_order() {
-        let dir = TempDir::new();
-        let fragments = dir.path().join(FRAGMENTS_DIR);
-        std::fs::create_dir_all(&fragments).unwrap();
-        std::fs::write(
-            fragments.join("10-prod.toml"),
-            "[context.prod]\nnamespace = \"a\"\n",
-        )
-        .unwrap();
-        std::fs::write(
-            fragments.join("20-prod.toml"),
-            "[context.prod]\nnamespace = \"b\"\n",
-        )
-        .unwrap();
-        std::fs::write(fragments.join("notes.txt"), "not toml").unwrap();
-        let loaded = load_with(&LoadOptions {
-            fragments: Some(fragments),
-            ..LoadOptions::default()
-        })
-        .unwrap();
-        assert_eq!(
-            loaded.config.context_settings("prod").namespace.as_deref(),
-            Some("b")
-        );
-    }
-
-    #[test]
-    fn decode_errors_name_the_file_and_key() {
-        let dir = TempDir::new();
-        let user = dir.path().join("config.toml");
-        std::fs::write(&user, "[context.dev]\nprotected = \"yes\"\n").unwrap();
-        let err = load_from(Some(&user), None).unwrap_err().to_string();
-        assert!(err.contains("context.dev.protected"), "{err}");
-        assert!(err.contains("config.toml"), "{err}");
-    }
-
-    #[test]
-    fn missing_explicit_file_is_an_error() {
-        let err = load_with(&LoadOptions {
-            explicit: vec![PathBuf::from("/nonexistent/b9s.toml")],
-            ..LoadOptions::default()
-        })
-        .unwrap_err();
-        assert!(matches!(err, ConfigError::Read { .. }));
-    }
-
-    #[test]
-    fn filters_come_from_filters_toml_and_any_layer() {
-        let dir = TempDir::new();
-        let user = dir.path().join("config.toml");
-        std::fs::write(
-            &user,
-            "[filters.events.warnings]\nfilter = \"type:warning\"\n",
-        )
-        .unwrap();
-        let filters = dir.path().join("filters.toml");
-        std::fs::write(
-            &filters,
-            "[resources.crashing]\nfilter = \"status:crashloop\"\ndescription = \"broken\"\n",
-        )
-        .unwrap();
-        let project = dir.path().join("b9s.toml");
-        std::fs::write(
-            &project,
-            "[filters.resources.team]\nfilter = \"label:team=a\"\ncontexts = [\"prod\"]\n",
-        )
-        .unwrap();
-        let loaded = load_with(&LoadOptions {
-            user: Some(user),
-            fragments: None,
-            filters: Some(filters.clone()),
-            project: Some(project),
-            explicit: Vec::new(),
-        })
-        .unwrap();
-        let f = &loaded.config.filters;
-        assert_eq!(f.resources["crashing"].filter, "status:crashloop");
-        assert_eq!(
-            f.resources["crashing"].description.as_deref(),
-            Some("broken")
-        );
-        assert!(!f.resources["team"].applies_to("dev"));
-        assert_eq!(f.events["warnings"].filter, "type:warning");
-        assert!(loaded.sources.contains(&filters), "watched");
-        assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
-    }
-
-    #[test]
-    fn bad_filter_labels_are_refused() {
-        let dir = TempDir::new();
-        let user = dir.path().join("config.toml");
-        std::fs::write(&user, "[filters.resources.\" x\"]\nfilter = \"a\"\n").unwrap();
-        let err = load_from(Some(&user), None).unwrap_err().to_string();
-        assert!(err.contains("saved filter"), "{err}");
-    }
-
-    #[test]
-    fn starter_config_parses() {
-        let dir = TempDir::new();
-        let user = dir.path().join("config.toml");
-        std::fs::write(&user, starter_config()).unwrap();
-        assert!(load_from(Some(&user), None).is_ok());
-    }
-}
+mod tests;

@@ -69,8 +69,13 @@ pub enum ConfigCommand {
     Path,
     /// Write a commented starter config if none exists.
     Init,
-    /// Print the merged configuration and the files it came from.
-    Show,
+    /// Print the merged configuration and the layers it came from.
+    Show {
+        /// Print where each value was set (file, `$B9S_CONFIG_TOML`, or a
+        /// profile) instead of the configuration.
+        #[arg(long)]
+        origins: bool,
+    },
     /// Print every key binding: scopes, actions, and the keys bound to them
     /// (with your `[keys]` table applied).
     Keys,
