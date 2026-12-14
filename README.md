@@ -39,7 +39,18 @@ install -m 755 "b9s-$TAG-$TARGET/b9s" ~/.local/bin/
 ```
 
 The binaries are not signed: on macOS, `xattr -d com.apple.quarantine b9s`
-once. From a checkout, inside `nix develop`: `cargo install --path
+once.
+
+With cargo:
+
+```sh
+cargo install --locked --git https://github.com/BSteffaniak/b9s b9s
+```
+
+Upstream crates (bmux, bcode, switchy) are git dependencies on their
+repositories' `master` branches; `--locked` builds the revisions pinned in
+`Cargo.lock`, and is required for now (see AGENTS.md on the switchy pin).
+From a checkout, inside `nix develop`: `cargo install --locked --path
 packages/b9s`.
 
 ## Configuration

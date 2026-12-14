@@ -41,26 +41,35 @@ b9s_test_support     = { version = "0.1.0", default-features = false, path = "pa
 b9s_theme            = { version = "0.1.0", default-features = false, path = "packages/theme" }
 b9s_yaml             = { version = "0.1.0", default-features = false, path = "packages/yaml" }
 
-# Upstream bmux (git master; Cargo.lock pins revisions)
-bmux_arrange            = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_clipboard          = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_color              = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_config_composition = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_deflate            = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_keyboard           = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_markdown           = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_pty                = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_syntax_render      = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_tui                = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_tui_components     = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
-bmux_tui_runtime        = { version = "0.0.1-alpha.4", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+# Upstream crates track the master branch of their repositories; Cargo.lock
+# pins the verified revision. The commented [patch] tables at the end of this
+# file switch them to local sibling checkouts for cross-repository work.
+#
+# MoosicBox is locked to 21e8789, the last switchy 0.5.0 revision: its master
+# has moved to 0.6.0 while bcode and bmux master still use 0.5.0. Until they
+# move, `cargo update` fails with "switchy_async = ^0.5.0 … found 0.6.0"
+# whenever it has to resolve MoosicBox again; AGENTS.md says how to update.
 
-# Upstream switchy (git master; Cargo.lock pins revisions)
+# Upstream bmux
+bmux_arrange            = { version = "0.0.1-alpha.5", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_clipboard          = { version = "0.0.1-alpha.5", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_color              = { version = "0.0.1-alpha.5", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_config_composition = { version = "0.0.1-alpha.5", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_deflate            = { version = "0.0.1-alpha.5", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_keyboard           = { version = "0.0.1-alpha.5", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_markdown           = { version = "0.0.1-alpha.5", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_pty                = { version = "0.0.1-alpha.5", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_syntax_render      = { version = "0.0.1-alpha.5", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_tui                = { version = "0.0.1-alpha.5", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_tui_components     = { version = "0.0.1-alpha.5", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_tui_runtime        = { version = "0.0.1-alpha.5", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+
+# Upstream switchy
 switchy_async = { version = "0.5.0", default-features = false, git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
 switchy_http  = { version = "0.5.0", default-features = false, git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
 switchy_regex = { version = "0.5.0", default-features = false, git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
 
-# Upstream bcode (git master; Cargo.lock pins revisions)
+# Upstream bcode
 bcode_bundled_plugins         = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
 bcode_config_layers           = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
 bcode_keymap                  = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
@@ -131,10 +140,12 @@ lto           = "thin"
 [profile.dev.package.bmux_arrange]
 opt-level = 3
 
-# bcode resolves bmux and switchy from crates.io and redirects them to git
-# master with its own [patch.crates-io]; patches do not propagate, so this
-# holds the entries from bcode's section that b9s's build uses.
+# Upstream crates also depend on one another through crates.io versions that
+# their own [patch.crates-io] tables redirect to git. Patches do not propagate
+# to dependents, so redirect them here too, to the same git sources, so that
+# each crate resolves to a single copy.
 [patch.crates-io]
+bmux_arrange                 = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_attach_image_protocol   = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_codec                   = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_color                   = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
@@ -188,3 +199,82 @@ switchy_schema               = { git = "https://github.com/MoosicBox/MoosicBox",
 switchy_tcp                  = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
 switchy_time                 = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
 switchy_uuid                 = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+
+# Local development: to build against sibling checkouts (../bcode, ../bmux,
+# ../MoosicBox, ../sshenv), uncomment the table for each repository being
+# changed. A patch cannot redirect another patch, so also point that
+# repository's entries in [patch.crates-io] above at the same paths. Never
+# commit them uncommented.
+#
+# [patch."https://github.com/BSteffaniak/bcode"]
+# bcode_bundled_plugins         = { path = "../bcode/packages/bundled-plugins" }
+# bcode_config_layers           = { path = "../bcode/packages/config/layers" }
+# bcode_keymap                  = { path = "../bcode/packages/keymap" }
+# bcode_openai_responses        = { path = "../bcode/packages/openai-responses" }
+# bcode_session_bridge          = { path = "../bcode/packages/session-bridge" }
+# bcode_session_bridge_embedded = { path = "../bcode/packages/session-bridge/embedded" }
+# bcode_session_bridge_runtime  = { path = "../bcode/packages/session-bridge/runtime" }
+# bcode_tui_theme               = { path = "../bcode/packages/tui-theme" }
+#
+# [patch."https://github.com/BSteffaniak/bmux"]
+# bmux_arrange               = { path = "../bmux/packages/arrange" }
+# bmux_attach_image_protocol = { path = "../bmux/packages/attach-image-protocol" }
+# bmux_clipboard             = { path = "../bmux/packages/clipboard" }
+# bmux_codec                 = { path = "../bmux/packages/codec" }
+# bmux_color                 = { path = "../bmux/packages/color" }
+# bmux_config_composition    = { path = "../bmux/packages/config-composition" }
+# bmux_deflate               = { path = "../bmux/packages/deflate" }
+# bmux_fonts                 = { path = "../bmux/packages/fonts" }
+# bmux_html                  = { path = "../bmux/packages/html" }
+# bmux_html_models           = { path = "../bmux/packages/html/models" }
+# bmux_html_view             = { path = "../bmux/packages/html-view" }
+# bmux_image                 = { path = "../bmux/packages/image" }
+# bmux_ipc                   = { path = "../bmux/packages/ipc" }
+# bmux_keyboard              = { path = "../bmux/packages/keyboard" }
+# bmux_markdown              = { path = "../bmux/packages/markdown" }
+# bmux_mermaid_render        = { path = "../bmux/packages/mermaid-render" }
+# bmux_perf_telemetry        = { path = "../bmux/packages/perf-telemetry" }
+# bmux_plugin                = { path = "../bmux/packages/plugin" }
+# bmux_plugin_runtime        = { path = "../bmux/packages/plugin-runtime" }
+# bmux_plugin_schema         = { path = "../bmux/packages/plugin-schema" }
+# bmux_plugin_sdk            = { path = "../bmux/packages/plugin-sdk" }
+# bmux_pty                   = { path = "../bmux/packages/pty" }
+# bmux_syntax_render         = { path = "../bmux/packages/syntax-render" }
+# bmux_terminal              = { path = "../bmux/packages/terminal" }
+# bmux_terminal_grid         = { path = "../bmux/packages/terminal-grid" }
+# bmux_terminal_protocol     = { path = "../bmux/packages/terminal_protocol" }
+# bmux_text_edit             = { path = "../bmux/packages/text-edit" }
+# bmux_tui                   = { path = "../bmux/packages/tui" }
+# bmux_tui_components        = { path = "../bmux/packages/tui-components" }
+# bmux_tui_runtime           = { path = "../bmux/packages/tui-runtime" }
+#
+# [patch."https://github.com/MoosicBox/MoosicBox"]
+# hyperchad_actions            = { path = "../MoosicBox/packages/hyperchad/actions" }
+# hyperchad_color              = { path = "../MoosicBox/packages/hyperchad/color" }
+# hyperchad_markdown           = { path = "../MoosicBox/packages/hyperchad/markdown" }
+# hyperchad_transformer        = { path = "../MoosicBox/packages/hyperchad/transformer" }
+# hyperchad_transformer_models = { path = "../MoosicBox/packages/hyperchad/transformer/models" }
+# moosicbox_arb                = { path = "../MoosicBox/packages/arb" }
+# moosicbox_assert             = { path = "../MoosicBox/packages/assert" }
+# moosicbox_env_utils          = { path = "../MoosicBox/packages/env_utils" }
+# moosicbox_json_utils         = { path = "../MoosicBox/packages/json_utils" }
+# moosicbox_profiles           = { path = "../MoosicBox/packages/profiles" }
+# switchy                      = { path = "../MoosicBox/packages/switchy" }
+# switchy_async                = { path = "../MoosicBox/packages/switchy/async" }
+# switchy_async_macros         = { path = "../MoosicBox/packages/switchy/async/macros" }
+# switchy_database             = { path = "../MoosicBox/packages/switchy/database" }
+# switchy_database_connection  = { path = "../MoosicBox/packages/switchy/database_connection" }
+# switchy_env                  = { path = "../MoosicBox/packages/switchy/env" }
+# switchy_fs                   = { path = "../MoosicBox/packages/switchy/fs" }
+# switchy_http                 = { path = "../MoosicBox/packages/switchy/http" }
+# switchy_http_models          = { path = "../MoosicBox/packages/switchy/http/models" }
+# switchy_random               = { path = "../MoosicBox/packages/switchy/random" }
+# switchy_regex                = { path = "../MoosicBox/packages/switchy/regex" }
+# switchy_schema               = { path = "../MoosicBox/packages/switchy/schema" }
+# switchy_tcp                  = { path = "../MoosicBox/packages/switchy/tcp" }
+# switchy_time                 = { path = "../MoosicBox/packages/switchy/time" }
+# switchy_uuid                 = { path = "../MoosicBox/packages/switchy/uuid" }
+#
+# [patch."https://github.com/BSteffaniak/sshenv"]
+# sshenv_vault        = { path = "../sshenv/packages/vault" }
+# sshenv_vault_models = { path = "../sshenv/packages/vault/models" }

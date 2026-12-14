@@ -15,16 +15,47 @@ building.
 
 ## Upstream Crates (REQUIRED)
 
-- `bmux_*`, `bcode_*` and `switchy_*` follow their git `master`
-  branches (`Cargo.lock` pins revisions; `cargo update -p <crate>` moves them).
-- `[patch.crates-io]` holds the entries from bcode's own section that b9s's
-  build uses, because bcode resolves bmux and switchy from crates.io
-  and patches do not propagate. Leave out the rest (cargo warns "patch ... was
-  not used" for each). When bcode starts using another of those crates, the
-  build fails with "no matching package named ..."; copy that entry from
-  bcode's section.
-- To try unpushed upstream changes, add a temporary local `[patch]` pointing at
-  the sibling checkout; never commit it.
+b9s builds on [bmux](https://github.com/BSteffaniak/bmux) (`bmux_*`),
+[bcode](https://github.com/BSteffaniak/bcode) (`bcode_*`),
+[MoosicBox](https://github.com/MoosicBox/MoosicBox) (`switchy_*`) and,
+through bcode, [sshenv](https://github.com/BSteffaniak/sshenv). Root
+`[workspace.dependencies]` references them as git dependencies on each
+repository's `master` branch; `Cargo.lock` pins the verified revision.
+
+- `[patch.crates-io]` redirects the crates.io versions the upstreams use among
+  themselves to the same git sources, so each crate resolves once (patches do
+  not propagate to dependents). When an upstream starts using another of its
+  siblings, the build fails with "no matching package named ..." or the crate
+  appears twice in `Cargo.lock` (once from git, once from crates.io); add its
+  entry. Keep the table free of unused entries (`[[patch.unused]]` in
+  `Cargo.lock`).
+- Pick up upstream changes with `cargo update -p <crate>` once they are on that
+  repository's `master`. Never point committed manifests at a fork, a feature
+  branch, a `rev`, or a local path.
+- MoosicBox is held at `21e8789`, the last switchy 0.5.0 revision: its
+  `master` moved to 0.6.0 while bcode and bmux still use 0.5.0, so resolving
+  it from `master` fails ("switchy_async = ^0.5.0 ... found 0.6.0"). Until
+  they move to 0.6.0, update bcode, bmux or sshenv against a local copy of
+  MoosicBox whose `master` is that revision:
+
+  ```sh
+  git clone -q --bare --no-tags https://github.com/MoosicBox/MoosicBox /tmp/mb.git
+  git -C /tmp/mb.git update-ref refs/heads/master 21e87895763012c8f8913b6851ac26f30ed7c483
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.file:///tmp/mb.git.insteadOf \
+    GIT_CONFIG_VALUE_0=https://github.com/MoosicBox/MoosicBox \
+    CARGO_NET_GIT_FETCH_WITH_CLI=true cargo update -p bmux_tui -p bcode_keymap -p sshenv_vault
+  ```
+
+  (If cargo still sees 0.6.0, also point `refs/remotes/origin/master` of
+  `~/.cargo/git/db/moosicbox-*` at that revision.) `Cargo.lock` keeps the
+  GitHub URL. Check that every MoosicBox, bmux and bcode crate still has a
+  single revision, then update `flake.nix`'s `outputHashes`. Once bcode and
+  bmux use switchy 0.6.0, move b9s's `switchy_*` to `0.6.0`, run a plain
+  `cargo update`, and drop this note.
+- To develop across repositories, uncomment the matching
+  `[patch."<repo url>"]` tables at the end of the root `Cargo.toml` and point
+  that repository's `[patch.crates-io]` entries at the same sibling paths.
+  Never commit them uncommented.
 - Generic improvements belong upstream (TUI primitives in bmux, the HTTP
   client in switchy, themes and keymaps in bcode), not as local workarounds.
 - NEVER commit, stash, or reset in upstream repositories; leave edits

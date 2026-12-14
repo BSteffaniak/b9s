@@ -80,10 +80,10 @@
           # an upstream crate, set its hash to `pkgs.lib.fakeHash` and paste
           # the hash `nix build` reports.
           outputHashes = {
-            "bcode_config_layers-0.0.1-alpha.0" = "sha256-YBjuUW7+MSBVjuFOP+eMkl5Zj0cv16aeMgIbOjBIdTs=";
-            "bmux_arrange-0.0.1-alpha.5" = "sha256-kEHEyJxNttMrhLcLJvqsZfBXOEMECLCgQoclG9Bnm6M=";
-            "sshenv_vault-0.0.1-alpha.6" = "sha256-NS/jhIlz2wHLe1nkIANG4QACuNN12RBKd7b8+IF1x78=";
-            "switchy_async-0.5.0" = "sha256-rKQ2So6B88xcxq3Nx7sjhY9sM8U/xMRypmyHGPgCMSQ=";
+            "bcode_config_layers-0.0.1-alpha.0" = "sha256-Yy5eAYOaVsaOLhAezXQWcg3wmHasmtMV4Ve459q854k=";
+            "bmux_arrange-0.0.1-alpha.5" = "sha256-Mgfg9EndLt2y3swy1abYGmtc6DmEDcuuozxDdySoMXE=";
+            "sshenv_vault-0.0.1-alpha.7" = "sha256-iSFfuNdRsdCg07qNDbtQG5y1tDM6iOQf7/oXwYIcBcY=";
+            "switchy_async-0.5.0" = "sha256-7jqHqjyjkswmmeo+3Da2NPOSF8gkunCjWtfwOW7LVRY=";
           };
         };
 
