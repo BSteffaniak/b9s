@@ -57,6 +57,7 @@ pub mod assistant_pick;
 mod browse;
 pub mod cluster;
 pub mod commands;
+pub mod containers;
 pub mod context;
 pub mod describe;
 mod dispatch;
@@ -69,6 +70,7 @@ pub mod forwards;
 mod graph_input;
 pub mod graph_view;
 pub mod helm;
+pub mod hotkeys;
 pub mod keymap;
 pub mod log_layout;
 pub mod logs;
@@ -77,12 +79,14 @@ pub mod metrics;
 mod mouse;
 pub mod msg;
 mod nav;
+pub mod node_shell;
 pub mod output;
 pub mod outside;
 pub mod overview;
 pub mod panes;
 mod program;
 pub mod rbac_ui;
+pub mod saved_files;
 pub mod saved_filters;
 pub mod session;
 pub mod shell;
@@ -94,8 +98,11 @@ pub mod synthetic;
 mod tasks;
 pub mod ui;
 mod update;
+pub mod used_by_ui;
 pub mod usercmd;
 mod view;
+pub mod views;
+pub mod workloads;
 pub mod write_ui;
 pub mod writes;
 
@@ -171,11 +178,15 @@ mod assistant_tests;
 #[cfg(test)]
 mod command_tests;
 #[cfg(test)]
+mod containers_tests;
+#[cfg(test)]
 mod fixtures;
 #[cfg(test)]
 mod graph_tests;
 #[cfg(test)]
 mod live_preview;
+#[cfg(test)]
+mod node_shell_tests;
 #[cfg(test)]
 mod overview_tests;
 #[cfg(test)]

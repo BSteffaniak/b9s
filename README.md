@@ -45,8 +45,11 @@ packages/b9s`.
 ## Configuration
 
 Clusters, users and contexts come from your kubeconfig (`$KUBECONFIG`, a
-list merged as kubectl merges it, else `~/.kube/config`); b9s's own
-configuration only adds what kubectl has no place for. It is layered TOML,
+list merged as kubectl merges it, else `~/.kube/config`; `--kubeconfig
+<path>` reads that file instead, and `--cluster <name>` and `--user <name>`
+replace the context's cluster and user, as kubectl's flags do, for the TUI
+and every command); b9s's own configuration only adds what kubectl has no
+place for. It is layered TOML,
 lowest first:
 
 1. `~/.config/b9s/config.toml` (`$XDG_CONFIG_HOME/b9s`, macOS included;
@@ -58,10 +61,12 @@ lowest first:
 4. `b9s.toml` in every directory from the git repository's root down to the
    working directory, nearest last (outside a repository, only the working
    directory's). A project file may set only `aliases`, `default_context`,
-   `filters`, `logs`, `theme` and `ui`; anything else (guards, key bindings, your
-   commands, `[assistant]` and a context's `assistant` level) is ignored with a
-   warning, so a checked-out repository can't loosen a guard, add a command, or
-   name a program for the assistant to run.
+   `filters`, `logs`, `theme`, `ui` and `views`; anything else (guards, key
+   bindings, hotkeys, your commands, `[assistant]`, a context's `assistant`
+   level and `node_shell`) is ignored with a warning, and so are `[ui]
+   node_shell_image` and `node_shell_namespace`, so a checked-out repository
+   can't loosen a guard, add a command, name a program for the assistant to
+   run, or pick the image of a privileged pod.
 5. `$B9S_CONFIG_TOML`: TOML text, so any key can come from the environment
 6. `--config FILE`, repeatable
 
@@ -88,6 +93,9 @@ extends = ["locked"]
 namespace = "shop"      # open in this namespace
 assistant = "off"       # the assistant here: "off", "read" or "full"
 
+[context.dev]
+node_shell = true       # allow the node shell (a privileged pod; off by default)
+
 # `*` and `?` match context names. Matching patterns apply before the exact
 # entry, and a guard a pattern turns on stays on.
 [context."*prod*"]
@@ -103,12 +111,29 @@ metrics_secs = 15       # how often CPU and memory are sampled
 cpu_warn = 70           # tint CPU use at or above this % (of request, limit, allocatable)
 mem_warn = 90           # the same for memory
 metrics_history = 60    # samples the overview's sparklines keep
+node_shell_image = "busybox:1.36"   # the node shell's image (not from project files)
+node_shell_namespace = "default"    # where its pod runs (not from project files)
+auto_port_forwards = false          # `f` starts the forwards a pod's annotation declares
 
 [logs]
 wrap = "soft"           # long lines: "off" (cut), "soft" (at words), "hard"
 
 [keys.resources]
 x = "delete"            # `b9s config keys` lists every action
+
+# Custom columns per kind (k9s's views.yaml): a kind by name, short name or
+# plural.group. Named columns (the server's or b9s's) are kept in this
+# order, HEADER:jsonpath adds one; |R right-aligns, |N sorts as numbers,
+# |W shows it only in wide mode, |H hides it.
+[views.pods]
+columns = ["NAME", "READY", "IMAGE:.spec.containers[*].image", "TEAM:.metadata.labels.team|R", "AGE"]
+
+# Keys that jump somewhere (global, never from project files): a kind with
+# an optional -n <namespace> (or -A) and a filter, or a palette command.
+[hotkeys.shop-web]
+key = "shift+1"
+command = "po -n shop name:web*"
+description = "The shop's web pods"
 
 # Your own commands (k9s's plugins); see "Your commands" below.
 [commands.top-pod]
@@ -388,9 +413,77 @@ outside it, and the answer says so.
 another manager owns is a conflict: the preview names the manager and the
 field and blocks confirming until `alt+f` forces it.
 
+**Containers.** `enter` on a pod lists its containers: init (and
+sidecar), regular and ephemeral ones, marked as such, with the image,
+ready, state (reason and exit code), restarts, the last termination,
+probes (`L:http:8080/healthz R:tcp:5432 S:exec`), ports, requests and
+limits, and CPU and memory (and their % of requests and limits) where
+metrics-server answers. `l`, `s`, `a` and `f` act on the row's container
+with no picker; the detail shows the pod. Entering it is a step in
+history: `esc` (once nothing else is left to clear), `[` or `1` go back
+to the table it came from, at the pod, and `]` goes in again. `enter`
+elsewhere still opens the detail (on a container row too).
+
+**Workloads.** `:workloads` (`:wk`) lists Deployments, StatefulSets,
+DaemonSets, ReplicaSets no one owns, Jobs and CronJobs together: kind,
+name (namespace across every namespace), ready of wanted, a status
+(healthy, progressing, degraded, failed, suspended) and age, filterable like
+any table. `enter` jumps to the row's own kind at it, `V` shows the graph
+of every workload kind and what connects to them, and the writes of the
+row's kind work from here.
+
+**Custom columns.** `[views."<kind>"]` (see above) chooses a kind's
+columns. A `JSONPath` column reads each row's object (fields, `[n]`, `[*]`,
+`..`); the rows carry their objects already, so it costs no request. A
+named column the table lacks is left out, with a warning that says where
+the view was set. A Secret's values reach a column only as
+`<redacted, N bytes>`.
+
+**Used by.** `U` on a Secret, ConfigMap, claim, ServiceAccount,
+PriorityClass or StorageClass lists what uses it: the pods, and the
+workloads whose pod templates reference it, with how (env, envFrom,
+volume, projected volume, imagePullSecrets, serviceAccountName,
+priorityClassName, volumeClaimTemplates, storageClassName). `enter` jumps
+to one; the first entry shows it in the graph (`+secret/web-tls`).
+
+**Saved tables and logs.** `alt+x` saves the table shown (the filtered
+rows in their order, with the columns shown) as CSV under the state
+directory's `dumps/<context>/`; the toast says where. Secret values never
+reach a file. `ctrl+x` (`:dumps`, `:sd`) lists the saved tables and logs:
+`enter` views one in b9s, `o` opens it in `$PAGER` (else `less`), `x`
+deletes it (after a yes), `y` copies its path.
+
+**Hotkeys.** `[hotkeys.<name>]` binds a global key to a palette command:
+a kind with an optional namespace and filter (`po -n shop name:web*`,
+`deploy -A`) or a command by name (`overview`, `dumps`). They are listed in
+help and the palette, and are never read from project files.
+
+**Port-forwards from annotations.** A pod or Service may declare its
+forwards, as k9s reads them: `k9scli.io/auto-port-forwards` (or
+`b9s.io/port-forwards`) set to `[container::][local:]remote,...`. `f` then
+opens the dialog filled in from the first (the toast lists the rest); with
+`[ui] auto_port_forwards = true` it starts every one at once and says which
+started (a protected context still asks, with the dialog).
+
+**Node shell.** `s` on a Node starts a root shell on it, as k9s's node
+shell does: a privileged pod on that node (`hostPID`, `hostNetwork`,
+`hostIPC`, `privileged`, running `nsenter -t 1 -m -u -i -n -p -- sh`, image
+`[ui] node_shell_image`, default `busybox:1.36`, in `[ui]
+node_shell_namespace`, default `default`), attached in b9s's terminal. It
+is off unless the context allows it (`node_shell = true`; `s` says how). It
+is a write: the confirmation says it creates a privileged pod on the node
+and shows the pod as the server's dry run of the create returns it;
+protected contexts need the name typed and read-only refuses it. The
+assistant cannot start one. The pod (labelled `b9s.dev/node-shell=true`)
+is deleted when the shell ends or closes, and when b9s exits (best effort:
+`kubectl get pods -A -l b9s.dev/node-shell=true` finds a leftover).
+
 **Writes and protected contexts.** Delete (`ctrl+d`, `alt+k` to force),
 edit in `$EDITOR` (`e`), scale (`alt+s`), rollout restart (`R`), set image
 (`i`), label and annotate (`alt+l`, `alt+a`), trigger a CronJob (`t`),
+suspend and resume CronJobs (`ctrl+z`, `ctrl+r`: a merge patch of
+`spec.suspend`, each to the CronJobs it changes on the marked rows; a
+suspended CronJob's Suspend cell is tinted),
 cordon, uncordon and drain a node (`c`, `u`, `alt+d`), evict a pod
 (`alt+e`), reveal a Secret for 60 s (`x`). Every write shows what it will do
 first: b9s asks the server for a dry run and the confirmation shows its
@@ -461,13 +554,15 @@ context is protected.
   (YAML, `managedFields` dropped), describe, events (warnings first), logs
   (a pod, a workload's or CronJob's pods; levels parsed as the Logs tab
   parses them, with a logs query), related (graph selection syntax,
-  `+deploy/web+`), problems (the overview's), metrics, who can / what can /
-  can I, Helm releases and their history, saved filters, port-forwards.
+  `+deploy/web+`), used by (what uses a Secret, ConfigMap, claim,
+  ServiceAccount, PriorityClass or StorageClass, and how; names only),
+  problems (the overview's), metrics, who can / what can / can I, Helm
+  releases and their history, saved filters, port-forwards.
 - Writes, each previewed with the server's dry run and confirmed by you in
   b9s (several of the same write asked for together share one
   confirmation): delete, scale, rollout restart, set image, label, annotate,
-  patch (a JSON merge patch, shown as a diff), apply, trigger a CronJob,
-  cordon, uncordon, drain, evict, start and stop a port-forward, Helm
+  patch (a JSON merge patch, shown as a diff), apply, trigger, suspend and
+  resume a CronJob, cordon, uncordon, drain, evict, start and stop a port-forward, Helm
   rollback and uninstall, and running a command in a container (asked every
   time, like a shell; its output goes back to the assistant).
 - What the model sees: a short summary of the screen with each message (the
@@ -545,14 +640,15 @@ filters, the selected row).
 | Command | What |
 |---|---|
 | `b9s contexts` | the kubeconfig's contexts, the one b9s opens marked `*` (`--json`) |
-| `b9s doctor` | which Bcode the assistant uses, then each step of reaching the cluster: kubeconfig, sign-in, version, discovery |
+| `b9s doctor` | which Bcode the assistant uses, the kubeconfig overrides given, then each step of reaching the cluster: kubeconfig, the context's cluster and user, sign-in, version, discovery |
 | `b9s get <kind> [name]` | like `kubectl get`: `-A`, `-l app=web`, `--field-selector`, `-o table\|wide\|json\|yaml\|name` |
 | `b9s apply <path>` | server-side apply as b9s after printing the dry run (create, configure with its diff, unchanged); `--dry-run` stops there, `--force-conflicts` takes other managers' fields; `--read-only` refuses, and a protected context needs `--confirm-context <name>` |
 | `b9s filters` | saved filters for the context (`--all`, `--json`) |
 | `b9s config path\|init\|show\|keys` | the config's paths, a starter config, the merged config (`--origins`), every key binding and your commands |
 
-Every command takes `--context`, `-n`, `--read-only`, `--config` and
-`--bcode` (an installed Bcode for the assistant).
+Every command takes `--context`, `-n`, `--read-only`, `--config`,
+`--kubeconfig <path>`, `--cluster <name>`, `--user <name>` (kubectl's
+meanings) and `--bcode` (an installed Bcode for the assistant).
 
 ## Development
 
@@ -566,3 +662,6 @@ timing check). A reachable context can be previewed headlessly, read-only:
 ```
 B9S_PREVIEW_CONTEXT=<context> cargo test -p b9s_app live_preview -- --ignored --nocapture
 ```
+
+(`B9S_PREVIEW_KIND=workloads` lists the workloads; `B9S_PREVIEW_CONTAINERS=1`
+also opens the first pod's containers.)

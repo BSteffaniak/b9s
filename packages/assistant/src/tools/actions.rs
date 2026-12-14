@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use super::{ToolEnv, ToolError, ToolSpec, run, schema, tool_error};
 
 /// Every write tool.
-pub const SPECS: [ToolSpec; 18] = [
+pub const SPECS: [ToolSpec; 20] = [
     ToolSpec {
         name: "delete",
         description: "Delete objects (`kubectl delete`). `propagation`: background (default), foreground or orphan; `grace_seconds` (0 forces). Previewed with the server's dry run and confirmed by the user in b9s.",
@@ -70,6 +70,18 @@ pub const SPECS: [ToolSpec; 18] = [
         description: "Run a CronJob now (`kubectl create job --from=cronjob/…`). Confirmed by the user in b9s.",
         read_only: false,
         schema: schema::<OneObjectInput>,
+    },
+    ToolSpec {
+        name: "suspend_cronjob",
+        description: "Suspend CronJobs: no new Jobs start until resumed (running Jobs keep running). A merge patch of `spec.suspend`, previewed with the server's dry run and confirmed by the user in b9s.",
+        read_only: false,
+        schema: schema::<ObjectsInput>,
+    },
+    ToolSpec {
+        name: "resume_cronjob",
+        description: "Resume suspended CronJobs: Jobs start again on their schedule. A merge patch of `spec.suspend`, previewed with the server's dry run and confirmed by the user in b9s.",
+        read_only: false,
+        schema: schema::<ObjectsInput>,
     },
     ToolSpec {
         name: "cordon",
@@ -450,6 +462,23 @@ pub async fn call(env: &ToolEnv, name: &str, arguments: Value) -> Option<Result<
                     env,
                     AppAction::TriggerCronJob {
                         object: input.object.into(),
+                    },
+                )
+                .await
+            })
+            .await
+        }
+        "suspend_cronjob" | "resume_cronjob" => {
+            let suspend = name == "suspend_cronjob";
+            run(arguments, |input: ObjectsInput| async move {
+                if input.objects.is_empty() {
+                    return Err(tool_error("INVALID_ARGUMENTS", "name at least one CronJob"));
+                }
+                perform(
+                    env,
+                    AppAction::SuspendCronJob {
+                        objects: refs(input.objects)?,
+                        suspend,
                     },
                 )
                 .await

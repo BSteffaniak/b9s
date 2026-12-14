@@ -202,6 +202,13 @@ pub enum AppAction {
         /// The `CronJob`.
         object: ObjectRef,
     },
+    /// Suspend (or resume) `CronJobs` (a merge patch of `spec.suspend`).
+    SuspendCronJob {
+        /// The `CronJobs`.
+        objects: Vec<ObjectRef>,
+        /// Suspend (`true`) or resume.
+        suspend: bool,
+    },
     /// Cordon (or uncordon) nodes.
     Cordon {
         /// Node names.

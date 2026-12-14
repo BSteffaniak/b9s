@@ -14,7 +14,10 @@
 //! and prints a frame of it with the pane maximized. With
 //! `B9S_PREVIEW_LOGS=1` it opens the logs of the first running pod (every
 //! container, the last 50 lines, not followed) and prints the logs pane
-//! maximized; `B9S_PREVIEW_REDACT=1` prints each log line as `…`. Only GET
+//! maximized; `B9S_PREVIEW_REDACT=1` prints each log line as `…`. With
+//! `B9S_PREVIEW_CONTAINERS=1` it opens the first pod's containers
+//! (`enter`) and prints them maximized; `B9S_PREVIEW_KIND=workloads` lists
+//! the workloads. Only GET
 //! requests; never run it against a protected context.
 
 use crate::msg::Msg;
@@ -104,6 +107,9 @@ fn live_preview() {
     println!("{}", crate::render_to_text(&mut app, W, H).join("\n"));
 
     preview_overview(&mut app, &runtime, &client);
+    if std::env::var_os("B9S_PREVIEW_CONTAINERS").is_some() {
+        preview_containers(&mut app, &runtime);
+    }
     if std::env::var_os("B9S_PREVIEW_LOGS").is_some() {
         preview_logs(&mut app, &runtime, &client);
     }
@@ -123,6 +129,29 @@ fn live_preview() {
     let _ = crate::render_to_text(&mut app, W, H);
     println!("── Graph ──");
     println!("{}", crate::render_to_text(&mut app, W, H).join("\n"));
+}
+
+/// The first pod's containers (`enter`), listed once, the table maximized;
+/// then back.
+fn preview_containers(app: &mut App, runtime: &switchy_async::runtime::Runtime) {
+    let _ = app.run_action(crate::keymap::Action::Open);
+    if !app.in_containers() {
+        println!("(not a pod: no containers to preview)");
+        return;
+    }
+    let spec = app
+        .wanted_feeds()
+        .into_iter()
+        .find(|s| s.feed == Feed::Table)
+        .expect("the containers' feed");
+    let update = runtime.block_on(crate::source::first_graph(&spec));
+    let _ = app.on_message(Msg::Feed(Box::new(update)));
+    let _ = app.run_action(crate::keymap::Action::PaneMaximize);
+    let _ = crate::render_to_text(app, W, H);
+    println!("── Containers ──");
+    println!("{}", crate::render_to_text(app, W, H).join("\n"));
+    let _ = app.run_action(crate::keymap::Action::PaneMaximize);
+    let _ = app.run_action(crate::keymap::Action::Escape);
 }
 
 /// The overview: its kinds listed once, node metrics read once (both

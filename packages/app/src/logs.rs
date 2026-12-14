@@ -370,12 +370,17 @@ impl LogsView {
             [one] => one.label(),
             many => format!("{} objects", many.len()),
         };
+        // A container row's target names its container: no picker.
+        let container = match targets.as_slice() {
+            [one] => crate::containers::narrowed(one.object.as_ref()).map(str::to_owned),
+            _ => None,
+        };
         Self {
             stream,
             targets,
             title,
             pods: Vec::new(),
-            container: None,
+            container,
             sources: Vec::new(),
             names: Vec::new(),
             detectors: Vec::new(),
@@ -933,6 +938,10 @@ pub enum ChoicePurpose {
     HelmRollback(Vec<u32>),
     /// The revision to diff a Helm release's latest with, by row.
     HelmDiff(Vec<u32>),
+    /// What uses an object: where each row jumps (the first: the graph).
+    UsedBy(Vec<crate::used_by_ui::Jump>),
+    /// The saved files, by row.
+    SavedFiles(Vec<std::path::PathBuf>),
 }
 
 /// A menu of choices (containers, presets).
@@ -965,6 +974,7 @@ fn same_targets(a: &[StreamTarget], b: &[StreamTarget]) -> bool {
             t.resource.kind.clone(),
             t.namespace.clone(),
             t.name.clone(),
+            crate::containers::narrowed(t.object.as_ref()).map(str::to_owned),
         )
     };
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| key(x) == key(y))
@@ -1451,6 +1461,8 @@ impl App {
             ChoicePurpose::HelmDiff(revisions) => revisions
                 .get(index)
                 .map_or_else(Update::redraw, |revision| self.diff_release_with(*revision)),
+            ChoicePurpose::UsedBy(jumps) => self.used_by_jump(index, &jumps),
+            ChoicePurpose::SavedFiles(_) => Update::redraw(),
         }
     }
 
@@ -1643,7 +1655,7 @@ impl App {
     fn log_path(&self, slot: LogsSlot) -> Option<PathBuf> {
         let view = self.logs_view(slot)?;
         let namespace = view.targets.first().map_or("all", |t| t.namespace.as_str());
-        let dir = b9s_config::state_dir()?.join("logs");
+        let dir = self.files_root()?.join("logs");
         Some(default_log_path(
             &dir,
             self.context_label(),

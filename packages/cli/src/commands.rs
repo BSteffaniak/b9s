@@ -133,9 +133,12 @@ fn format_filters(
 
 /// Every scope, action and binding, with the config's `[keys]` applied.
 fn keys_reference(loaded: &Loaded) -> Result<String> {
-    let keymap =
-        b9s_app::keymap::Keymap::with_commands(&loaded.config.keys, &loaded.config.commands)
-            .map_err(|e| anyhow::anyhow!("key bindings: {e}"))?;
+    let keymap = b9s_app::keymap::Keymap::build(
+        &loaded.config.keys,
+        &loaded.config.commands,
+        &loaded.config.hotkeys,
+    )
+    .map_err(|e| anyhow::anyhow!("key bindings: {e}"))?;
     Ok(keymap.reference())
 }
 

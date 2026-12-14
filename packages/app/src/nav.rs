@@ -6,7 +6,7 @@
 use bmux_tui_runtime::Update;
 
 use crate::msg::Msg;
-use crate::state::{App, Target};
+use crate::state::{App, Screen, Target};
 
 /// How many places the back stack keeps.
 const HISTORY: usize = 100;
@@ -29,7 +29,18 @@ impl App {
     pub fn go(&mut self, target: Target) -> Update<Msg> {
         self.modal = None;
         match target {
+            // The Resources screen is its kind's table: leave a pod's
+            // containers.
+            Target::Screen(Screen::Resources) if self.resources.containers.is_some() => {
+                let tab = self.switch_tab(Screen::Resources);
+                tab.merge(self.leave_containers()).merge(Update::redraw())
+            }
             Target::Screen(screen) => self.switch_tab(screen).merge(Update::redraw()),
+            Target::Containers { namespace, pod } => {
+                let tab = self.switch_tab(Screen::Resources);
+                tab.merge(self.enter_containers(namespace, pod))
+                    .merge(Update::redraw())
+            }
         }
     }
 

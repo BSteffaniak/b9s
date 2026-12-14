@@ -42,7 +42,9 @@ fn title(app: &App, pane: PaneId) -> String {
                 .as_ref()
                 .map_or(app.resources.kind.as_str(), |r| r.plural.as_str());
             let mut parts = vec![format!("◇ {kind}")];
-            if app.resources.resource.as_ref().is_none_or(|r| r.namespaced) {
+            if let Some(of) = &app.resources.containers {
+                parts[0] = format!("◇ containers of pod {}/{}", of.namespace, of.pod);
+            } else if app.resources.resource.as_ref().is_none_or(|r| r.namespaced) {
                 parts.push(app.namespace_label().to_owned());
             }
             if let Some(table) = &app.resources.table {

@@ -96,7 +96,8 @@ pub fn status_tone(text: &str) -> Option<Tone> {
         "warning",
         "unhealthy",
     ];
-    const WARNING: [&str; 9] = [
+    const WARNING: [&str; 10] = [
+        "degraded",
         "pending",
         "containercreating",
         "podinitializing",

@@ -1048,6 +1048,7 @@ name = "b9s_config"
 version = "0.1.0"
 dependencies = [
  "b9s_config_models",
+ "b9s_kube_models",
  "b9s_logs",
  "b9s_test_support",
  "bmux_config_composition",

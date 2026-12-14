@@ -43,7 +43,7 @@ impl App {
         let loaded = *loaded;
         let config = loaded.config;
         let mut notes = Vec::new();
-        match crate::keymap::Keymap::with_commands(&config.keys, &config.commands) {
+        match crate::keymap::Keymap::build(&config.keys, &config.commands, &config.hotkeys) {
             Ok(keymap) => self.keymap = keymap,
             Err(e) => notes.push(format!("key bindings: {e}")),
         }
@@ -67,6 +67,9 @@ impl App {
             self.context = config.context_settings(name);
         }
         self.config = config;
+        // Views may have changed (and say their problems again).
+        self.resources.view_warned.clear();
+        self.refresh_view();
         // The context's access level may have changed.
         self.assistant_env_changed();
         notes.extend(loaded.warnings);
@@ -124,6 +127,15 @@ impl App {
             } => self.on_fetched(purpose, *target, result),
             Msg::ForwardStarted { id, result } => self.forward_started(id, result),
             Msg::Checked { id, checked } => self.on_checked(id, checked),
+            Msg::UsedBy { target, result } => self.on_used_by(&target, result),
+            Msg::Paged { result } => self.on_paged(result),
+            Msg::NodeShellCreated { plan, result } => self.on_node_shell_created(*plan, result),
+            Msg::NodeShellReady { plan, result } => self.on_node_shell_ready(*plan, result),
+            Msg::NodeShellDeleted {
+                namespace,
+                pod,
+                result,
+            } => self.on_node_shell_deleted(&namespace, &pod, result),
             Msg::Written {
                 write,
                 outcomes,

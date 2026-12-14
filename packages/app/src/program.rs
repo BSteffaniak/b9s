@@ -211,7 +211,11 @@ pub async fn run(app: App) -> Result<(), TuiError> {
     let guard = Arc::new(Mutex::new(Some(TerminalGuard::enter(stdout())?)));
     // Focus reports tell b9s when the window is in the background.
     write_out(FOCUS_ON);
+    let leftovers = Arc::clone(&app.node_shells.leftovers);
     let result = Box::pin(run_in_terminal(Arc::clone(&guard), app)).await;
+    // Node shell pods still there (b9s quit with a session open): delete
+    // them, a few seconds at most.
+    crate::node_shell::cleanup(&leftovers).await;
     write_out(FOCUS_OFF);
     let guard = guard.lock().ok().and_then(|mut g| g.take());
     let restoration = guard.map_or(Ok(()), |g| g.leave().map(|_: Stdout| ()));

@@ -41,6 +41,7 @@ pub mod rbac;
 pub mod relations;
 mod selection;
 pub mod selector;
+pub mod used_by;
 
 pub use graph::{
     CLUSTER_ZONE, Direction, Edge, EdgeKind, GroupKind, Node, NodeIndex, NodeKey, ResourceGraph,

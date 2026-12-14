@@ -66,10 +66,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub use b9s_config_models::{
-    AssistantAccess, AssistantConfig, AssistantTools, BcodeRuntime, ColorMode, CommandMode, Config,
-    ContextSettings, DeclaredFilters, FilterScreen, GlyphMode, LogFormatKind, LogFormatRule,
-    LogsConfig, ProtectedPolicy, SavedFilter, UiConfig, UserCommand, WrapMode, commands, filters,
-    glob_matches, is_pattern,
+    AssistantAccess, AssistantConfig, AssistantTools, BcodeRuntime, ColorMode, ColumnSpec,
+    CommandMode, Config, ContextSettings, DeclaredFilters, FilterScreen, GlyphMode, Hotkey,
+    LogFormatKind, LogFormatRule, LogsConfig, ProtectedPolicy, SavedFilter, UiConfig, UserCommand,
+    ViewSettings, WrapMode, commands, filters, glob_matches, is_pattern, views,
 };
 pub use bmux_config_composition::{AppDirs, Platform};
 use bmux_config_composition::{
@@ -96,14 +96,19 @@ pub const FRAGMENTS_DIR: &str = "config.d";
 pub const PROJECT_FILE: &str = "b9s.toml";
 
 /// Top-level keys a project file may set.
-pub const PROJECT_KEYS: [&str; 6] = [
+pub const PROJECT_KEYS: [&str; 7] = [
     "aliases",
     "default_context",
     "filters",
     "logs",
     "theme",
     "ui",
+    "views",
 ];
+
+/// `[ui]` keys a project file may not set: what the node shell runs, and
+/// where (a repository must not choose the image of a privileged pod).
+pub const PROJECT_UI_DENIED: [&str; 2] = ["node_shell_image", "node_shell_namespace"];
 
 /// Declared saved filters, next to the user config file.
 pub const FILTERS_FILE: &str = "filters.toml";
@@ -636,7 +641,7 @@ pub fn load_with(options: &LoadOptions) -> Result<Loaded, ConfigError> {
             detail: error.detail,
         }
     })?;
-    let config: Config = resolved
+    let mut config: Config = resolved
         .decode_located()
         .map_err(|failure| ConfigError::Decode {
             origin: layer_label(&sources, failure.error.source),
@@ -647,6 +652,11 @@ pub fn load_with(options: &LoadOptions) -> Result<Loaded, ConfigError> {
     warnings.extend(command_warnings(&config));
     let origins = origins(&resolved.document, &sources, &inherited);
     warnings.extend(log_format_warnings(&config, &origins));
+    for (kind, view) in &mut config.views {
+        view.origin = origins.get(&format!("views.{kind}.columns")).cloned();
+    }
+    warnings.extend(view_warnings(&config));
+    warnings.extend(hotkey_warnings(&config));
     Ok(Loaded {
         config,
         sources: sources.iter().filter_map(|s| s.path.clone()).collect(),
@@ -681,12 +691,21 @@ fn restrict_project(
         .path
         .as_ref()
         .map_or_else(|| PROJECT_FILE.to_owned(), |p| p.display().to_string());
+    let elsewhere = user.map_or_else(|| "the user config".to_owned(), |p| p.display().to_string());
     for key in &ignored {
         table.remove(key);
         warnings.push(format!(
-            "{file}: `{key}` is ignored in project files (set it in {})",
-            user.map_or_else(|| "the user config".to_owned(), |p| p.display().to_string())
+            "{file}: `{key}` is ignored in project files (set it in {elsewhere})"
         ));
+    }
+    if let Some(ConfigValue::Table(ui)) = table.get_mut("ui") {
+        for key in PROJECT_UI_DENIED {
+            if ui.remove(key).is_some() {
+                warnings.push(format!(
+                    "{file}: `ui.{key}` is ignored in project files (set it in {elsewhere})"
+                ));
+            }
+        }
     }
     ConfigValue::Table(table)
 }
@@ -783,6 +802,49 @@ pub fn log_format_warnings(config: &Config, origins: &BTreeMap<String, String>) 
         .collect()
 }
 
+/// What is wrong with `[views]` columns, each with the layer that set them
+/// (a broken column is left out; the rest of the view applies).
+#[must_use]
+pub fn view_warnings(config: &Config) -> Vec<String> {
+    let mut out = Vec::new();
+    for (kind, view) in &config.views {
+        let at = |i: usize| {
+            let place = format!("views.{kind}.columns[{i}]");
+            view.origin
+                .as_ref()
+                .map_or_else(|| place.clone(), |o| format!("{o}: {place}"))
+        };
+        for (i, spec) in view.columns.iter().enumerate() {
+            match ColumnSpec::parse(spec) {
+                Err(problem) => out.push(format!("{}: {problem}", at(i))),
+                Ok(column) => {
+                    if let Some(path) = &column.path
+                        && let Err(e) = b9s_kube_models::jsonpath::JsonPath::parse(path)
+                    {
+                        out.push(format!("{}: {e}", at(i)));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// What is wrong with `[hotkeys]` (a broken one is not bound).
+#[must_use]
+pub fn hotkey_warnings(config: &Config) -> Vec<String> {
+    let mut out = Vec::new();
+    for (name, hotkey) in &config.hotkeys {
+        if hotkey.key.trim().is_empty() {
+            out.push(format!("hotkeys.{name}: no key"));
+        }
+        if hotkey.command.trim().is_empty() {
+            out.push(format!("hotkeys.{name}: no command"));
+        }
+    }
+    out
+}
+
 fn validate(config: &Config) -> Result<(), ConfigError> {
     if let Some(problem) = config.filters.invalid_labels().first() {
         return Err(ConfigError::Invalid(format!("saved filter {problem}")));
@@ -808,7 +870,7 @@ pub const fn starter_config() -> &'static str {
 # Layers, lowest first: this file; every *.toml in config.d/ next to it, in
 # filename order; filters.toml next to it; b9s.toml files from the git
 # repository root down to the working directory (only aliases,
-# default_context, filters, logs, theme and ui); $B9S_CONFIG_TOML; then each
+# default_context, filters, logs, theme, ui and views); $B9S_CONFIG_TOML; then each
 # `b9s --config FILE`. `b9s config show` prints the result and its sources.
 #
 # Any key can come from the environment as TOML:
@@ -823,6 +885,8 @@ pub const fn starter_config() -> &'static str {
 # read_only = true   # refuse every write
 # namespace = "shop" # open in this namespace
 # assistant = "off"  # the assistant: "off", "read" or "full" (protected: "read" unless set)
+# [context.dev]
+# node_shell = true  # allow the node shell (`s` on a Node: a privileged pod); off by default
 
 # Profiles: settings several contexts share. A profile may extend others.
 # [profiles.guarded]
@@ -863,6 +927,19 @@ pub const fn starter_config() -> &'static str {
 # metrics_secs = 15   # how often CPU and memory are sampled
 # cpu_warn = 70       # tint CPU use at or above this % (of request, limit, allocatable)
 # mem_warn = 90       # the same for memory
+# node_shell_image = "busybox:1.36"  # the node shell's image (not from project files)
+# node_shell_namespace = "default"   # where its pod runs (not from project files)
+# auto_port_forwards = false         # `f` starts what k9scli.io/auto-port-forwards declares
+
+# Columns per kind, in order; HEADER:jsonpath adds one (|R right, |N numeric,
+# |W wide only, |H hidden).
+# [views.pods]
+# columns = ["NAME", "READY", "IMAGE:.spec.containers[*].image", "TEAM:.metadata.labels.team|R", "AGE"]
+
+# A key that runs a palette command (global; not from project files).
+# [hotkeys.shop-web]
+# key = "shift+1"
+# command = "po -n shop name:web*"
 
 # Logs: how long lines show (`w` cycles), and how an app's lines are read.
 # Without a rule, b9s reads JSON, logfmt with a level key, and klog; other

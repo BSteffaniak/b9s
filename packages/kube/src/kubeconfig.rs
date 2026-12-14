@@ -379,6 +379,47 @@ impl Kubeconfig {
     /// * [`KubeconfigError::ContextNotFound`], [`KubeconfigError::NoCurrentContext`],
     ///   [`KubeconfigError::ClusterNotFound`] or [`KubeconfigError::UserNotFound`]
     pub fn resolve(&self, context: Option<&str>) -> Result<ResolvedContext, KubeconfigError> {
+        self.resolve_with(context, &overrides())
+    }
+
+    /// [`Self::resolve`] with `overrides`' cluster and user in place of the
+    /// context's (kubectl's `--cluster` and `--user`).
+    ///
+    /// # Errors
+    ///
+    /// * As [`Self::resolve`]; an overriding cluster or user that is not in
+    ///   the kubeconfig is [`KubeconfigError::ClusterNotFound`] or
+    ///   [`KubeconfigError::UserNotFound`]
+    pub fn resolve_with(
+        &self,
+        context: Option<&str>,
+        overrides: &Overrides,
+    ) -> Result<ResolvedContext, KubeconfigError> {
+        let mut resolved = self.resolve_plain(context)?;
+        if let Some(cluster) = overrides.cluster.as_deref().filter(|c| !c.is_empty()) {
+            resolved.cluster = self.clusters.get(cluster).cloned().ok_or_else(|| {
+                KubeconfigError::ClusterNotFound {
+                    context: format!("{} (--cluster)", resolved.name),
+                    cluster: cluster.to_owned(),
+                }
+            })?;
+            cluster.clone_into(&mut resolved.cluster_name);
+        }
+        if let Some(user) = overrides.user.as_deref().filter(|u| !u.is_empty()) {
+            resolved.user =
+                self.users
+                    .get(user)
+                    .cloned()
+                    .ok_or_else(|| KubeconfigError::UserNotFound {
+                        context: format!("{} (--user)", resolved.name),
+                        user: user.to_owned(),
+                    })?;
+            user.clone_into(&mut resolved.user_name);
+        }
+        Ok(resolved)
+    }
+
+    fn resolve_plain(&self, context: Option<&str>) -> Result<ResolvedContext, KubeconfigError> {
         let name = context
             .or(self.current_context.as_deref())
             .ok_or(KubeconfigError::NoCurrentContext)?;
@@ -427,9 +468,58 @@ fn resolve(path: &mut Option<PathBuf>, dir: &Path) {
     }
 }
 
-/// The files `Kubeconfig::load` reads: `$KUBECONFIG`'s entries, else `~/.kube/config`.
+/// What the command line overrides, as kubectl's flags do: `--kubeconfig`
+/// (in place of `$KUBECONFIG`), `--cluster` and `--user` (in place of the
+/// context's).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Overrides {
+    /// The kubeconfig file (`--kubeconfig`).
+    pub kubeconfig: Option<PathBuf>,
+    /// The cluster (`--cluster`).
+    pub cluster: Option<String>,
+    /// The user (`--user`).
+    pub user: Option<String>,
+}
+
+impl Overrides {
+    /// Whether nothing is overridden.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self == &Self::default()
+    }
+}
+
+static OVERRIDES: std::sync::OnceLock<Overrides> = std::sync::OnceLock::new();
+
+/// Set this process's overrides (the command line's, once, before
+/// anything loads the kubeconfig; later calls are ignored).
+pub fn set_overrides(overrides: Overrides) {
+    let _ = OVERRIDES.set(overrides);
+}
+
+/// This process's overrides (none unless [`set_overrides`] was called).
+#[must_use]
+pub fn overrides() -> Overrides {
+    OVERRIDES.get().cloned().unwrap_or_default()
+}
+
+/// The files `Kubeconfig::load` reads: `--kubeconfig`, else `$KUBECONFIG`'s
+/// entries, else `~/.kube/config`.
 #[must_use]
 pub fn default_paths() -> Vec<PathBuf> {
+    paths_with(&overrides())
+}
+
+/// [`default_paths`] with `overrides`.
+#[must_use]
+pub fn paths_with(overrides: &Overrides) -> Vec<PathBuf> {
+    if let Some(path) = overrides
+        .kubeconfig
+        .as_ref()
+        .filter(|p| !p.as_os_str().is_empty())
+    {
+        return vec![path.clone()];
+    }
     if let Some(list) = std::env::var_os("KUBECONFIG")
         && !list.is_empty()
     {
@@ -686,5 +776,74 @@ contexts:
         let exec = dev.user.exec.unwrap();
         assert_eq!(exec.args, ["eks", "get-token", "--cluster-name", "dev"]);
         assert_eq!(exec.env[0].value, "dev");
+    }
+
+    #[test]
+    fn overrides_replace_the_file_cluster_and_user() {
+        let config = Kubeconfig::from_yaml(
+            "apiVersion: v1
+kind: Config
+current-context: dev
+clusters:
+- name: dev
+  cluster: {server: https://dev.example.com}
+- name: staging
+  cluster: {server: https://staging.example.com}
+users:
+- name: dev
+  user: {token: a}
+- name: admin
+  user: {token: b}
+contexts:
+- name: dev
+  context: {cluster: dev, user: dev}
+",
+            None,
+        )
+        .unwrap();
+        let none = config.resolve_with(None, &Overrides::default()).unwrap();
+        assert_eq!(none.cluster.server, "https://dev.example.com");
+        let both = config
+            .resolve_with(
+                Some("dev"),
+                &Overrides {
+                    cluster: Some("staging".to_owned()),
+                    user: Some("admin".to_owned()),
+                    ..Overrides::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(both.cluster_name, "staging");
+        assert_eq!(both.cluster.server, "https://staging.example.com");
+        assert_eq!(both.user_name, "admin");
+        assert_eq!(both.user.token.as_deref(), Some("b"));
+        assert!(matches!(
+            config.resolve_with(
+                None,
+                &Overrides {
+                    cluster: Some("nope".to_owned()),
+                    ..Overrides::default()
+                }
+            ),
+            Err(KubeconfigError::ClusterNotFound { .. })
+        ));
+        assert!(matches!(
+            config.resolve_with(
+                None,
+                &Overrides {
+                    user: Some("nope".to_owned()),
+                    ..Overrides::default()
+                }
+            ),
+            Err(KubeconfigError::UserNotFound { .. })
+        ));
+        let path = PathBuf::from("/tmp/other-kubeconfig");
+        assert_eq!(
+            paths_with(&Overrides {
+                kubeconfig: Some(path.clone()),
+                ..Overrides::default()
+            }),
+            [path]
+        );
     }
 }

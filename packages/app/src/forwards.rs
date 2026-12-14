@@ -18,6 +18,14 @@
 //! In a protected context, starting a forward asks first with a plain
 //! yes/no (a forward reads from the cluster and writes nothing, so typing
 //! the context's name, as shells and writes need, is not asked).
+//!
+//! A pod or Service may declare its forwards in an annotation,
+//! `k9scli.io/auto-port-forwards` (k9s's) or `b9s.io/port-forwards`:
+//! `[container::][local:]remote`, comma-separated ([`annotated`]). `f`
+//! then opens the dialog with the first one filled in (the toast lists the
+//! rest), or, with `[ui] auto_port_forwards = true`, starts every one at
+//! once and says which started (a protected context still asks, so there
+//! the dialog opens instead).
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
@@ -177,6 +185,30 @@ impl ForwardDialog {
         }
     }
 
+    /// Fill the ports in from an annotation's forward.
+    pub fn prefill(&mut self, forward: &Annotated) {
+        self.remote.set(&forward.remote);
+        if let Some(local) = forward.local {
+            self.local.set(&local.to_string());
+            self.local_typed = true;
+        } else {
+            self.local_typed = false;
+            self.local.set(if forward.remote.parse::<u16>().is_ok() {
+                &forward.remote
+            } else {
+                "0"
+            });
+        }
+        if let Some(at) = self
+            .ports
+            .iter()
+            .position(|p| p.port.to_string() == forward.remote)
+        {
+            self.rows.selected = at;
+        }
+        self.error = None;
+    }
+
     /// The field with the keyboard.
     pub const fn field_mut(&mut self) -> &mut TextField {
         match self.field {
@@ -299,6 +331,90 @@ pub fn bytes(n: u64) -> String {
     }
 }
 
+/// A forward plan only asked how much confirming it needs.
+const fn placeholder_plan() -> ForwardPlan {
+    ForwardPlan {
+        kind: TargetKind::Pod,
+        namespace: String::new(),
+        name: String::new(),
+        remote: TargetPort::Number(1),
+        local: SocketAddr::new(LOOPBACK, 0),
+        local_auto: true,
+    }
+}
+
+/// The annotations that declare port-forwards.
+pub const FORWARD_ANNOTATIONS: [&str; 2] = ["k9scli.io/auto-port-forwards", "b9s.io/port-forwards"];
+
+/// A port-forward an annotation declares.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Annotated {
+    /// The container (`None`: not named).
+    pub container: Option<String>,
+    /// The local port (`None`: the remote one, or any free one).
+    pub local: Option<u16>,
+    /// The remote port, by number or name.
+    pub remote: String,
+}
+
+impl Annotated {
+    /// `8080`, `9090→8080`, `http (web)`.
+    #[must_use]
+    pub fn label(&self) -> String {
+        let mut out = self
+            .local
+            .map_or_else(|| self.remote.clone(), |l| format!("{l}→{}", self.remote));
+        if let Some(c) = &self.container {
+            out = format!("{out} ({c})");
+        }
+        out
+    }
+}
+
+/// Parse `web::8080, proxy::9090:http, 5432` (k9s's
+/// `[container::][local:]remote`, comma-separated). Entries that do not
+/// parse are skipped.
+#[must_use]
+pub fn parse_annotation(text: &str) -> Vec<Annotated> {
+    text.split(',')
+        .map(str::trim)
+        .filter(|e| !e.is_empty())
+        .filter_map(|entry| {
+            let (container, ports) = match entry.split_once("::") {
+                Some((c, p)) => (Some(c.trim()).filter(|c| !c.is_empty()), p.trim()),
+                None => (None, entry),
+            };
+            let (local, remote) = match ports.split_once(':') {
+                Some((l, r)) => (Some(l.trim().parse::<u16>().ok()?), r.trim()),
+                None => (None, ports),
+            };
+            let valid = !remote.is_empty()
+                && remote != "0"
+                && remote
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-');
+            valid.then(|| Annotated {
+                container: container.map(str::to_owned),
+                local,
+                remote: remote.to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// The port-forwards `object`'s annotations declare (the first annotation
+/// that has any).
+#[must_use]
+pub fn annotated(object: &Object) -> Vec<Annotated> {
+    let annotations = object.annotations();
+    FORWARD_ANNOTATIONS
+        .iter()
+        .filter_map(|key| annotations.get(*key))
+        .map(|text| parse_annotation(text))
+        .find(|found| !found.is_empty())
+        .unwrap_or_default()
+}
+
 /// The default listen address.
 pub const LOOPBACK: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
 
@@ -317,10 +433,7 @@ impl App {
         };
         match target.object.clone() {
             Some(object) if object.pointer("/spec").is_some() => {
-                self.modal = Some(Modal::Forward(Box::new(ForwardDialog::new(
-                    target, kind, &object,
-                ))));
-                Update::redraw()
+                self.forward_object(target, kind, &object)
             }
             _ => {
                 let Some(client) = self.cluster.client.clone() else {
@@ -359,12 +472,64 @@ impl App {
                 let Some(kind) = crate::streams::forward_kind(&target.resource) else {
                     return Update::none();
                 };
-                self.modal = Some(Modal::Forward(Box::new(ForwardDialog::new(
-                    target, kind, &object,
-                ))));
-                Update::redraw()
+                self.forward_object(target, kind, &object)
             }
         }
+    }
+
+    /// The object to forward to is here: start what its annotations
+    /// declare (`[ui] auto_port_forwards`), or open the dialog, filled in
+    /// from them when they declare any.
+    fn forward_object(
+        &mut self,
+        target: StreamTarget,
+        kind: TargetKind,
+        object: &Object,
+    ) -> Update<Msg> {
+        let declared = annotated(object);
+        let mut dialog = ForwardDialog::new(target, kind, object);
+        let Some(first) = declared.first() else {
+            self.modal = Some(Modal::Forward(Box::new(dialog)));
+            return Update::redraw();
+        };
+        let auto = self.config.ui.auto_port_forwards
+            && AppAction::Forward(dialog.plan().unwrap_or_else(|_| placeholder_plan()))
+                .confirmation(self.context.protected)
+                == crate::actions::Confirmation::None;
+        if auto {
+            let mut update = Update::redraw();
+            let mut started = Vec::new();
+            for forward in &declared {
+                dialog.prefill(forward);
+                match dialog.plan() {
+                    Ok(plan) => {
+                        started.push(forward_label(&plan));
+                        update = update.merge(self.request_action(AppAction::Forward(plan), None));
+                    }
+                    Err(e) => self.toast(Tone::Warning, format!("{}: {e}", forward.label())),
+                }
+            }
+            if !started.is_empty() {
+                self.toast(
+                    Tone::Success,
+                    format!(
+                        "Started from the annotation: {} (port-forwards tab)",
+                        started.join(", ")
+                    ),
+                );
+            }
+            return update;
+        }
+        dialog.prefill(first);
+        if declared.len() > 1 {
+            let rest: Vec<String> = declared[1..].iter().map(Annotated::label).collect();
+            self.toast(
+                Tone::Info,
+                format!("The annotation also declares {}", rest.join(", ")),
+            );
+        }
+        self.modal = Some(Modal::Forward(Box::new(dialog)));
+        Update::redraw()
     }
 
     /// The dialog's start: check the fields, then ask (in protected
@@ -640,6 +805,42 @@ mod tests {
         dialog.local.set("18080");
         assert!(!dialog.plan().unwrap().local_auto);
         assert_eq!(forward_label(&dialog.plan().unwrap()), "svc/web:9000");
+    }
+
+    #[test]
+    fn annotations_declare_forwards_as_k9s_writes_them() {
+        assert_eq!(
+            parse_annotation("web::8080, proxy::9090:http,5432, bad::x:y, ::7000"),
+            [
+                Annotated {
+                    container: Some("web".to_owned()),
+                    local: None,
+                    remote: "8080".to_owned()
+                },
+                Annotated {
+                    container: Some("proxy".to_owned()),
+                    local: Some(9090),
+                    remote: "http".to_owned()
+                },
+                Annotated {
+                    container: None,
+                    local: None,
+                    remote: "5432".to_owned()
+                },
+                Annotated {
+                    container: None,
+                    local: None,
+                    remote: "7000".to_owned()
+                },
+            ]
+        );
+        let pod = Object(serde_json::json!({"metadata": {"annotations": {
+            "b9s.io/port-forwards": "8443:443"}}}));
+        assert_eq!(annotated(&pod)[0].label(), "8443→443");
+        let k9s = Object(serde_json::json!({"metadata": {"annotations": {
+            "k9scli.io/auto-port-forwards": "web::http"}}}));
+        assert_eq!(annotated(&k9s)[0].label(), "http (web)");
+        assert_eq!(annotated(&Object(serde_json::json!({}))), []);
     }
 
     #[test]

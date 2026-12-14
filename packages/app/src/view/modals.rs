@@ -51,6 +51,9 @@ pub enum HelpLine {
 /// The help section of your commands.
 pub const YOUR_COMMANDS: &str = "Your commands ([commands] in config.toml)";
 
+/// The help section of your hotkeys.
+pub const YOUR_HOTKEYS: &str = "Your hotkeys ([hotkeys] in config.toml)";
+
 /// The help screen: every scope's actions with the keys bound to them, and
 /// your commands after the resources' keys.
 #[must_use]
@@ -58,6 +61,24 @@ pub fn help_lines(keymap: &Keymap) -> Vec<HelpLine> {
     let mut lines = Vec::new();
     for scope in Scope::ALL {
         if !lines.is_empty() {
+            lines.push(HelpLine::Gap);
+        }
+        if scope == Scope::Navigation && !keymap.hotkeys().is_empty() {
+            lines.push(HelpLine::Section(YOUR_HOTKEYS));
+            for hotkey in keymap.hotkeys() {
+                let keys: Vec<String> = keymap
+                    .keys(hotkey.action)
+                    .iter()
+                    .map(|k| display_key(k))
+                    .collect();
+                lines.push(HelpLine::Row(
+                    keys.join("  "),
+                    format!(
+                        "{} ({}: :{})",
+                        hotkey.description, hotkey.name, hotkey.command
+                    ),
+                ));
+            }
             lines.push(HelpLine::Gap);
         }
         if scope == Scope::Graph && !keymap.user_actions().is_empty() {
@@ -669,6 +690,24 @@ fn context(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
     });
 }
 
+/// A choice menu's key hints (the saved files panel has its own keys).
+const fn choice_hints(purpose: &crate::logs::ChoicePurpose) -> &'static [(Action, &'static str)] {
+    if matches!(purpose, crate::logs::ChoicePurpose::SavedFiles(_)) {
+        &[
+            (Action::SavedFileView, "view"),
+            (Action::SavedFileOpen, "$PAGER"),
+            (Action::SavedFileDelete, "delete"),
+            (Action::SavedFileCopyPath, "copy path"),
+            (Action::MenuClose, "close"),
+        ]
+    } else {
+        &[
+            (Action::MenuConfirm, "choose"),
+            (Action::MenuClose, "cancel"),
+        ]
+    }
+}
+
 /// A choice menu (a container, how far back), centered.
 fn choice(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
     let theme = app.theme;
@@ -679,7 +718,8 @@ fn choice(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
     let label_w = menu
         .items
         .iter()
-        .map(|(l, h)| ui::width_of(l) + ui::width_of(h) + 3)
+        // ` › ` before the label, two spaces before the hint.
+        .map(|(l, h)| ui::width_of(l) + ui::width_of(h) + 5)
         .max()
         .unwrap_or(0);
     let title = format!(" {} ", menu.title);
@@ -745,6 +785,7 @@ fn choice(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         first,
         len: items.len(),
     });
+    let hints = choice_hints(&menu.purpose);
     super::chrome::action_hints(
         app,
         cx,
@@ -754,10 +795,7 @@ fn choice(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
             inner.width,
             1,
         ),
-        &[
-            (Action::MenuConfirm, "choose"),
-            (Action::MenuClose, "cancel"),
-        ],
+        hints,
         overlay,
     );
 }

@@ -950,10 +950,43 @@ impl crate::state::App {
                 |c| c.default_namespace().to_owned(),
             )
         });
+        // A container row is its pod, with only that container.
+        if crate::containers::is_containers(&resource) {
+            let pods = self
+                .cluster
+                .resources
+                .iter()
+                .find(|r| is_pod(r))
+                .cloned()
+                .unwrap_or_else(b9s_kube::builtin::pods);
+            return self
+                .selected_objects()
+                .into_iter()
+                .filter_map(|row| {
+                    let object = crate::containers::stream_object(row.object.as_ref()?)?;
+                    Some(StreamTarget {
+                        resource: pods.clone(),
+                        namespace: object
+                            .namespace()
+                            .map_or_else(|| fallback.clone(), str::to_owned),
+                        name: object.name().to_owned(),
+                        object: Some(object),
+                    })
+                })
+                .collect();
+        }
         let detail = self.resources.detail.object.ready();
+        let workloads = crate::workloads::is_workloads(&resource);
         self.selected_objects()
             .into_iter()
             .map(|row| {
+                // A workload row is its object's own kind.
+                let resource = row
+                    .object
+                    .as_ref()
+                    .filter(|_| workloads)
+                    .and_then(|o| crate::workloads::row_resource(&self.cluster.resources, o))
+                    .unwrap_or_else(|| resource.clone());
                 let name = crate::browse::row_name(row, name_column);
                 let namespace = row
                     .namespace()
@@ -962,7 +995,7 @@ impl crate::state::App {
                     .filter(|o| o.name() == name && o.namespace() == Some(namespace.as_str()))
                     .cloned();
                 StreamTarget {
-                    resource: resource.clone(),
+                    resource,
                     namespace,
                     name,
                     object,

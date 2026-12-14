@@ -66,10 +66,17 @@ pub const fn tab_icon(screen: Screen) -> &'static str {
 }
 
 /// Somewhere history can go back to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
-    /// A screen.
+    /// A screen (Resources: its table, not a pod's containers).
     Screen(Screen),
+    /// A pod's containers, on the Resources screen.
+    Containers {
+        /// The pod's namespace.
+        namespace: String,
+        /// The pod.
+        pod: String,
+    },
 }
 
 /// Which pane has the keyboard.
@@ -257,6 +264,8 @@ pub enum Column {
     Cell(usize),
     /// A column b9s adds from metrics.
     Metric(crate::metrics::Metric),
+    /// A view's `JSONPath` column (its index among the view's columns).
+    Custom(usize),
 }
 
 /// The resources screen.
@@ -316,6 +325,14 @@ pub struct ResourcesState {
     /// revision)`, from the releases decoded this session (the `:helm`
     /// table's Chart and App Version; nothing else of a release is kept).
     pub charts: std::collections::BTreeMap<(String, String, u32), (String, String)>,
+    /// The pod whose containers the table shows (`None`: the kind's
+    /// table), and the table it came from.
+    pub containers: Option<crate::containers::ContainersOf>,
+    /// The kind's custom columns (`[views]`), resolved when a table
+    /// arrives (`None`: the table's own columns).
+    pub columns_view: Option<std::sync::Arc<crate::views::ResolvedView>>,
+    /// The view problems already said (once each).
+    pub view_warned: std::collections::BTreeSet<String>,
 }
 
 /// The natural widths cache: what they were measured for, and the widths.
@@ -350,6 +367,9 @@ impl Default for ResourcesState {
             facts: crate::browse::FactsCache::default(),
             natural: None,
             charts: std::collections::BTreeMap::new(),
+            containers: None,
+            columns_view: None,
+            view_warned: std::collections::BTreeSet::new(),
         }
     }
 }
@@ -744,11 +764,17 @@ pub struct App {
     pub launch_bcode: Option<String>,
     /// What the user did this session, newest first (for the assistant).
     pub activity: VecDeque<(b9s_kube::models::Timestamp, String)>,
+    /// Node shells: their sessions and the pods not deleted yet.
+    pub node_shells: crate::node_shell::NodeShells,
+    /// Where saved tables and logs go, when not the state directory
+    /// (tests).
+    pub files_dir: Option<std::path::PathBuf>,
 }
 
 impl App {
     /// A new app for `launch` (no cluster yet).
     #[must_use]
+    #[allow(clippy::too_many_lines)] // every field of the app, set once
     pub fn new(launch: Launch) -> Self {
         let theme = launch.appearance.as_ref().map_or_else(
             || {
@@ -822,8 +848,14 @@ impl App {
             api: None,
             editor: None,
             writes: crate::write_ui::Writes::default(),
+            node_shells: crate::node_shell::NodeShells::default(),
+            files_dir: None,
         };
-        match crate::keymap::Keymap::with_commands(&app.config.keys, &app.config.commands) {
+        match crate::keymap::Keymap::build(
+            &app.config.keys,
+            &app.config.commands,
+            &app.config.hotkeys,
+        ) {
             Ok(keymap) => app.keymap = keymap,
             Err(error) => app.toast(
                 Tone::Warning,
@@ -900,8 +932,14 @@ impl App {
 
     /// The current target (for history).
     #[must_use]
-    pub const fn current_target(&self) -> Target {
-        Target::Screen(self.tab)
+    pub fn current_target(&self) -> Target {
+        match (&self.resources.containers, self.tab) {
+            (Some(of), Screen::Resources) => Target::Containers {
+                namespace: of.namespace.clone(),
+                pod: of.pod.clone(),
+            },
+            _ => Target::Screen(self.tab),
+        }
     }
 
     /// Whether anything is loading (for the header spinner).

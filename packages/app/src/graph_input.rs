@@ -127,6 +127,14 @@ impl App {
         let resource = self.resources.resource.as_ref()?;
         let table = self.resources.table.as_ref()?;
         let row = table.rows.get(*self.resources.visible.get(position)?)?;
+        // A workload row is its object's own kind.
+        let own;
+        let resource = if crate::workloads::is_workloads(resource) {
+            own = crate::workloads::row_resource(&self.cluster.resources, row.object.as_ref()?)?;
+            &own
+        } else {
+            resource
+        };
         let name = crate::browse::row_name(row, table.column_index("Name"));
         let namespace = row
             .namespace()
@@ -152,6 +160,13 @@ impl App {
     pub fn toggle_graph(&mut self) -> Update<Msg> {
         if self.tab != Screen::Resources {
             return Update::none();
+        }
+        if self.in_containers() {
+            self.toast(
+                b9s_theme::Tone::Info,
+                "Containers are not in the graph: esc goes back to the pod, V graphs it",
+            );
+            return Update::redraw();
         }
         self.focus = Focus::List;
         if self.resources.view == ResourceView::Graph {
@@ -245,6 +260,9 @@ impl App {
     #[must_use]
     pub fn graph_selection_text(&self) -> String {
         let text = self.resources.list.filter.value().trim();
+        if text.is_empty() && self.in_workloads() {
+            return crate::workloads::graph_selection();
+        }
         if text.is_empty() {
             let kind = self
                 .resources

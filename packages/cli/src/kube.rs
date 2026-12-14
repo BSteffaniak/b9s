@@ -109,6 +109,20 @@ pub async fn doctor(cli: &Cli, loaded: &Loaded) -> Result<()> {
         Ok(which) => eprintln!("  {GREEN}✓{RESET} {:<16} {which}", "assistant"),
         Err(why) => eprintln!("  {DIM}-{RESET} {:<16} {why}", "assistant"),
     }
+    let overrides = b9s_kube::kubeconfig::overrides();
+    if !overrides.is_empty() {
+        let mut parts = Vec::new();
+        if let Some(path) = &overrides.kubeconfig {
+            parts.push(format!("--kubeconfig {}", path.display()));
+        }
+        if let Some(cluster) = &overrides.cluster {
+            parts.push(format!("--cluster {cluster}"));
+        }
+        if let Some(user) = &overrides.user {
+            parts.push(format!("--user {user}"));
+        }
+        eprintln!("  {DIM}-{RESET} {:<16} {}", "overrides", parts.join(" "));
+    }
     let config = step("kubeconfig", || async {
         let config = kubeconfig()?;
         let files: Vec<String> = config
@@ -143,7 +157,10 @@ pub async fn doctor(cli: &Cli, loaded: &Loaded) -> Result<()> {
         } else {
             "none".to_owned()
         };
-        let detail = format!("{name} → {} (auth: {auth})", resolved.cluster.server);
+        let detail = format!(
+            "{name} → cluster {} at {} as user {} (auth: {auth})",
+            resolved.cluster_name, resolved.cluster.server, resolved.user_name
+        );
         let client = Client::from_context(resolved)?;
         Ok((client, detail))
     })

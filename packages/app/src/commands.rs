@@ -48,7 +48,8 @@ impl Action {
             | Self::Namespace
             | Self::Filter
             | Self::PaneLayout
-            | Self::PaneReset => true,
+            | Self::PaneReset
+            | Self::Hotkey(_) => true,
             Self::Copy => app.copy_text().is_some(),
             Self::AllNamespaces => app.namespace.is_some(),
             Self::HistoryBack => !app.back.is_empty(),
@@ -138,7 +139,33 @@ impl Action {
     /// keys still say why.
     fn write_available(self, app: &App) -> Option<bool> {
         let connected = app.cluster.live() && app.tab == Screen::Resources;
+        // Cheap first: a table of another kind has nothing they act on.
+        if let Some(r) = app
+            .resources
+            .resource
+            .as_ref()
+            .filter(|r| !app.graph_active() && !crate::workloads::is_workloads(r))
+        {
+            let other = match self {
+                Self::SuspendCronJob | Self::ResumeCronJob => {
+                    !crate::writes::is(r, "batch", "CronJob")
+                }
+                Self::UsedBy => !b9s_graph::used_by::applies(&r.group, &r.kind),
+                _ => false,
+            };
+            if other {
+                return Some(false);
+            }
+        }
         match self {
+            Self::UsedBy => {
+                return Some(
+                    connected
+                        && app.write_targets().iter().any(|t| {
+                            b9s_graph::used_by::applies(&t.resource.group, &t.resource.kind)
+                        }),
+                );
+            }
             Self::RevealSecret => {
                 return Some(
                     connected
@@ -156,6 +183,8 @@ impl Action {
             | Self::Label
             | Self::Annotate
             | Self::TriggerCronJob
+            | Self::SuspendCronJob
+            | Self::ResumeCronJob
             | Self::Cordon
             | Self::Uncordon
             | Self::Drain
@@ -194,7 +223,13 @@ impl Action {
                         .iter()
                         .any(|t| crate::streams::has_pods(&t.resource))
             }
-            Self::Shell | Self::Attach => {
+            Self::Shell => {
+                connected
+                    && !app.read_only()
+                    && (targets.iter().any(StreamTarget::is_pod)
+                        || app.selected_k8s_node().is_some())
+            }
+            Self::Attach => {
                 connected && !app.read_only() && targets.iter().any(StreamTarget::is_pod)
             }
             Self::PortForward => {
@@ -395,6 +430,19 @@ fn picker_items(app: &App, contexts: bool, rest: &str) -> Vec<PaletteItem> {
     scored.into_iter().map(|(_, item)| item).collect()
 }
 
+/// Palette commands with their own `:` names, as k9s has them.
+pub const COMMAND_ALIASES: [(&str, Action); 2] =
+    [("dumps", Action::SavedFiles), ("sd", Action::SavedFiles)];
+
+/// The command `name` is a short name of (`dumps`, `sd`).
+#[must_use]
+pub fn command_alias(name: &str) -> Option<Action> {
+    COMMAND_ALIASES
+        .iter()
+        .find(|(alias, _)| alias.eq_ignore_ascii_case(name.trim()))
+        .map(|(_, action)| *action)
+}
+
 /// Discovered kinds matching `q`: an exact plural, singular, kind, short
 /// name or alias first.
 fn kind_items(app: &App, q: &str) -> Vec<(i64, PaletteItem)> {
@@ -487,6 +535,18 @@ pub fn palette_items(app: &App, query: &str) -> Vec<PaletteItem> {
     }
     let q = query.trim();
     let mut scored: Vec<(i64, PaletteItem)> = kind_items(app, q);
+    // A command's own short names (`:dumps`, `:sd`) go straight to it.
+    if let Some(action) = command_alias(q) {
+        scored.push((
+            6_000,
+            PaletteItem {
+                target: PaletteTarget::Command(action),
+                label: action.label().to_owned(),
+                hint: format!(":{q}"),
+                key: app.keymap.key(action),
+            },
+        ));
+    }
     // Saved filters, of either screen.
     for screen in [
         b9s_config::FilterScreen::Resources,
@@ -548,6 +608,33 @@ pub fn palette_items(app: &App, query: &str) -> Vec<PaletteItem> {
                     label: action.label().to_owned(),
                     hint: action.scope().label().to_lowercase(),
                     key: app.keymap.key(*action),
+                },
+            ));
+        }
+    }
+    // Your hotkeys, by description, name and command.
+    for hotkey in app.keymap.hotkeys() {
+        let score = if q.is_empty() {
+            Some(1_800)
+        } else {
+            [
+                fuzzy_score(q, &hotkey.description).map(|s| s + 40),
+                fuzzy_score(q, &hotkey.name).map(|s| s + 30),
+                fuzzy_score(q, &hotkey.command).map(|s| s + 20),
+                fuzzy_score(q, "hotkey").map(|s| s - 20),
+            ]
+            .into_iter()
+            .flatten()
+            .max()
+        };
+        if let Some(score) = score {
+            scored.push((
+                score,
+                PaletteItem {
+                    target: PaletteTarget::Command(hotkey.action),
+                    label: hotkey.description.clone(),
+                    hint: format!("your hotkey · {}", hotkey.name),
+                    key: app.keymap.key(hotkey.action),
                 },
             ));
         }

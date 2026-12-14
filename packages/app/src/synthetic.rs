@@ -1,6 +1,10 @@
-//! Kinds b9s lists that the cluster does not serve: Helm releases
-//! (`:helm`, from Helm's storage Secrets) and RBAC rules (`:rbac`, Roles
-//! and `ClusterRoles` flattened with the bindings that grant them).
+//! Kinds b9s lists that the cluster does not serve.
+//!
+//! Helm releases (`:helm`, from Helm's storage Secrets), RBAC rules (`:rbac`, Roles
+//! and `ClusterRoles` flattened with the bindings that grant them), and a
+//! pod's containers (`enter` on a pod; [`crate::containers`], never added
+//! to discovery), and every workload kind in one table (`:workloads`,
+//! [`crate::workloads`]).
 //!
 //! Each is an [`ApiResource`] added to discovery when the kinds it reads
 //! are there ([`add`]), so the palette, `:` jumps, the table and the detail
@@ -20,6 +24,10 @@ pub enum Synthetic {
     Helm,
     /// RBAC rules.
     Rbac,
+    /// A pod's containers (a drill-down: never in discovery).
+    Containers,
+    /// Every workload kind in one table (`:workloads`).
+    Workloads,
 }
 
 /// Whether `resource` is a synthetic kind, and which.
@@ -29,6 +37,10 @@ pub fn of(resource: &ApiResource) -> Option<Synthetic> {
         Some(Synthetic::Helm)
     } else if crate::rbac_ui::is_rules(resource) {
         Some(Synthetic::Rbac)
+    } else if crate::containers::is_containers(resource) {
+        Some(Synthetic::Containers)
+    } else if crate::workloads::is_workloads(resource) {
+        Some(Synthetic::Workloads)
     } else {
         None
     }
@@ -59,6 +71,11 @@ pub fn add(resources: &mut Vec<ApiResource>) {
     {
         resources.push(crate::rbac_ui::resource());
     }
+    if !crate::workloads::feed_kinds(resources).is_empty()
+        && !resources.iter().any(crate::workloads::is_workloads)
+    {
+        resources.push(crate::workloads::resource());
+    }
 }
 
 /// The kinds a synthetic kind's feed lists.
@@ -67,6 +84,9 @@ pub fn kinds(kind: Synthetic, resources: &[ApiResource]) -> Vec<GraphKind> {
     match kind {
         Synthetic::Helm => crate::helm::feed_kinds(resources),
         Synthetic::Rbac => crate::rbac_ui::feed_kinds(resources),
+        // The pod's: the app names it (`App::wanted_feeds`).
+        Synthetic::Containers => Vec::new(),
+        Synthetic::Workloads => crate::workloads::feed_kinds(resources),
     }
 }
 
@@ -79,5 +99,7 @@ pub fn table(kind: Synthetic, kinds: &[(ApiResource, Vec<Object>)], now: Timesta
             crate::helm::table(&objects, now)
         }
         Synthetic::Rbac => crate::rbac_ui::table(kinds),
+        Synthetic::Containers => crate::containers::table(kinds),
+        Synthetic::Workloads => crate::workloads::table(kinds, now),
     }
 }

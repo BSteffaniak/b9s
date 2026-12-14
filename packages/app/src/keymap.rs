@@ -93,6 +93,15 @@
 //!   `pageup`/`pagedown` scroll. While Bcode asks permission: `y`/`enter`
 //!   allows once, `a` always, `n`/`esc` denies, `d` never. Inside text
 //!   boxes `ctrl+k` still deletes to the end.
+//! * `enter` on a pod lists its containers (a step in history: `esc`, `[`
+//!   or `1` go back); on a workload in `:workloads` it jumps to the
+//!   object's own kind; elsewhere it opens the detail. `ctrl+z` suspends
+//!   and `ctrl+r` resumes a `CronJob`; `U` lists what uses a Secret,
+//!   `ConfigMap`, claim, account or class; `s` on a Node is the node shell
+//!   (where the context allows it); `alt+x` saves the table as CSV (k9s's
+//!   `ctrl+s` saves the filter here) and `ctrl+x` (`:dumps`, `:sd`) lists
+//!   what was saved (`enter` views, `o` pages, `x` deletes, `y` copies the
+//!   path). `[hotkeys]` add global keys that run a palette command.
 //! * `r` refreshes now, and retries after an error.
 //! * `V` switches between the table and the graph. In the graph, as in
 //!   bdag: `hjkl` move to the nearest object, `HJKL` pan, `+`/`-` zoom,
@@ -151,6 +160,8 @@ pub enum Scope {
     SavedFilters,
     /// The saved filter editor.
     FilterEditor,
+    /// The saved files panel (tables and logs saved).
+    Files,
     /// The assistant's dock (its composer).
     Assistant,
     /// A Bcode permission prompt in the assistant's dock.
@@ -161,7 +172,7 @@ pub enum Scope {
 
 impl Scope {
     /// Every scope, in help order.
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Global,
         Self::Navigation,
         Self::Resources,
@@ -181,6 +192,7 @@ impl Scope {
         Self::Filter,
         Self::SavedFilters,
         Self::FilterEditor,
+        Self::Files,
         Self::Assistant,
         Self::Permission,
         Self::Always,
@@ -209,6 +221,7 @@ impl Scope {
             Self::Filter => "filter",
             Self::SavedFilters => "saved-filters",
             Self::FilterEditor => "filter-editor",
+            Self::Files => "files",
             Self::Assistant => "assistant",
             Self::Permission => "permission",
             Self::Always => "always",
@@ -238,6 +251,7 @@ impl Scope {
             Self::Filter => "Filters",
             Self::SavedFilters => "Saved filters",
             Self::FilterEditor => "Saved filter editor",
+            Self::Files => "Saved files",
             Self::Assistant => "Assistant",
             Self::Permission => "Assistant permissions",
             Self::Always => "Always",
@@ -270,6 +284,9 @@ macro_rules! actions {
             )*
             /// One of your commands (`[commands.<name>]`).
             User(UserAction),
+            /// One of your hotkeys (`[hotkeys.<name>]`), by index in name
+            /// order.
+            Hotkey(u16),
         }
 
         impl Action {
@@ -280,20 +297,20 @@ macro_rules! actions {
             /// Where the action applies.
             #[must_use]
             pub const fn scope(self) -> Scope {
-                match self { $(Self::$variant => Scope::$scope,)* Self::User(user) => user.scope }
+                match self { $(Self::$variant => Scope::$scope,)* Self::User(user) => user.scope, Self::Hotkey(_) => Scope::Global }
             }
 
             /// Short name, unique within its scope (`describe`; `command`
             /// for your commands, whose names the keymap has).
             #[must_use]
             pub const fn name(self) -> &'static str {
-                match self { $(Self::$variant => $name,)* Self::User(_) => "command" }
+                match self { $(Self::$variant => $name,)* Self::User(_) => "command", Self::Hotkey(_) => "hotkey" }
             }
 
             /// A label for key hints (`describe`).
             #[must_use]
             pub const fn hint(self) -> &'static str {
-                match self { $(Self::$variant => $hint,)* Self::User(_) => "command" }
+                match self { $(Self::$variant => $hint,)* Self::User(_) => "command", Self::Hotkey(_) => "hotkey" }
             }
 
             /// What it does (help and the palette; your commands' own
@@ -303,26 +320,27 @@ macro_rules! actions {
                 match self {
                     $(Self::$variant => $description,)*
                     Self::User(_) => "Run one of your commands",
+                    Self::Hotkey(_) => "Go where one of your hotkeys goes",
                 }
             }
 
             /// Extra words the palette matches.
             #[must_use]
             pub const fn keywords(self) -> &'static str {
-                match self { $(Self::$variant => $keywords,)* Self::User(_) => "" }
+                match self { $(Self::$variant => $keywords,)* Self::User(_) | Self::Hotkey(_) => "" }
             }
 
             /// Whether the palette offers it (commands, not movement or
             /// editing; your commands are offered by name).
             #[must_use]
             pub const fn in_palette(self) -> bool {
-                match self { $(Self::$variant => $palette,)* Self::User(_) => false }
+                match self { $(Self::$variant => $palette,)* Self::User(_) | Self::Hotkey(_) => false }
             }
 
             /// Default keys.
             #[must_use]
             pub const fn defaults(self) -> &'static [&'static str] {
-                match self { $(Self::$variant => &[$($key),*],)* Self::User(_) => &[] }
+                match self { $(Self::$variant => &[$($key),*],)* Self::User(_) | Self::Hotkey(_) => &[] }
             }
         }
     };
@@ -391,6 +409,7 @@ actions! {
     WhatCan => Global, "what-can", "what can", "What can a user, group or `ServiceAccount` do (RBAC)", "rbac access permissions subject rules", true, ["alt+c"];
     CanI => Global, "can-i", "can I", "Can I: ask the server what you may do (kubectl auth can-i)", "rbac access permissions self review authorization", true, ["alt+i"];
     Assistant => Global, "assistant", "ask", "Open or close the assistant (Bcode, with b9s's tools)", "ask chat ai agent bcode llm", true, ["ctrl+k"];
+    SavedFiles => Global, "saved-files", "saved files", "Saved files: the tables and logs saved (view, open, delete)", "dumps sd screen dumps csv logs exports", true, ["ctrl+x"];
     Apply => Global, "apply", "apply", "Apply a manifest file or directory (server-side apply as b9s)", "kubectl apply manifest yaml create update", true, ["shift+a"];
 
     // Navigation
@@ -404,8 +423,8 @@ actions! {
     Bottom => Navigation, "bottom", "bottom", "Go to the bottom", "", false, ["shift+g", "end"];
     Left => Navigation, "left", "left", "Left: the previous pane", "", false, ["h", "left"];
     Right => Navigation, "right", "right", "Right: the next pane", "", false, ["l", "right"];
-    Open => Navigation, "open", "open", "Open the selected item", "", false, ["enter"];
-    Escape => Navigation, "escape", "back", "Back out: leave a pane, clear the marks, then the filter", "", false, ["escape"];
+    Open => Navigation, "open", "open", "Open the selected item (a pod: its containers; others: the detail)", "", false, ["enter"];
+    Escape => Navigation, "escape", "back", "Back out: leave a pane, clear the marks, then the filter, then a pod's containers", "", false, ["escape"];
 
     // Resources
     ToggleGraph => Resources, "graph", "graph", "Switch between the table and the graph", "view map relations owners", true, ["shift+v"];
@@ -419,7 +438,7 @@ actions! {
     MarkRange => Resources, "select-range", "range", "Mark the rows from the anchor to here", "range span alt+click multi", true, ["shift+s"];
     ShowMarked => Resources, "show-selection", "only these", "Show only the marked rows (again: every row)", "filter narrow only marked", true, ["shift+o"];
     Logs => Resources, "logs", "logs", "Show the logs (a pod, a workload's pods, or the marked ones)", "tail follow stdout kubectl logs", true, ["l"];
-    Shell => Resources, "shell", "shell", "Open a shell in the pod (kubectl exec -it)", "exec terminal bash sh console", true, ["s"];
+    Shell => Resources, "shell", "shell", "Open a shell in the pod (kubectl exec -it), or on a Node (node shell)", "exec terminal bash sh console node shell nsenter", true, ["s"];
     Attach => Resources, "attach", "attach", "Attach to the pod's main process (kubectl attach -it)", "console tty stdin", true, ["a"];
     PortForward => Resources, "port-forward", "forward", "Forward a local port to the pod, service or workload", "pf tunnel kubectl port-forward", true, ["f"];
     Delete => Resources, "delete", "delete", "Delete the resource (or the marked ones)", "remove rm destroy kubectl delete", true, ["ctrl+d", "delete"];
@@ -430,12 +449,16 @@ actions! {
     SetImage => Resources, "set-image", "set image", "Set a container's image (kubectl set image)", "image tag version deploy", true, ["i"];
     Label => Resources, "label", "label", "Add or remove labels (key=value, key-)", "labels tag kubectl label", true, ["alt+l"];
     Annotate => Resources, "annotate", "annotate", "Add or remove annotations (key=value, key-)", "annotations note kubectl annotate", true, ["alt+a"];
+    SuspendCronJob => Resources, "suspend", "suspend", "Suspend the `CronJob` (no new runs until resumed)", "cronjob pause stop schedule spec.suspend", true, ["ctrl+z"];
+    ResumeCronJob => Resources, "resume", "resume", "Resume the suspended `CronJob`", "cronjob unpause start schedule spec.suspend", true, ["ctrl+r"];
     TriggerCronJob => Resources, "trigger", "trigger", "Run the `CronJob` now (kubectl create job --from=cronjob)", "cronjob run job now", true, ["t"];
     Cordon => Resources, "cordon", "cordon", "Cordon the node (unschedulable)", "node unschedulable kubectl cordon", true, ["c"];
     Uncordon => Resources, "uncordon", "uncordon", "Uncordon the node (schedulable again)", "node schedulable kubectl uncordon", true, ["u"];
     Drain => Resources, "drain", "drain", "Drain the node: cordon it and evict its pods", "node evict maintenance kubectl drain", true, ["alt+d"];
     Evict => Resources, "evict", "evict", "Evict the pod (its disruption budgets allowing)", "pod eviction pdb", true, ["alt+e"];
     RevealSecret => Resources, "reveal", "reveal", "Show the Secret's values for 60 s (this Secret only)", "decode secret base64 show unmask", true, ["x"];
+    SaveTable => Resources, "save-table", "save table", "Save the table shown (filtered, these columns) as CSV under the state directory", "export csv dump write spreadsheet", true, ["alt+x"];
+    UsedBy => Resources, "used-by", "used by", "What uses it: the pods and workloads (a Secret, `ConfigMap`, claim, `ServiceAccount`, `PriorityClass` or `StorageClass`)", "references consumers mounts who uses dependents", true, ["shift+u"];
     HelmHistory => Resources, "helm-history", "history", "Show the Helm release's revisions", "helm history revisions releases", true, ["alt+h"];
     HelmValues => Resources, "helm-values", "values", "Show the Helm release's values", "helm get values config", true, ["v"];
     HelmManifest => Resources, "helm-manifest", "manifest", "Show the Helm release's manifest", "helm get manifest yaml rendered", true, ["shift+m"];
@@ -511,6 +534,12 @@ actions! {
     // Overview
     ProblemOpen => Overview, "open", "show", "Show the problem's object in its table", "jump go table", true, ["enter"];
     ProblemGraph => Overview, "graph", "graph", "Show the problem's object in the graph", "jump go relations map", true, ["shift+v"];
+
+    // Saved files
+    SavedFileView => Files, "view", "view", "View the file in b9s", "pager read", false, ["enter"];
+    SavedFileOpen => Files, "open", "open", "Open the file in $PAGER (else less)", "pager less editor", false, ["o"];
+    SavedFileDelete => Files, "delete", "delete", "Delete the file (asks first)", "remove rm", false, ["x", "delete"];
+    SavedFileCopyPath => Files, "copy-path", "copy path", "Copy the file's path", "yank clipboard", false, ["y"];
 
     // Menus
     MenuUp => Menu, "up", "up", "Previous entry", "", false, ["up", "ctrl+p"];
@@ -628,6 +657,24 @@ fn user_id(scope: Scope, name: &str) -> String {
     format!("{}.command.{name}", scope.id())
 }
 
+/// A hotkey's id in the registry.
+fn hotkey_id(name: &str) -> String {
+    format!("{}.hotkey.{name}", Scope::Global.id())
+}
+
+/// A hotkey as the keymap registers it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HotkeyEntry {
+    /// Its name (`[hotkeys.<name>]`).
+    pub name: String,
+    /// What it runs, as typed after `:` (`po -n shop name:web*`).
+    pub command: String,
+    /// What it does (its description, else the command).
+    pub description: String,
+    /// The action.
+    pub action: Action,
+}
+
 /// What input resolved to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Resolved {
@@ -647,6 +694,8 @@ pub struct Keymap {
     pending_scopes: Vec<Scope>,
     /// Your commands, by index (in name order).
     user: Vec<UserEntry>,
+    /// Your hotkeys, by index (in name order).
+    hotkeys: Vec<HotkeyEntry>,
 }
 
 impl Default for Keymap {
@@ -679,6 +728,24 @@ impl Keymap {
     pub fn with_commands(
         config: &BTreeMap<String, BTreeMap<String, String>>,
         commands: &BTreeMap<String, b9s_config::UserCommand>,
+    ) -> Result<Self, KeymapError> {
+        Self::build(config, commands, &BTreeMap::new())
+    }
+
+    /// [`Keymap::with_commands`], with each of your `[hotkeys]` registered
+    /// as a global action bound to its `key` (it takes the key from a
+    /// built-in default in the global scope; `[keys.global]` binding the
+    /// same key is an error). Hotkeys without a key or command are left
+    /// out (the config's warnings name them).
+    ///
+    /// # Errors
+    ///
+    /// * As [`Keymap::with_commands`], and for a hotkey's key `[keys]` or a
+    ///   command already binds
+    pub fn build(
+        config: &BTreeMap<String, BTreeMap<String, String>>,
+        commands: &BTreeMap<String, b9s_config::UserCommand>,
+        hotkeys: &BTreeMap<String, b9s_config::Hotkey>,
     ) -> Result<Self, KeymapError> {
         let mut user = Vec::new();
         for (index, (name, command)) in commands.iter().enumerate() {
@@ -743,6 +810,7 @@ impl Keymap {
             }
             table.insert(key, user_id(scope, &entry.name));
         }
+        let keyed = register_hotkeys(&mut overrides, hotkeys)?;
         let definitions = Action::ALL
             .iter()
             .map(|a| a.definition())
@@ -751,6 +819,12 @@ impl Keymap {
                 scope: u.action.scope().id(),
                 description: u.description.clone(),
                 defaults: Vec::new(),
+            }))
+            .chain(keyed.iter().map(|h| KeymapAction {
+                id: hotkey_id(&h.name),
+                scope: Scope::Global.id(),
+                description: h.description.clone(),
+                defaults: Vec::new(),
             }));
         let registry = bcode_keymap::resolve_registry(definitions, overrides)?;
         Ok(Self {
@@ -758,6 +832,7 @@ impl Keymap {
             pending: Vec::new(),
             pending_scopes: Vec::new(),
             user,
+            hotkeys: keyed,
         })
     }
 
@@ -771,6 +846,22 @@ impl Keymap {
             pending: Vec::new(),
             pending_scopes: Vec::new(),
             user: Vec::new(),
+            hotkeys: Vec::new(),
+        }
+    }
+
+    /// Your hotkeys, in name order.
+    #[must_use]
+    pub fn hotkeys(&self) -> &[HotkeyEntry] {
+        &self.hotkeys
+    }
+
+    /// One of your hotkeys.
+    #[must_use]
+    pub fn hotkey(&self, action: Action) -> Option<&HotkeyEntry> {
+        match action {
+            Action::Hotkey(index) => self.hotkeys.get(usize::from(index)),
+            _ => None,
         }
     }
 
@@ -792,24 +883,37 @@ impl Keymap {
     /// What an action does (your command's description for yours).
     #[must_use]
     pub fn label(&self, action: Action) -> String {
+        if let Some(hotkey) = self.hotkey(action) {
+            return hotkey.description.clone();
+        }
         self.user(action)
             .map_or_else(|| action.label().to_owned(), |u| u.description.clone())
     }
 
     /// An action's id in the registry.
     fn id_of(&self, action: Action) -> String {
+        if let Some(hotkey) = self.hotkey(action) {
+            return hotkey_id(&hotkey.name);
+        }
         self.user(action)
             .map_or_else(|| action.id(), |u| user_id(u.action.scope(), &u.name))
     }
 
     /// The action (built-in or yours) with registry id `id`.
     fn action_for(&self, id: &str) -> Option<Action> {
-        Action::from_id(id).or_else(|| {
-            self.user
-                .iter()
-                .find(|u| user_id(u.action.scope(), &u.name) == id)
-                .map(|u| u.action)
-        })
+        Action::from_id(id)
+            .or_else(|| {
+                self.user
+                    .iter()
+                    .find(|u| user_id(u.action.scope(), &u.name) == id)
+                    .map(|u| u.action)
+            })
+            .or_else(|| {
+                self.hotkeys
+                    .iter()
+                    .find(|h| hotkey_id(&h.name) == id)
+                    .map(|h| h.action)
+            })
     }
 
     /// Resolve a stroke against `scopes` (most specific first), continuing
@@ -939,10 +1043,54 @@ impl Keymap {
                 let name = format!("command.{}", user.name);
                 let _ = writeln!(out, "  {name:<20} {keys:<24} {}", user.description);
             }
+            for hotkey in self.hotkeys.iter().filter(|_| scope == Scope::Global) {
+                let keys = self.keys(hotkey.action).join(", ");
+                let name = format!("hotkey.{}", hotkey.name);
+                let _ = writeln!(
+                    out,
+                    "  {name:<20} {keys:<24} {} (:{})",
+                    hotkey.description, hotkey.command
+                );
+            }
             out.push('\n');
         }
         out
     }
+}
+
+/// Bind each of your hotkeys (with a key and a command) in the global
+/// scope's overrides, as a hotkey action.
+fn register_hotkeys(
+    overrides: &mut BTreeMap<String, BTreeMap<String, String>>,
+    hotkeys: &BTreeMap<String, b9s_config::Hotkey>,
+) -> Result<Vec<HotkeyEntry>, KeymapError> {
+    let mut keyed = Vec::new();
+    for (name, hotkey) in hotkeys
+        .iter()
+        .filter(|(_, h)| !h.key.trim().is_empty() && !h.command.trim().is_empty())
+    {
+        let index =
+            u16::try_from(keyed.len()).map_err(|_| KeymapError("too many hotkeys".to_owned()))?;
+        let table = overrides.entry(Scope::Global.id()).or_default();
+        let key = spelling(&hotkey.key);
+        if table.contains_key(&key) {
+            return Err(KeymapError(format!(
+                "hotkeys.{name}: {key} is already bound in [keys.global]"
+            )));
+        }
+        table.insert(key, hotkey_id(name));
+        keyed.push(HotkeyEntry {
+            name: name.clone(),
+            command: hotkey.command.trim().to_owned(),
+            description: if hotkey.description.trim().is_empty() {
+                format!(":{}", hotkey.command.trim())
+            } else {
+                hotkey.description.clone()
+            },
+            action: Action::Hotkey(index),
+        });
+    }
+    Ok(keyed)
 }
 
 /// A key as configured, with a lone uppercase letter meaning that letter
@@ -1178,6 +1326,53 @@ mod tests {
             "[keys] binds a command by name"
         );
         assert!(keymap.reference().contains("command.top"));
+    }
+
+    #[test]
+    fn hotkeys_are_global_actions_bound_to_their_keys() {
+        let hotkeys: BTreeMap<String, b9s_config::Hotkey> = toml::from_str(
+            r#"
+            [deploys]
+            key = "shift+1"
+            command = "deploy"
+            [web-pods]
+            key = "alt+1"
+            command = "po -n shop name:web*"
+            description = "The shop's web pods"
+            [broken]
+            key = ""
+            command = "nodes"
+            "#,
+        )
+        .unwrap();
+        let mut keymap = Keymap::build(&BTreeMap::new(), &BTreeMap::new(), &hotkeys).unwrap();
+        assert_eq!(keymap.hotkeys().len(), 2, "one without a key is left out");
+        let deploys = keymap.hotkeys()[0].action;
+        assert_eq!(deploys, Action::Hotkey(0));
+        assert_eq!(deploys.scope(), Scope::Global);
+        assert_eq!(keymap.label(deploys), ":deploy");
+        assert_eq!(
+            keymap.label(keymap.hotkeys()[1].action),
+            "The shop's web pods"
+        );
+        assert_eq!(keymap.hotkey(deploys).unwrap().command, "deploy");
+        let list = [Scope::Resources, Scope::Navigation, Scope::Global];
+        assert_eq!(
+            keymap.feed(&list, stroke("shift+1")),
+            Resolved::Action(deploys)
+        );
+        assert_eq!(
+            keymap.feed(&list, stroke("alt+1")),
+            Resolved::Action(Action::Hotkey(1))
+        );
+        assert!(keymap.reference().contains("hotkey.web-pods"));
+        // A key [keys.global] already binds is refused.
+        let config: BTreeMap<String, BTreeMap<String, String>> =
+            toml::from_str("[global]\n\"shift+1\" = \"help\"\n").unwrap();
+        let error = Keymap::build(&config, &BTreeMap::new(), &hotkeys)
+            .unwrap_err()
+            .0;
+        assert!(error.contains("hotkeys.deploys"), "{error}");
     }
 
     #[test]

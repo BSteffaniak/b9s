@@ -1262,3 +1262,83 @@ fn the_graph_streams_its_selection() {
     let _ = app.run_command(crate::keymap::Action::Logs);
     assert_eq!(app.logs.as_ref().unwrap().title, "service/web");
 }
+
+/// `web-7d9f-abcde` selected, its detail carrying `annotation`.
+fn on_annotated_pod(app: &mut App, annotation: &str) {
+    live(app);
+    let _ = screen(app, W, H);
+    press(app, &ch('j'));
+    let mut pod = crate::fixtures::web_pod();
+    pod.0["metadata"]["annotations"] = json!({ "k9scli.io/auto-port-forwards": annotation });
+    pod.0["spec"]["containers"][0]["ports"] = json!([
+        {"name": "http", "containerPort": 8080},
+        {"name": "metrics", "containerPort": 9090}
+    ]);
+    let _ = app.on_message(Msg::Object {
+        key: "uid-web-7d9f-abcde".to_owned(),
+        result: Ok(Box::new(pod)),
+    });
+}
+
+#[test]
+fn an_annotation_fills_the_forward_dialog_in() {
+    let mut app = app("staging");
+    on_annotated_pod(&mut app, "web::19090:9090, web::8080");
+    press(&mut app, &ch('f'));
+    let Some(Modal::Forward(dialog)) = &app.modal else {
+        panic!("the dialog");
+    };
+    assert_eq!(dialog.remote.value(), "9090");
+    assert_eq!(dialog.local.value(), "19090");
+    assert_eq!(dialog.rows.selected, 1, "the declared port is highlighted");
+    assert!(
+        app.toasts
+            .iter()
+            .any(|t| t.text == "The annotation also declares 8080 (web)"),
+        "{:?}",
+        app.toasts
+    );
+}
+
+#[test]
+fn auto_port_forwards_start_every_declared_forward() {
+    let mut launch = launch("staging");
+    launch.config.ui.auto_port_forwards = true;
+    let mut app = App::new(launch);
+    on_annotated_pod(&mut app, "web::19090:9090, web::8080");
+    press(&mut app, &ch('f'));
+    assert!(app.modal.is_none(), "no dialog");
+    let labels: Vec<&str> = app
+        .forwards
+        .items
+        .iter()
+        .map(|f| f.label.as_str())
+        .collect();
+    assert_eq!(
+        labels,
+        ["pod/web-7d9f-abcde:9090", "pod/web-7d9f-abcde:8080"]
+    );
+    assert!(
+        !app.forwards.items[0].plan.local_auto,
+        "the local port given"
+    );
+    assert_eq!(app.forwards.items[0].plan.local.port(), 19090);
+    assert!(
+        app.toasts.iter().any(|t| t
+            .text
+            .starts_with("Started from the annotation: pod/web-7d9f-abcde:9090")),
+        "{:?}",
+        app.toasts
+    );
+    // A protected context asks: the dialog instead.
+    let mut launch = launch_prod();
+    launch.config.ui.auto_port_forwards = true;
+    let mut app = App::new(launch);
+    on_annotated_pod(&mut app, "8080");
+    press(&mut app, &ch('f'));
+    assert!(matches!(app.modal, Some(Modal::Forward(_))));
+}
+
+fn launch_prod() -> Launch {
+    launch("prod")
+}

@@ -12,6 +12,7 @@
 //! |---|---|---|
 //! | writes (delete, scale, restart, edit, set image, label, annotate, trigger, cordon, drain, evict, apply, Helm uninstall and rollback) | yes/no, after the server's dry run | the context's name typed |
 //! | a shell or attach (anything can run in it) | runs at once | the context's name typed |
+//! | a node shell (a privileged pod on the node; off unless the context allows it) | yes/no, after the server's dry run of the pod | the context's name typed |
 //! | a port-forward, revealing a Secret | runs at once | yes/no |
 //! | copying a revealed Secret, reopening a conflicting edit | yes/no | yes/no |
 //!
@@ -97,6 +98,14 @@ pub enum AppAction {
     /// Run a command in a container without a terminal (the assistant's
     /// `exec_command`).
     Exec(ExecRun),
+    /// A shell on a node: a privileged pod there, attached
+    /// ([`crate::node_shell`]).
+    NodeShell(Box<crate::node_shell::NodeShellPlan>),
+    /// Delete a saved table or log (a local file, not the cluster's).
+    DeleteFile {
+        /// The file.
+        path: std::path::PathBuf,
+    },
 }
 
 /// How much a confirmation asks.
@@ -159,14 +168,15 @@ impl AppAction {
     pub const fn writes(&self) -> bool {
         match self {
             // A shell (or a command) can run anything in the container.
-            Self::Session(_) | Self::Write(_) | Self::Exec(_) => true,
+            Self::Session(_) | Self::Write(_) | Self::Exec(_) | Self::NodeShell(_) => true,
             // A command that does not ask is declared safe.
             Self::Command(run) => run.asks,
             Self::Forward(_)
             | Self::Reveal { .. }
             | Self::CopySecret { .. }
             | Self::Reopen(_)
-            | Self::StopForward { .. } => false,
+            | Self::StopForward { .. }
+            | Self::DeleteFile { .. } => false,
         }
     }
 
@@ -176,14 +186,23 @@ impl AppAction {
         match (self, protected) {
             (Self::Command(run), false) if run.asks => Confirmation::YesNo,
             (Self::Command(_), false) => Confirmation::None,
-            (Self::Write(_) | Self::Exec(_), false)
-            | (Self::CopySecret { .. } | Self::Reopen(_) | Self::StopForward { .. }, _) => {
-                Confirmation::YesNo
-            }
-            (Self::Write(_) | Self::Session(_) | Self::Command(_) | Self::Exec(_), true) => {
-                Confirmation::Typed
-            }
-            (Self::Forward(_) | Self::Reveal { .. }, true) => Confirmation::YesNo,
+            (Self::Write(_) | Self::Exec(_) | Self::NodeShell(_), false)
+            | (Self::Forward(_) | Self::Reveal { .. }, true)
+            | (
+                Self::CopySecret { .. }
+                | Self::Reopen(_)
+                | Self::StopForward { .. }
+                | Self::DeleteFile { .. },
+                _,
+            ) => Confirmation::YesNo,
+            (
+                Self::Write(_)
+                | Self::Session(_)
+                | Self::Command(_)
+                | Self::Exec(_)
+                | Self::NodeShell(_),
+                true,
+            ) => Confirmation::Typed,
             (Self::Session(_) | Self::Forward(_) | Self::Reveal { .. }, false) => {
                 Confirmation::None
             }
@@ -310,6 +329,18 @@ pub fn preview(app: &App, action: &AppAction) -> Result<Preview, String> {
             lines: app.command_preview(run),
         });
     }
+    // A saved file is local: no connection needed, and read-only allows
+    // it.
+    if let AppAction::DeleteFile { path } = action {
+        return Ok(Preview {
+            title: format!(
+                "Delete {}",
+                path.file_name()
+                    .map_or_default(|n| n.to_string_lossy().into_owned())
+            ),
+            lines: vec![PreviewLine::text(path.display().to_string())],
+        });
+    }
     if action.writes()
         && let Some(why) = refusal(app)
     {
@@ -418,6 +449,18 @@ pub fn preview(app: &App, action: &AppAction) -> Result<Preview, String> {
                 ),
             ],
         },
+        AppAction::DeleteFile { path } => Preview {
+            title: format!("Delete {}", path.display()),
+            lines: Vec::new(),
+        },
+        AppAction::NodeShell(plan) => {
+            let mut lines = vec![context];
+            lines.extend(crate::node_shell::preview_lines(plan));
+            Preview {
+                title: format!("Open a shell on node {}", plan.node),
+                lines,
+            }
+        }
         AppAction::Reopen(target) => Preview {
             title: format!("{} changed on the server", target.label()),
             lines: vec![
@@ -480,6 +523,7 @@ impl App {
         let id = self.next_stream();
         let (check, update) = match &action {
             AppAction::Write(write) => (Check::Pending, self.dry_run(id, write.clone())),
+            AppAction::NodeShell(plan) => (Check::Pending, self.node_shell_dry_run(id, plan)),
             _ => (Check::None, Update::none()),
         };
         self.modal = Some(Modal::Confirm(Box::new(Confirm {
@@ -553,6 +597,18 @@ impl App {
         };
         Update::none().with_command(Command::concurrent(async move {
             let checked = crate::writes::check(api.as_ref(), &write).await;
+            Some(Msg::Checked { id, checked })
+        }))
+    }
+
+    /// Ask the server for a dry run of a node shell's pod.
+    fn node_shell_dry_run(&self, id: u64, plan: &crate::node_shell::NodeShellPlan) -> Update<Msg> {
+        let Some(api) = self.write_api() else {
+            return Update::none();
+        };
+        let plan = plan.clone();
+        Update::none().with_command(Command::concurrent(async move {
+            let checked = crate::node_shell::check(api.as_ref(), &plan).await;
             Some(Msg::Checked { id, checked })
         }))
     }
@@ -677,6 +733,8 @@ impl App {
             AppAction::CopySecret { name } => self.copy_secret(&name),
             AppAction::Reopen(target) => self.start_edit(target),
             AppAction::Command(run) => self.start_command(*run),
+            AppAction::NodeShell(plan) => self.start_node_shell(*plan),
+            AppAction::DeleteFile { path } => self.delete_file(&path),
             AppAction::Write(_)
             | AppAction::Exec(_)
             | AppAction::Forward(_)

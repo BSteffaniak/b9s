@@ -55,6 +55,8 @@ pub fn drop_rank(name: &str, column: Column, wide_only: bool) -> usize {
         Column::Metric(metric) if metric.percent() => 75,
         Column::Metric(_) => 40,
         Column::Namespace => 10,
+        Column::Custom(_) if wide_only => 70,
+        Column::Custom(_) => 50,
         Column::Cell(_) => match name.as_str() {
             "name" => 0,
             "status" | "phase" => 10,
@@ -151,10 +153,27 @@ pub fn fit_widths_by(
     widths
 }
 
+/// `text` padded on the left to `width` cells.
+fn align_right(text: &str, width: usize) -> String {
+    let used = usize::from(ui::width_of(text));
+    format!("{}{text}", " ".repeat(width.saturating_sub(used)))
+}
+
 /// The tone of a cell, for the columns that have one.
 fn cell_tone(column: &str, text: &str) -> Option<Tone> {
-    if column.eq_ignore_ascii_case("Status") || column.eq_ignore_ascii_case("Phase") {
+    if ["Status", "Phase", "State"]
+        .iter()
+        .any(|c| column.eq_ignore_ascii_case(c))
+    {
         return crate::describe::status_tone(text);
+    }
+    // A suspended CronJob (the server's Suspend column).
+    if column.eq_ignore_ascii_case("Suspend") {
+        return (text.trim() == "True").then_some(Tone::Warning);
+    }
+    // A container's readiness (`:containers`).
+    if column.eq_ignore_ascii_case("Ready") && text.trim() == "false" {
+        return Some(Tone::Warning);
     }
     if column.eq_ignore_ascii_case("Ready")
         && let Some((a, b)) = text.split_once('/')
@@ -237,12 +256,15 @@ pub fn resources(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: b
         }
     }
     // Names give way last, then statuses.
+    let workloads = app.in_workloads();
     let mut floors = floors;
     if let Some(i) = name_column {
         floors[i] = natural[i].min(40);
     }
     for (i, name) in names.iter().enumerate() {
-        if name.eq_ignore_ascii_case("Status") || name.eq_ignore_ascii_case("Phase") {
+        // `:workloads` keeps its Kind column like a status.
+        let kind = workloads && name.eq_ignore_ascii_case("Kind");
+        if kind || name.eq_ignore_ascii_case("Status") || name.eq_ignore_ascii_case("Phase") {
             floors[i] = natural[i].min(12);
         }
     }
@@ -254,7 +276,11 @@ pub fn resources(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: b
         .zip(&names)
         .map(|(column, name)| {
             let wide_only = matches!(column, Column::Cell(i)
-                if table.column_definitions.get(*i).is_some_and(|c| c.priority > 0));
+                if table.column_definitions.get(*i).is_some_and(|c| c.priority > 0))
+                || app.column_spec(*column).is_some_and(|s| s.wide);
+            if workloads && name.eq_ignore_ascii_case("Kind") {
+                return drop_rank("Status", *column, wide_only);
+            }
             drop_rank(name, *column, wide_only)
         })
         .collect();
@@ -264,6 +290,12 @@ pub fn resources(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: b
         &rank,
         usize::from(area.width.saturating_sub(1 + gutter)),
     );
+
+    // Right-aligned columns (`|R` in a view).
+    let right: Vec<bool> = columns
+        .iter()
+        .map(|c| app.column_spec(*c).is_some_and(|s| s.right))
+        .collect();
 
     // Header.
     let sort = app.resources.sort.clone();
@@ -287,6 +319,11 @@ pub fn resources(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: b
             _ => "",
         };
         let text = format!("{}{marker}", name.to_uppercase());
+        let text = if right[i] {
+            align_right(&ui::ellipsize(&text, w), w)
+        } else {
+            text
+        };
         let w16 = u16::try_from(w).unwrap_or(u16::MAX);
         let style = if marker.is_empty() {
             header_style
@@ -311,7 +348,7 @@ pub fn resources(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: b
     let tones: Vec<bool> = names
         .iter()
         .map(|n| {
-            ["status", "phase", "ready", "restarts"]
+            ["status", "phase", "state", "suspend", "ready", "restarts"]
                 .iter()
                 .any(|t| n.eq_ignore_ascii_case(t))
         })
@@ -321,12 +358,23 @@ pub fn resources(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: b
     let marks = &app.resources.marks;
     let usage = &app.resources.usage;
     let (cpu_warn, mem_warn) = (app.config.ui.cpu_warn, app.config.ui.mem_warn);
+    let view = app.resources.columns_view.clone();
+    let secret = app
+        .resources
+        .resource
+        .as_ref()
+        .is_some_and(|r| crate::writes::is(r, "", "Secret"));
     let cell_text = |index: usize, row: &b9s_kube::models::TableRow, column: Column| match column {
         Column::Namespace => row.namespace().unwrap_or_default().to_owned(),
         Column::Cell(i) => row.cell_text(i),
         Column::Metric(metric) => usage
             .get(index)
             .map_or_else(String::new, |u| u.text(metric)),
+        Column::Custom(i) => view
+            .as_ref()
+            .and_then(|v| v.columns.get(i))
+            .and_then(|c| c.path.as_ref())
+            .map_or_else(String::new, |p| crate::views::path_text(p, row, secret)),
     };
     let name_index = table.column_index("Name");
     let marked_bg = color(b9s_theme::bcode::mix(theme.surface, theme.special, 0.16));
@@ -377,7 +425,13 @@ pub fn resources(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: b
             };
             let w16 = u16::try_from(w).unwrap_or(u16::MAX);
             let room = usize::from(r.right().saturating_sub(x));
-            ui::put_str(cx, x, r.y, w16, &ui::ellipsize(&value, w.min(room)), style);
+            let shown = ui::ellipsize(&value, w.min(room));
+            let shown = if right[c] {
+                align_right(&shown, w.min(room))
+            } else {
+                shown
+            };
+            ui::put_str(cx, x, r.y, w16, &shown, style);
             x = x.saturating_add(w16 + u16::try_from(GAP).unwrap_or(2));
         }
     });

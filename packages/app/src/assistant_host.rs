@@ -193,6 +193,16 @@ impl Prep {
             Asked::TriggerCronJob { object } => {
                 Self::write(WriteKind::Trigger, vec![self.target(&object)?])
             }
+            Asked::SuspendCronJob { objects, suspend } => {
+                let targets = self.targets(&objects)?;
+                if let Some(other) = targets.iter().find(|t| !t.is("batch", "CronJob")) {
+                    return Err(format!(
+                        "{} is not a CronJob: only CronJobs are suspended and resumed",
+                        other.label()
+                    ));
+                }
+                Self::write(WriteKind::Suspend(suspend), targets)
+            }
             Asked::Cordon { nodes, cordon } => {
                 let objects: Vec<ObjectRef> = nodes
                     .into_iter()

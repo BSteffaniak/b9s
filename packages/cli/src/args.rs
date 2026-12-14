@@ -19,6 +19,16 @@ pub struct Cli {
     /// The namespace to open (else the context's).
     #[arg(short, long, global = true)]
     pub namespace: Option<String>,
+    /// The kubeconfig file to read (in place of `$KUBECONFIG` and
+    /// `~/.kube/config`), as kubectl's `--kubeconfig`.
+    #[arg(long, value_name = "PATH", global = true)]
+    pub kubeconfig: Option<PathBuf>,
+    /// The kubeconfig cluster to talk to, in place of the context's.
+    #[arg(long, value_name = "NAME", global = true)]
+    pub cluster: Option<String>,
+    /// The kubeconfig user to sign in as, in place of the context's.
+    #[arg(long, value_name = "NAME", global = true)]
+    pub user: Option<String>,
     /// Refuse every write for this session.
     #[arg(long, global = true)]
     pub read_only: bool,

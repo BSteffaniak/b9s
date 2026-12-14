@@ -22,7 +22,7 @@ use super::redact::redact;
 use super::{NoInput, ToolEnv, ToolError, ToolSpec, limit, run, schema, tool_error};
 
 /// Every read tool.
-pub const SPECS: [ToolSpec; 18] = [
+pub const SPECS: [ToolSpec; 19] = [
     ToolSpec {
         name: "read_screen",
         description: "What the user is looking at in b9s now: the context (and whether it is protected), the namespace, the tab, the kind and filter, the selected object, the Detail tab, the logs' query and level counts, the graph's selection, marked rows, and what the user did recently.",
@@ -76,6 +76,12 @@ pub const SPECS: [ToolSpec; 18] = [
         description: "Objects related through owners, selectors, routes and uses, with b9s's graph selection syntax: `+deploy/web+` (web and everything up and downstream), `svc/api+` (what the service routes to), `+pod/web-1` (what owns or selects it), `status:failed`. Returns the nodes with their health and the edges between them.",
         read_only: true,
         schema: schema::<RelatedInput>,
+    },
+    ToolSpec {
+        name: "used_by",
+        description: "What uses a Secret, ConfigMap, PersistentVolumeClaim, ServiceAccount, PriorityClass or StorageClass: the pods, and the workloads whose pod templates reference it, with how (env, envFrom, volume, projected volume, imagePullSecrets, serviceAccountName, priorityClassName, volumeClaimTemplates, storageClassName). Names only: no values.",
+        read_only: true,
+        schema: schema::<ObjectInput>,
     },
     ToolSpec {
         name: "problems",
@@ -353,6 +359,7 @@ pub async fn call(env: &ToolEnv, name: &str, arguments: Value) -> Option<Result<
         "events" => run(arguments, |input: EventsInput| events(env, input)).await,
         "logs" => run(arguments, |input: LogsInput| logs(env, input)).await,
         "related" => run(arguments, |input: RelatedInput| related(env, input)).await,
+        "used_by" => run(arguments, |input: ObjectInput| used_by(env, input)).await,
         "problems" => {
             run(arguments, |input: ScopeInput| async move {
                 let namespace = scope(env, input.namespace, input.all_namespaces);
@@ -928,6 +935,102 @@ async fn related(env: &ToolEnv, input: RelatedInput) -> Result<Value, ToolError>
     }))
 }
 
+/// The kinds whose pod specs (or claims) can use something: `(group,
+/// plural)`.
+const USER_KINDS: [(&str, &str); 10] = [
+    ("", "pods"),
+    ("apps", "deployments"),
+    ("apps", "statefulsets"),
+    ("apps", "daemonsets"),
+    ("apps", "replicasets"),
+    ("", "replicationcontrollers"),
+    ("batch", "jobs"),
+    ("batch", "cronjobs"),
+    ("", "persistentvolumeclaims"),
+    ("", "persistentvolumes"),
+];
+
+async fn used_by(env: &ToolEnv, input: ObjectInput) -> Result<Value, ToolError> {
+    let resource = resolve(env, &input.kind).await?;
+    if !b9s_graph::used_by::applies(&resource.group, &resource.kind) {
+        return Err(tool_error(
+            "INVALID_ARGUMENTS",
+            format!(
+                "used_by answers for Secrets, ConfigMaps, PersistentVolumeClaims, ServiceAccounts, PriorityClasses and StorageClasses, not {}",
+                resource.kind
+            ),
+        ));
+    }
+    let namespace = resource.namespaced.then(|| {
+        input
+            .namespace
+            .filter(|n| !n.trim().is_empty())
+            .or_else(|| env.env().namespace.clone())
+            .unwrap_or_else(|| "default".to_owned())
+    });
+    let resources = resources(env).await?;
+    let cluster = env.cluster()?;
+    let storage = resource.kind == "StorageClass";
+    let mut objects = Vec::new();
+    let mut hidden = Vec::new();
+    for (group, plural) in USER_KINDS {
+        if !storage && matches!(plural, "persistentvolumeclaims" | "persistentvolumes") {
+            continue;
+        }
+        let Some(kind) = resources.iter().find(|r| {
+            r.group == group && r.plural == plural && r.verbs.iter().any(|v| v == "list")
+        }) else {
+            continue;
+        };
+        let scope = if kind.namespaced {
+            namespace.as_deref()
+        } else {
+            None
+        };
+        match cluster.list(kind, scope, None, None).await {
+            Ok(list) => objects.extend(list.into_iter().map(|o| {
+                let mut o = o;
+                o.fill_type(&kind.api_version(), &kind.kind);
+                o
+            })),
+            Err(e) if e.code == "FORBIDDEN" || e.code == "NOT_FOUND" => {
+                hidden.push(plural.to_owned());
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    let users =
+        b9s_graph::used_by::used_by(&resource.kind, namespace.as_deref(), &input.name, &objects);
+    // A Deployment's ReplicaSets are the Deployment's.
+    let users: Vec<Value> = users
+        .iter()
+        .filter(|u| {
+            u.kind != "ReplicaSet"
+                || !objects.iter().any(|o| {
+                    o.kind() == Some("ReplicaSet")
+                        && o.name() == u.name
+                        && !o.owner_references().is_empty()
+                })
+        })
+        .map(|u| {
+            json!({
+                "object": u.label(),
+                "namespace": u.namespace,
+                "via": u.via,
+            })
+        })
+        .collect();
+    let mut out = json!({
+        "object": format!("{}/{}", resource.kind.to_ascii_lowercase(), input.name),
+        "namespace": namespace,
+        "used_by": users,
+    });
+    if !hidden.is_empty() {
+        out["not_listed"] = json!(hidden);
+    }
+    Ok(out)
+}
+
 async fn metrics(env: &ToolEnv, input: MetricsInput) -> Result<Value, ToolError> {
     let namespace = scope(env, input.namespace, input.all_namespaces);
     let cluster = env.cluster()?;
@@ -1141,6 +1244,7 @@ mod tests {
             ("b9s.events", "{}"),
             ("b9s.logs", r#"{"name": "web-1"}"#),
             ("b9s.related", r#"{"selection": "+deploy/web+"}"#),
+            ("b9s.used_by", r#"{"kind": "secret", "name": "web-db"}"#),
             ("b9s.metrics", r#"{"nodes": true}"#),
             ("b9s.who_can", r#"{"query": "get secrets -n shop"}"#),
             ("b9s.what_can", r#"{"subject": "ServiceAccount shop/ci"}"#),
@@ -1169,6 +1273,41 @@ mod tests {
         let yaml = secret["yaml"].as_str().unwrap();
         assert!(yaml.contains("password: <redacted, 7 bytes>"), "{yaml}");
         assert!(!yaml.contains("managedFields"));
+    }
+
+    #[tokio::test]
+    async fn used_by_names_what_uses_a_secret_and_never_its_values() {
+        let fake = FakeCluster::shop();
+        let (env, _rx) = env_with(&fake, AssistantAccess::Full);
+        let out = completed(
+            invoke(
+                &env,
+                "b9s.used_by",
+                r#"{"kind": "secret", "namespace": "shop", "name": "web-db"}"#,
+            )
+            .await,
+        );
+        assert_eq!(out["object"], "secret/web-db");
+        assert_eq!(
+            out["used_by"],
+            serde_json::json!([{"object": "deployment/web", "namespace": "shop", "via": ["env"]}])
+        );
+        assert!(!out.to_string().contains("hunter2"));
+        assert!(!out.to_string().contains("aHVudGVyMg"));
+        // Only the kinds it answers for.
+        let (_, error) =
+            failed(invoke(&env, "b9s.used_by", r#"{"kind": "deploy", "name": "web"}"#).await);
+        assert!(error.contains("used_by answers for"), "{error}");
+        // Read access suffices; off refuses.
+        let (env, _rx) = env_with(&fake, AssistantAccess::Read);
+        let _ = completed(
+            invoke(
+                &env,
+                "b9s.used_by",
+                r#"{"kind": "cm", "name": "web-config"}"#,
+            )
+            .await,
+        );
     }
 
     #[tokio::test]

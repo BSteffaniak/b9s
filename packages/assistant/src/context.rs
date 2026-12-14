@@ -79,7 +79,9 @@ fn base_instructions() -> String {
      cluster serves.\n\
      * Workloads own ReplicaSets and Pods; Services and PDBs select Pods by label; Ingresses \
      and Gateway routes route to Services; Pods use ConfigMaps, Secrets and claims. \
-     b9s.related follows these with b9s's graph selection syntax (`+deploy/web+`).\n\n\
+     b9s.related follows these with b9s's graph selection syntax (`+deploy/web+`); \
+     b9s.used_by lists what uses a Secret, ConfigMap, claim, ServiceAccount, PriorityClass or \
+     StorageClass, and how.\n\n\
      Rules:\n\
      * Investigate before acting. Prefer the read tools: b9s.problems (what is failing), \
      b9s.list (with a b9s filter such as `status:crashloop` or `restarts:>3`), b9s.describe, \
@@ -95,7 +97,8 @@ fn base_instructions() -> String {
      logs' query and level counts, and what the user did in b9s this session. b9s.open \
      takes the user's screen to something you found.\n\
      * Writes (b9s.delete, b9s.scale, b9s.rollout_restart, b9s.set_image, b9s.label, \
-     b9s.annotate, b9s.patch, b9s.apply, b9s.trigger_cronjob, b9s.cordon, b9s.uncordon, \
+     b9s.annotate, b9s.patch, b9s.apply, b9s.trigger_cronjob, b9s.suspend_cronjob, b9s.resume_cronjob, \
+     b9s.cordon, b9s.uncordon, \
      b9s.drain, b9s.evict, b9s.port_forward, b9s.stop_port_forward, b9s.helm_rollback, \
      b9s.helm_uninstall, b9s.exec_command) always go through b9s's confirmation: the server's \
      dry run first, then the user confirms (typing the context's name where it is \

@@ -98,6 +98,41 @@ pub enum Msg {
         /// What the server answered.
         checked: crate::writes::Checked,
     },
+    /// The pager lent the terminal closed.
+    Paged {
+        /// How it went.
+        result: Result<(), String>,
+    },
+    /// What uses an object (`U`) was found (or not).
+    UsedBy {
+        /// The object.
+        target: Box<crate::writes::Target>,
+        /// The users and the kinds not listed, or why not.
+        result: Result<(Vec<b9s_graph::used_by::User>, Vec<String>), String>,
+    },
+    /// A node shell's pod was created (or not).
+    NodeShellCreated {
+        /// The node shell.
+        plan: Box<crate::node_shell::NodeShellPlan>,
+        /// Created, or why not.
+        result: Result<(), String>,
+    },
+    /// A node shell's pod runs (or will not).
+    NodeShellReady {
+        /// The node shell.
+        plan: Box<crate::node_shell::NodeShellPlan>,
+        /// Running, or why not.
+        result: Result<(), String>,
+    },
+    /// A node shell's pod was deleted (or not).
+    NodeShellDeleted {
+        /// Its namespace.
+        namespace: String,
+        /// The pod.
+        pod: String,
+        /// Deleted, or why not.
+        result: Result<(), String>,
+    },
     /// A write finished.
     Written {
         /// What was written.

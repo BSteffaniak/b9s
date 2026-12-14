@@ -379,6 +379,10 @@ impl App {
     /// Find the kind asked for among the discovered ones (pods when it is
     /// not there).
     fn resolve_kind(&mut self) {
+        // A pod's containers are no kind discovery finds.
+        if self.in_containers() {
+            return;
+        }
         let found = self
             .cluster
             .find(&self.resources.kind, &self.config.aliases)
@@ -479,6 +483,7 @@ impl App {
                 table.synthetic = Some(kind);
                 table.graph = crate::synthetic::kinds(kind, &self.cluster.resources);
             }
+            self.containers_feed(&mut table);
             out.push(table);
         }
         if let Some(namespaces) = self.cluster.find("namespaces", &none) {
@@ -526,7 +531,10 @@ impl App {
             .as_ref()
             .filter(|r| r.group.is_empty() && self.tab == Screen::Resources && !self.graph_active())
             .map(|r| r.kind.as_str());
-        let pods = (kind == Some("Pod")).then(|| self.namespace.clone());
+        let pods = match &self.resources.containers {
+            Some(of) if self.tab == Screen::Resources => Some(Some(of.namespace.clone())),
+            _ => (kind == Some("Pod")).then(|| self.namespace.clone()),
+        };
         let nodes = self.tab == Screen::Overview || kind == Some("Node");
         if pods.is_none() && !nodes {
             return None;
@@ -595,7 +603,7 @@ impl App {
     /// Whether metrics are had for a table of `resource`.
     fn metrics_shown(&self, resource: &ApiResource) -> bool {
         match resource.kind.as_str() {
-            "Pod" => self.metrics.pods.is_some(),
+            "Pod" | crate::containers::KIND => self.metrics.pods.is_some(),
             "Node" => self.metrics.nodes.is_some(),
             _ => false,
         }
@@ -654,6 +662,7 @@ impl App {
                 self.resources.status = Some(update.status);
                 if let Some(Snapshot::Table(table)) = update.snapshot {
                     self.resources.table = Some(table);
+                    self.refresh_view();
                     self.fill_release_cells();
                     self.resources.facts.table += 1;
                     self.resources.fetched = Some(update.at);
@@ -757,7 +766,7 @@ impl App {
     }
 
     /// Forget the table (a new kind or namespace).
-    fn clear_table(&mut self) {
+    pub(crate) fn clear_table(&mut self) {
         let r = &mut self.resources;
         r.table = None;
         r.status = None;
@@ -983,6 +992,9 @@ impl App {
         let Some(table) = &self.resources.table else {
             return Vec::new();
         };
+        if let Some(view) = &self.resources.columns_view {
+            return self.view_columns(view, table);
+        }
         let mut out = Vec::new();
         let namespaced = self
             .resources
@@ -1023,6 +1035,12 @@ impl App {
         match column {
             Column::Namespace => "Namespace".to_owned(),
             Column::Metric(metric) => metric.name().to_owned(),
+            Column::Custom(i) => self
+                .resources
+                .columns_view
+                .as_ref()
+                .and_then(|v| v.columns.get(i))
+                .map_or_default(|c| c.spec.header.clone()),
             Column::Cell(i) => self
                 .resources
                 .table
@@ -1044,7 +1062,26 @@ impl App {
                 .usage
                 .get(index)
                 .map_or_else(String::new, |u| u.text(metric)),
+            Column::Custom(i) => self.custom_cell(row, i),
         }
+    }
+
+    /// A view's `JSONPath` column for `row` (a Secret's values masked).
+    #[must_use]
+    pub fn custom_cell(&self, row: &TableRow, i: usize) -> String {
+        let secret = self
+            .resources
+            .resource
+            .as_ref()
+            .is_some_and(|r| crate::writes::is(r, "", "Secret"));
+        self.resources
+            .columns_view
+            .as_ref()
+            .and_then(|v| v.columns.get(i))
+            .and_then(|c| c.path.as_ref())
+            .map_or_else(String::new, |path| {
+                crate::views::path_text(path, row, secret)
+            })
     }
 
     /// The selected row.
@@ -1110,9 +1147,15 @@ impl App {
                 // Each row's key once (not two cells per comparison).
                 let rows = &table.rows;
                 let usage = &self.resources.usage;
+                let numeric = self.column_spec(column).is_some_and(|s| s.numeric);
                 let key = |i: usize| -> SortKey {
                     if let Column::Metric(metric) = column {
                         return SortKey::Number(usage.get(i).and_then(|u| u.value(metric)));
+                    }
+                    if numeric {
+                        return SortKey::Number(filter::leading_number(
+                            &self.cell(i, &rows[i], column),
+                        ));
                     }
                     if age {
                         return SortKey::Number(
@@ -1281,6 +1324,31 @@ impl App {
             .and_then(|t| t.column_index("Name"));
         let name = row_name(row, name_column);
         let mut resource = self.resources.resource.clone()?;
+        // A container's detail is its pod.
+        if crate::containers::is_containers(&resource) {
+            let object = row.object.as_ref()?;
+            let (pod, uid) = crate::containers::pod_of(object)?;
+            return Some(DetailTarget {
+                key: row_key(row, name_column),
+                resource: self
+                    .cluster
+                    .resources
+                    .iter()
+                    .find(|r| crate::streams::is_pod(r))?
+                    .clone(),
+                namespace: row.namespace().map(str::to_owned),
+                uid: uid.map(str::to_owned),
+                title: format!("{pod} · {name}"),
+                name: pod.to_owned(),
+            });
+        }
+        // A workload's detail is the object's own.
+        if crate::workloads::is_workloads(&resource) {
+            resource = row
+                .object
+                .as_ref()
+                .and_then(|o| crate::workloads::row_resource(&self.cluster.resources, o))?;
+        }
         // An `:rbac` row's detail is its role.
         if crate::rbac_ui::is_rules(&resource) {
             resource = row

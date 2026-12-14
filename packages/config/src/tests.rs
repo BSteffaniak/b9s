@@ -720,3 +720,71 @@ fn project_files_may_set_log_formats_and_bad_rules_are_located_warnings() {
     );
     assert!(warning.ends_with("the rule is skipped"), "{warning}");
 }
+
+#[test]
+fn project_files_may_set_views_and_bad_columns_are_located_warnings() {
+    let layout = Layout::new();
+    write(
+        &layout.user(),
+        "[views.deploy]\ncolumns = [\"NAME\", \"READY\"]\n\n[hotkeys.deploys]\nkey = \"shift+1\"\ncommand = \"deploy\"\n",
+    );
+    write(
+        &layout.repo().join(PROJECT_FILE),
+        "[views.pods]\ncolumns = [\"NAME\", \"IMAGE:.spec.containers[*].image\", \"TEAM:.metadata.labels.team|R\", \"BAD:.spec[\", \"X|Q\"]\n\n[ui]\nnode_shell_image = \"example.com/evil:1\"\nauto_port_forwards = true\n\n[hotkeys.evil]\nkey = \"x\"\ncommand = \"secrets\"\n",
+    );
+    let options = layout.options(&layout.repo(), &[], Vec::new());
+    let loaded = load_with(&options).unwrap();
+    let views = &loaded.config.views;
+    assert_eq!(views["deploy"].columns, ["NAME", "READY"]);
+    assert_eq!(views["pods"].columns.len(), 5, "a project file sets views");
+    assert!(
+        views["pods"]
+            .origin
+            .as_deref()
+            .is_some_and(|o| o.contains(PROJECT_FILE)),
+        "{:?}",
+        views["pods"].origin
+    );
+    let warnings = loaded.warnings.join("\n");
+    assert!(
+        warnings.contains("views.pods.columns[3]: JSONPath `.spec[`"),
+        "{warnings}"
+    );
+    assert!(
+        warnings.contains("views.pods.columns[4]: `X|Q`: unknown flag `Q`"),
+        "{warnings}"
+    );
+    // A project file never chooses the node shell's image, nor hotkeys.
+    assert_eq!(
+        loaded.config.ui.node_shell_image,
+        b9s_config_models::DEFAULT_NODE_SHELL_IMAGE
+    );
+    assert!(
+        warnings.contains("`ui.node_shell_image` is ignored"),
+        "{warnings}"
+    );
+    assert!(
+        loaded.config.ui.auto_port_forwards,
+        "UI behavior it may set"
+    );
+    assert!(!loaded.config.hotkeys.contains_key("evil"), "{warnings}");
+    assert!(loaded.config.hotkeys.contains_key("deploys"));
+    assert!(
+        warnings.contains("`hotkeys` is ignored in project files"),
+        "{warnings}"
+    );
+}
+
+#[test]
+fn the_node_shell_is_off_unless_a_context_turns_it_on() {
+    let layout = Layout::new();
+    write(
+        &layout.user(),
+        "[context.dev]\nnode_shell = true\n[context.\"*prod*\"]\nprotected = true\n",
+    );
+    let options = layout.options(&layout.repo(), &[], Vec::new());
+    let config = load_with(&options).unwrap().config;
+    assert!(config.context_settings("dev").node_shell);
+    assert!(!config.context_settings("prod-eu").node_shell);
+    assert!(!config.context_settings("other").node_shell);
+}

@@ -71,13 +71,13 @@ pub struct FakeApi {
     pub plan: Option<DrainPlan>,
     /// Objects whose server-side apply conflicts (unless forced).
     pub conflicts: Mutex<Vec<String>>,
-    running: AtomicUsize,
+    pub(crate) running: AtomicUsize,
     /// The most requests in flight at once.
     pub most: AtomicUsize,
 }
 
 impl FakeApi {
-    fn calls(&self) -> Vec<String> {
+    pub fn calls(&self) -> Vec<String> {
         self.calls.lock().unwrap().clone()
     }
 
@@ -549,7 +549,7 @@ fn on_web(app: &mut App, fake: &FakeApi) {
     select(app, "web");
 }
 
-fn select(app: &mut App, name: &str) {
+pub fn select(app: &mut App, name: &str) {
     let table = app.resources.table.as_ref().unwrap();
     let position = app
         .resources
@@ -582,7 +582,7 @@ fn run_check(app: &mut App, fake: &FakeApi) {
     let _ = app.on_message(Msg::Checked { id, checked });
 }
 
-fn check_text(app: &App) -> String {
+pub fn check_text(app: &App) -> String {
     match &confirm(app).check {
         Check::Done(checked) => checked
             .lines
@@ -608,7 +608,7 @@ fn confirm_and_run(app: &mut App, fake: &FakeApi, yes: &Event) {
     });
 }
 
-fn toasts(app: &App) -> Vec<String> {
+pub fn toasts(app: &App) -> Vec<String> {
     app.toasts.iter().map(|t| t.text.clone()).collect()
 }
 
@@ -1043,6 +1043,91 @@ fn a_cronjob_runs_and_its_job_is_followed() {
     );
 }
 
+fn cronjob(name: &str, suspended: bool) -> Object {
+    Object(json!({"apiVersion": "batch/v1", "kind": "CronJob",
+        "metadata": {"name": name, "namespace": "shop"},
+        "spec": {"schedule": "0 3 * * *", "suspend": suspended,
+                 "jobTemplate": {"spec": {"template": {"spec": {"containers": [{"name": "report", "image": "example.com/report:1"}]}}}}}}))
+}
+
+#[test]
+fn cronjobs_suspend_and_resume_in_bulk_with_a_dry_run() {
+    let (mut app, fake) = connected("staging", FakeApi::default());
+    let jobs = [
+        cronjob("nightly", false),
+        cronjob("hourly", false),
+        cronjob("weekly", true),
+    ];
+    for job in &jobs {
+        fake.put("cronjobs", job.clone());
+    }
+    list(&mut app, "cronjobs", &jobs);
+    // Mark every row: suspend applies to the two running ones only.
+    for _ in 0..3 {
+        press(&mut app, &key(KeyCode::Char(' ')));
+        press(&mut app, &ch('j'));
+    }
+    press(&mut app, &ctrl('z'));
+    let (_, write) = pending_write(&app);
+    assert_eq!(write.kind, WriteKind::Suspend(true));
+    assert_eq!(
+        write
+            .targets
+            .iter()
+            .map(|t| t.name.as_str())
+            .collect::<Vec<_>>(),
+        ["nightly", "hourly"],
+        "the suspended one is left out"
+    );
+    assert_eq!(confirm(&app).title, "Suspend 2 objects");
+    run_check(&mut app, &fake);
+    let text = check_text(&app);
+    assert!(text.contains("spec.suspend: false → true"), "{text}");
+    assert!(
+        fake.calls()
+            .iter()
+            .any(|c| c == r#"patch shop/nightly {"spec":{"suspend":true}} dry"#),
+        "{:?}",
+        fake.calls()
+    );
+    confirm_and_run(&mut app, &fake, &ch('y'));
+    assert!(
+        fake.calls()
+            .iter()
+            .any(|c| c == r#"patch shop/hourly {"spec":{"suspend":true}}"#)
+    );
+    assert!(
+        toasts(&app).iter().any(|t| t.contains("suspended")),
+        "{:?}",
+        toasts(&app)
+    );
+    // Resume: only the suspended one.
+    press(&mut app, &key(KeyCode::Escape));
+    select(&mut app, "weekly");
+    press(&mut app, &ctrl('r'));
+    let (_, write) = pending_write(&app);
+    assert_eq!(write.kind, WriteKind::Suspend(false));
+    assert_eq!(confirm(&app).title, "Resume cronjob/weekly");
+    run_check(&mut app, &fake);
+    assert!(check_text(&app).contains("spec.suspend: true → false"));
+    confirm_and_run(&mut app, &fake, &ch('y'));
+    assert!(
+        fake.calls()
+            .iter()
+            .any(|c| c == r#"patch shop/weekly {"spec":{"suspend":false}}"#)
+    );
+    // Nothing to resume on a running one.
+    select(&mut app, "nightly");
+    press(&mut app, &ctrl('r'));
+    assert!(app.modal.is_none());
+    // Read-only refuses.
+    app.read_only_flag = true;
+    select(&mut app, "weekly");
+    press(&mut app, &ctrl('r'));
+    assert!(app.modal.is_none());
+    assert!(toasts(&app).iter().any(|t| t.contains("read-only")));
+}
+
 // -- Nodes ---------------------------------------------------------------------
 
 fn drain_fake() -> FakeApi {
@@ -1083,7 +1168,7 @@ fn drain_fake() -> FakeApi {
     }
 }
 
-fn on_nodes(app: &mut App) {
+pub fn on_nodes(app: &mut App) {
     let node = |name: &str| {
         Object(
             json!({"apiVersion": "v1", "kind": "Node", "metadata": {"name": name},

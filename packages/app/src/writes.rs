@@ -580,6 +580,9 @@ pub enum WriteKind {
     },
     /// Run a `CronJob` now.
     Trigger,
+    /// Suspend (`true`) or resume a `CronJob` (a merge patch of
+    /// `spec.suspend`).
+    Suspend(bool),
     /// Cordon (`true`) or uncordon a node.
     Cordon(bool),
     /// Drain a node.
@@ -625,6 +628,8 @@ impl WriteKind {
                 annotations: true, ..
             } => "Annotate",
             Self::Trigger => "Run",
+            Self::Suspend(true) => "Suspend",
+            Self::Suspend(false) => "Resume",
             Self::Cordon(true) => "Cordon",
             Self::Cordon(false) => "Uncordon",
             Self::Drain(_) => "Drain",
@@ -652,6 +657,8 @@ impl WriteKind {
                 annotations: true, ..
             } => "annotated",
             Self::Trigger => "started",
+            Self::Suspend(true) => "suspended",
+            Self::Suspend(false) => "resumed",
             Self::Cordon(true) => "cordoned",
             Self::Cordon(false) => "uncordoned",
             Self::Drain(_) => "drained",
@@ -954,6 +961,33 @@ async fn check_one(
                 job.name()
             )));
         }
+        WriteKind::Suspend(on) => {
+            let before = whole(api, target)
+                .await
+                .ok()
+                .and_then(|o| o.pointer("/spec/suspend").and_then(Value::as_bool))
+                .unwrap_or(false);
+            let after = Object(
+                api.patch(r, ns, name, &PatchKind::Merge, &suspend_patch(*on), true)
+                    .await
+                    .map_err(e)?,
+            );
+            let stored = after
+                .pointer("/spec/suspend")
+                .and_then(Value::as_bool)
+                .unwrap_or(*on);
+            lines.push(PreviewLine::text(format!(
+                "spec.suspend: {before} → {stored}"
+            )));
+            lines.push(PreviewLine::new(
+                LineTone::Muted,
+                if *on {
+                    "no new Jobs start until it is resumed; running Jobs keep running"
+                } else {
+                    "Jobs start again on its schedule"
+                },
+            ));
+        }
         WriteKind::Cordon(on) => {
             let before = whole(api, target)
                 .await
@@ -1139,6 +1173,12 @@ pub fn drain_lines(plan: &DrainPlan, options: &DrainOptions) -> (Vec<PreviewLine
         )
     });
     (lines, blocked)
+}
+
+/// The merge patch that suspends (or resumes) a `CronJob`.
+#[must_use]
+pub fn suspend_patch(on: bool) -> Value {
+    json!({"spec": {"suspend": on}})
 }
 
 /// The merge patch for label or annotation changes.
@@ -1352,6 +1392,11 @@ pub(crate) async fn execute_one(api: &dyn KubeApi, kind: &WriteKind, target: &Ta
             }
             WriteKind::Cordon(on) => {
                 api.cordon(name, *on, false).await?;
+                done(kind.done().to_owned())
+            }
+            WriteKind::Suspend(on) => {
+                api.patch(r, ns, name, &PatchKind::Merge, &suspend_patch(*on), false)
+                    .await?;
                 done(kind.done().to_owned())
             }
             WriteKind::Drain(options) => {
@@ -1845,6 +1890,34 @@ pub async fn edit_file(
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Run `command` on `path` with the terminal lent to it (a pager), the
+/// TUI suspended meanwhile.
+///
+/// # Errors
+///
+/// Why the terminal could not be lent, or the command failed.
+pub async fn run_foreground(
+    terminal: Option<Arc<crate::program::TerminalControl>>,
+    command: String,
+    path: PathBuf,
+) -> Result<(), String> {
+    let suspended = match &terminal {
+        Some(terminal) => terminal.suspend().await.map_err(|e| e.to_string()),
+        None => Ok(()),
+    };
+    let ran = match suspended {
+        Ok(()) => switchy_async::task::spawn_blocking(move || run_editor(&command, &path))
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|r| r),
+        Err(e) => Err(e),
+    };
+    if let Some(terminal) = &terminal {
+        terminal.resume().map_err(|e| e.to_string())?;
+    }
+    ran
 }
 
 /// Remove an edit's file (it may hold the object; nothing else needs it).

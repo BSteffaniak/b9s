@@ -276,7 +276,9 @@ impl App {
             pane.pop_next = false;
         }
         let update = self.set_detail_tab(crate::state::DetailTab::Shell);
-        // A running session of this kind in the pod: show it.
+        // A running session of this kind in the pod (in the container,
+        // from a container row): show it.
+        let container = crate::containers::narrowed(target.object.as_ref());
         let running = self.shell.as_ref().and_then(|pane| {
             pane.sessions.iter().find(|s| {
                 !s.popped
@@ -284,6 +286,7 @@ impl App {
                     && s.plan.kind == kind
                     && s.plan.namespace == target.namespace
                     && s.plan.pod == target.name
+                    && container.is_none_or(|c| s.plan.container.as_deref() == Some(c))
             })
         });
         if let Some(id) = running.map(|s| s.id) {
@@ -426,11 +429,13 @@ impl App {
                 session.terminal.finish(TerminalStatus::Exited(code));
                 session.state = SessionState::Exited { code, message };
                 session.io = None;
+                return self.node_shell_session_done(id).merge(Update::redraw());
             }
             ShellEvent::Failed(error) => {
                 session.terminal.finish(TerminalStatus::Exited(None));
                 session.state = SessionState::Failed(error);
                 session.io = None;
+                return self.node_shell_session_done(id).merge(Update::redraw());
             }
         }
         Update::redraw()
@@ -535,6 +540,15 @@ impl App {
             Action::ShellNextSession => step(1),
             Action::ShellPreviousSession => step(list.len().saturating_sub(1)),
             Action::ShellReconnect => {
+                // A node shell starts over: a new pod, asked again.
+                let id = pane.sessions[index].id;
+                if let Some(node) = self.node_of_session(id).map(str::to_owned) {
+                    let close = self.close_session(index);
+                    return close.merge(self.open_node_shell(&node));
+                }
+                let Some(pane) = self.shell.as_mut() else {
+                    return Update::none();
+                };
                 let plan = pane.sessions[index].plan.clone();
                 let close = self.close_session(index);
                 if let Some(pane) = self.shell.as_mut() {
@@ -611,7 +625,9 @@ impl App {
         if self.focus == Focus::Shell && self.popped_sessions().is_empty() {
             self.focus = Focus::List;
         }
-        Update::redraw().cancel_subscription(crate::streams::shell_key(session.id))
+        self.node_shell_session_done(session.id)
+            .merge(Update::redraw())
+            .cancel_subscription(crate::streams::shell_key(session.id))
     }
 
     /// End the popped-out sessions (their pane closed).

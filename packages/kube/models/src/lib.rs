@@ -13,10 +13,12 @@
 //! * [`time`]: RFC 3339 timestamps and kubectl-style ages
 //! * [`metrics`]: `metrics.k8s.io` pod and node usage
 //! * [`base64`]: the standard alphabet, as kubeconfigs and Secrets embed it
+//! * [`jsonpath`]: the `JSONPath` subset custom columns read
 //! * [`helm`]: Helm 3 releases from Helm's storage objects (metadata, decoding, encoding)
 
 pub mod base64;
 pub mod helm;
+pub mod jsonpath;
 pub mod metrics;
 pub mod object;
 pub mod quantity;

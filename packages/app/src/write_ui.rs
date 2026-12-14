@@ -160,6 +160,17 @@ pub fn applies(action: Action, target: &Target) -> bool {
         Action::SetImage => writes::has_containers(r),
         Action::Label | Action::Annotate => writes::patchable(r),
         Action::TriggerCronJob => target.is("batch", "CronJob"),
+        // Each to the CronJobs it changes (unknown state: either).
+        Action::SuspendCronJob | Action::ResumeCronJob => {
+            let suspended = target
+                .object
+                .as_ref()
+                .and_then(|o| o.pointer("/spec/suspend"))
+                .map(|v| v.as_bool() == Some(true));
+            target.is("batch", "CronJob")
+                && writes::patchable(r)
+                && suspended.is_none_or(|s| s == (action == Action::ResumeCronJob))
+        }
         Action::Cordon | Action::Uncordon | Action::Drain => {
             target.is("", "Node") && writes::patchable(r)
         }
@@ -175,7 +186,7 @@ const fn works_on(action: Action) -> &'static str {
         Action::RolloutRestart => "Deployments, StatefulSets and DaemonSets",
         Action::Edit => "one object (not a Secret) at a time",
         Action::SetImage => "pods, workloads, Jobs and CronJobs",
-        Action::TriggerCronJob => "CronJobs",
+        Action::TriggerCronJob | Action::SuspendCronJob | Action::ResumeCronJob => "CronJobs",
         Action::Cordon | Action::Uncordon | Action::Drain => "Nodes",
         Action::Evict => "Pods",
         _ => "what the server allows",
@@ -256,9 +267,17 @@ impl App {
                 .as_ref()
                 .map(|c| c.default_namespace().to_owned())
         });
+        let workloads = crate::workloads::is_workloads(&resource);
         self.selected_objects()
             .into_iter()
             .map(|row| {
+                // A workload row is its object's own kind.
+                let resource = row
+                    .object
+                    .as_ref()
+                    .filter(|_| workloads)
+                    .and_then(|o| crate::workloads::row_resource(&self.cluster.resources, o))
+                    .unwrap_or_else(|| resource.clone());
                 let namespace = if resource.namespaced {
                     row.namespace()
                         .map(str::to_owned)
@@ -267,7 +286,7 @@ impl App {
                     None
                 };
                 with_detail(Target {
-                    resource: resource.clone(),
+                    resource,
                     namespace,
                     name: crate::browse::row_name(row, name_column),
                     object: row.object.clone(),
@@ -340,6 +359,8 @@ impl App {
             Action::Label => self.prompt_meta(targets, false),
             Action::Annotate => self.prompt_meta(targets, true),
             Action::TriggerCronJob => self.request_write(WriteKind::Trigger, targets),
+            Action::SuspendCronJob => self.request_write(WriteKind::Suspend(true), targets),
+            Action::ResumeCronJob => self.request_write(WriteKind::Suspend(false), targets),
             Action::Cordon => self.request_write(WriteKind::Cordon(true), targets),
             Action::Uncordon => self.request_write(WriteKind::Cordon(false), targets),
             Action::Drain => self.request_write(WriteKind::Drain(DrainOptions::default()), targets),

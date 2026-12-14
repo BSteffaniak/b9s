@@ -96,6 +96,18 @@ impl App {
     /// Where this context is now.
     #[must_use]
     pub fn session(&self) -> Session {
+        // In a pod's containers: the table they came from, at the pod.
+        if let Some(of) = &self.resources.containers {
+            return Session {
+                tab: Some(self.tab),
+                namespace: self.namespace.clone(),
+                resources_filter: of.filter.clone(),
+                events_filter: self.events.list.filter.value().to_owned(),
+                kind: Some(of.kind.clone()),
+                selected: Some(of.pod.clone()),
+                detail: Some(self.resources.detail.tab),
+            };
+        }
         Session {
             tab: Some(self.tab),
             namespace: self.namespace.clone(),

@@ -55,6 +55,11 @@ impl App {
                 scopes.extend([Scope::ConfirmOptions, Scope::Input]);
             }
             Some(Modal::Confirm(_)) => scopes.extend([Scope::Confirm, Scope::ConfirmOptions]),
+            Some(Modal::Choice(choice))
+                if matches!(choice.purpose, crate::logs::ChoicePurpose::SavedFiles(_)) =>
+            {
+                scopes.extend([Scope::Files, Scope::ListMenu, Scope::Menu]);
+            }
             Some(Modal::Choice(_)) => scopes.extend([Scope::ListMenu, Scope::Menu]),
             Some(Modal::Forward(_)) => scopes.extend([Scope::Dialog, Scope::Menu, Scope::Input]),
             Some(Modal::Prompt { .. }) => scopes.push(Scope::Input),
@@ -303,6 +308,7 @@ impl App {
             | Action::HelmUninstall
             | Action::HelmRollback => self.helm_action(action),
             Action::User(_) => self.run_user_command(action),
+            Action::Hotkey(_) => self.run_hotkey(action),
             Action::Palette => self.open_palette(),
             Action::Help => {
                 // Open at what is on screen.
@@ -382,9 +388,20 @@ impl App {
             Action::MarkRange => self.mark_range_cursor(),
             Action::ShowMarked => self.toggle_only_marked(),
             Action::Logs => self.open_logs(),
-            Action::Shell => self.open_session(crate::streams::SessionKind::Exec),
+            // A Node's shell is the node shell.
+            Action::Shell => match self.selected_k8s_node() {
+                Some(node) => self.open_node_shell(&node),
+                None => self.open_session(crate::streams::SessionKind::Exec),
+            },
             Action::Attach => self.open_session(crate::streams::SessionKind::Attach),
             Action::PortForward => self.open_forward(),
+            Action::UsedBy => self.used_by(),
+            Action::SaveTable => self.save_table(),
+            Action::SavedFiles => self.open_saved_files(),
+            Action::SavedFileView
+            | Action::SavedFileOpen
+            | Action::SavedFileDelete
+            | Action::SavedFileCopyPath => self.saved_file_action(action),
             Action::Delete
             | Action::Kill
             | Action::Edit
@@ -394,6 +411,8 @@ impl App {
             | Action::Label
             | Action::Annotate
             | Action::TriggerCronJob
+            | Action::SuspendCronJob
+            | Action::ResumeCronJob
             | Action::Cordon
             | Action::Uncordon
             | Action::Drain
@@ -642,6 +661,15 @@ impl App {
                     self.set_namespace(ns).merge(Update::redraw())
                 })
             }
+            // A pod drills into its containers; anything else (a
+            // container too) opens its detail.
+            (Screen::Resources, Focus::List) if self.selected_pod().is_some() => {
+                self.open_containers()
+            }
+            // A workload jumps to its own kind.
+            (Screen::Resources, Focus::List) if self.in_workloads() && !self.graph_active() => {
+                self.open_workload()
+            }
             (Screen::Resources, Focus::List) => self.show_detail(self.detail_tab()),
             (Screen::Events, Focus::List) => {
                 self.focus = Focus::Detail;
@@ -672,6 +700,14 @@ impl App {
         if !self.list().filter.is_empty() {
             self.list_mut().filter.clear();
             return self.after_field_change();
+        }
+        // Out of a pod's containers, back to the table it came from.
+        if self.tab == Screen::Resources && self.in_containers() {
+            return if self.back.last() == Some(&Target::Screen(Screen::Resources)) {
+                self.go_back()
+            } else {
+                self.open_target(Target::Screen(Screen::Resources))
+            };
         }
         Update::none()
     }

@@ -150,6 +150,9 @@ pub struct MetricsState {
     pub availability: Availability,
     /// Pod usage by `(namespace, name)` (`None`: not sampled).
     pub pods: Option<BTreeMap<(String, String), Usage>>,
+    /// Container usage by `(namespace, pod, container)` (sampled with the
+    /// pods).
+    pub containers: BTreeMap<(String, String, String), Usage>,
     /// Node usage by name (`None`: not sampled).
     pub nodes: Option<BTreeMap<String, Usage>>,
     /// Each node's last samples, oldest first.
@@ -170,6 +173,17 @@ impl MetricsState {
         if update.asked_pods {
             match update.pods {
                 Ok(Some(pods)) => {
+                    self.containers = pods
+                        .iter()
+                        .flat_map(|p| {
+                            p.containers.iter().map(|c| {
+                                (
+                                    (p.namespace.clone(), p.name.clone(), c.name.clone()),
+                                    Usage::of(c.cpu, c.memory),
+                                )
+                            })
+                        })
+                        .collect();
                     self.pods = Some(
                         pods.iter()
                             .map(|p| {
@@ -412,6 +426,14 @@ pub fn pod_resources(pod: &Object) -> (Usage, Usage) {
     (requests, limits)
 }
 
+/// One container's requests and limits (its `spec`).
+#[must_use]
+pub fn container_resources(container: &Value) -> (Usage, Usage) {
+    pod_resources(&Object(
+        serde_json::json!({"spec": {"containers": [container]}}),
+    ))
+}
+
 /// A node's allocatable CPU and memory.
 #[must_use]
 pub fn node_allocatable(node: &Object) -> Usage {
@@ -426,7 +448,7 @@ pub fn node_allocatable(node: &Object) -> Usage {
 #[must_use]
 pub fn columns_for(group: &str, kind: &str) -> &'static [Metric] {
     match (group, kind) {
-        ("", "Pod") => &Metric::PODS,
+        ("", "Pod") | (crate::containers::GROUP, crate::containers::KIND) => &Metric::PODS,
         ("", "Node") => &Metric::NODES,
         _ => &[],
     }
@@ -440,6 +462,20 @@ pub fn row_usage(rows: &[TableRow], kind: &str, metrics: &MetricsState) -> Vec<R
             let Some(object) = row.object.as_ref() else {
                 return RowUsage::default();
             };
+            if kind == crate::containers::KIND {
+                let spec = object.pointer("/spec").cloned().unwrap_or_default();
+                let (requests, limits) = container_resources(&spec);
+                let key = (
+                    object.namespace().unwrap_or_default().to_owned(),
+                    object.str_at("/pod/name").unwrap_or_default().to_owned(),
+                    object.name().to_owned(),
+                );
+                return RowUsage {
+                    used: metrics.containers.get(&key).copied(),
+                    requests,
+                    limits,
+                };
+            }
             if kind == "Node" {
                 RowUsage {
                     used: metrics

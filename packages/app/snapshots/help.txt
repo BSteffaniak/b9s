@@ -12,7 +12,7 @@
 │           │  S            Mark the rows from the anchor to here                                          │           │
 │           │  O            Show only the marked rows (again: every row)                                   │           │
 │           │  l            Show the logs (a pod, a workload's pods, or the marked ones)                   │           │
-│           │  s            Open a shell in the pod (kubectl exec -it)                                     │           │
+│           │  s            Open a shell in the pod (kubectl exec -it), or on a Node (node shell)          │           │
 │           │  a            Attach to the pod's main process (kubectl attach -it)                          │           │
 │           │  f            Forward a local port to the pod, service or workload                           │           │
 │      Nothi│  ^D  delete   Delete the resource (or the marked ones)                                       │           │
@@ -23,14 +23,14 @@
 │           │  i            Set a container's image (kubectl set image)                                    │           │
 │           │  alt+l        Add or remove labels (key=value, key-)                                         │           │
 │           │  alt+a        Add or remove annotations (key=value, key-)                                    │           │
+│           │  ^Z           Suspend the `CronJob` (no new runs until resumed)                              │           │
+│           │  ^R           Resume the suspended `CronJob`                                                 │           │
 │           │  t            Run the `CronJob` now (kubectl create job --from=cronjob)                      │           │
 │           │  c            Cordon the node (unschedulable)                                                │           │
 │           │  u            Uncordon the node (schedulable again)                                          │           │
 │           │  alt+d        Drain the node: cordon it and evict its pods                                   │           │
 │           │  alt+e        Evict the pod (its disruption budgets allowing)                                │           │
-│           │  x            Show the Secret's values for 60 s (this Secret only)                           │           │
-│           │  alt+h        Show the Helm release's revisions                                              │           │
-│           │   j  scroll   ^D  page   q  close                                                     87/263 │           │
+│           │   j  scroll   ^D  page   q  close                                                     88/274 │           │
 ╰───────────╰──────────────────────────────────────────────────────────────────────────────────────────────╯───────────╯
  staging · shop                                                                                             theme vault
 

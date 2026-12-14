@@ -183,6 +183,66 @@ fn a_write_is_previewed_confirmed_and_reported_back() {
 }
 
 #[test]
+fn the_assistant_suspends_and_resumes_cronjobs_through_the_confirmation() {
+    let (mut app, fake) = staging();
+    let nightly = serde_json::from_value::<b9s_kube::models::Object>(json!({
+        "apiVersion": "batch/v1", "kind": "CronJob",
+        "metadata": {"name": "nightly", "namespace": "shop"},
+        "spec": {"schedule": "0 3 * * *", "suspend": false}
+    }))
+    .unwrap();
+    fake.put("cronjobs", nightly);
+    let suspend = |suspend: bool, kind: &str, name: &str| Asked::SuspendCronJob {
+        objects: vec![ObjectRef {
+            kind: kind.to_owned(),
+            namespace: Some("shop".to_owned()),
+            name: name.to_owned(),
+        }],
+        suspend,
+    };
+    let mut answer = request(&mut app, suspend(true, "cj", "nightly"), true);
+    let open = confirm(&app);
+    assert_eq!(open.title, "Suspend cronjob/nightly");
+    assert_eq!(open.replies.len(), 1, "always asks");
+    dry_run(&mut app, &fake);
+    let Some(Modal::Confirm(open)) = app.modal.take() else {
+        panic!("no confirmation");
+    };
+    let open = *open;
+    let crate::actions::AppAction::Write(write) = open.action else {
+        panic!("not a write");
+    };
+    let outcomes = block_on(crate::writes::execute(fake.as_ref(), &write));
+    let _ = app.on_message(Msg::Written {
+        write: Box::new(write),
+        outcomes,
+        replies: open.replies,
+    });
+    assert_eq!(
+        answer.try_recv().expect("answered").expect("ok")["ok"],
+        true
+    );
+    assert!(
+        fake.calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c == r#"patch shop/nightly {"spec":{"suspend":true}}"#),
+        "{:?}",
+        fake.calls.lock().unwrap()
+    );
+    // Not a CronJob: refused before anything opens.
+    let mut refused = request(&mut app, suspend(false, "deploy", "web"), true);
+    let error = refused.try_recv().expect("answered").unwrap_err();
+    assert!(error.contains("not a CronJob"), "{error}");
+    assert!(app.modal.is_none());
+    // Read access refuses it like every write.
+    app.context.assistant = Some(AssistantAccess::Read);
+    let refused = ask(&mut app, HostQuery::Act(suspend(false, "cj", "nightly"))).expect("answered");
+    assert!(refused.unwrap_err().contains("assistant = \"read\""));
+}
+
+#[test]
 fn declining_tells_the_assistant_and_writes_nothing() {
     let (mut app, fake) = staging();
     let mut answer = request(&mut app, restart("web"), true);

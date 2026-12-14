@@ -56,6 +56,14 @@ pub fn run() -> ExitCode {
 }
 
 async fn main(cli: Cli) -> Result<()> {
+    // kubectl's --kubeconfig, --cluster and --user, for everything that
+    // reads the kubeconfig (the TUI, the commands, the assistant, your
+    // commands' KUBECONFIG).
+    b9s_kube::kubeconfig::set_overrides(b9s_kube::kubeconfig::Overrides {
+        kubeconfig: cli.kubeconfig.clone(),
+        cluster: cli.cluster.clone(),
+        user: cli.user.clone(),
+    });
     if matches!(cli.command, Some(Command::Version)) {
         println!("b9s {}", env!("CARGO_PKG_VERSION"));
         return Ok(());

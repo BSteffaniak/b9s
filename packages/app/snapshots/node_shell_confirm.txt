@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
+─━━━━━━━━━━━╭  Open a shell on node node-1  ───────────────────────────────────────────────────────────────╮────────────
+╭ ▦ Namespac│ context: staging                                                                             │▐──────────╮
+│   all name│ Creates a PRIVILEGED pod on node node-1                                                      │▐          │
+│   default │ hostPID, hostNetwork, hostIPC, privileged: nsenter -t 1 into the node as root                │▐          │
+│   kube-sys│ pod: default/b9s-node-shell-node-1-eb6c1                                                     │▐          │
+│   payments│ image: busybox:1.36                                                                          │▐          │
+│ ● shop    │ Anything typed runs on the node as root.                                                     │▐          │
+│           │ The pod is deleted when the shell ends or closes, and when b9s exits.                        │▐          │
+│           │ Leftovers: kubectl get pods -A -l b9s.dev/node-shell=true                                    │▐          │
+│           │ The server's dry run:                                                                        │▐          │
+│           │   apiVersion: v1                                                                             │▐          │
+│           │   kind: Pod                                                                                  │▐          │
+│           │   metadata:                                                                                  │▐          │
+│           │     name: b9s-node-shell-node-1-eb6c1                                                        │▐          │
+│           │     namespace: default                                                                       │▐          │
+│           │     annotations:                                                                             │▐          │
+│           │       b9s.dev/node: node-1                                                                   │▐          │
+│           │     labels:                                                                                  │▐          │
+│           │       app.kubernetes.io/managed-by: b9s                                                      │▐          │
+│           │       b9s.dev/node-shell: "true"                                                             │▐          │
+│           │   spec:                                                                                      │▐          │
+│           │     containers:                                                                              │▐          │
+│           │     - command:                                                                               │▐          │
+│           │       - nsenter                                                                              │▐          │
+│           │       - -t                                                                                   │▐          │
+│           │       - "1"                                                                                  │▐          │
+│           │       - -m                                                                                   │▐          │
+│           │       - -u                                                                                   │▐          │
+│           │                                                                                              │▐          │
+│           │  y  confirm   n  cancel                                                         1–27 of 47   │▐          │
+│           ╰──────────────────────────────────────────────────────────────────────────────────────────────╯▐          │
+╰────────────▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀──────────╯
+ staging · shop                                                                                             theme vault
+

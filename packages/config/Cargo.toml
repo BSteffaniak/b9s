@@ -12,6 +12,7 @@ version.workspace    = true
 
 [dependencies]
 b9s_config_models       = { workspace = true }
+b9s_kube_models         = { workspace = true }
 b9s_logs                = { workspace = true }
 bmux_config_composition = { workspace = true }
 serde                   = { workspace = true }
@@ -25,6 +26,7 @@ default = []
 
 fail-on-warnings = [
     "b9s_config_models/fail-on-warnings",
+    "b9s_kube_models/fail-on-warnings",
     "b9s_logs/fail-on-warnings",
     "bmux_config_composition/fail-on-warnings",
 ]

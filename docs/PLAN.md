@@ -24,7 +24,10 @@ Not in scope: k9s's benchmark (`hey`) and popeye; building kustomizations
 ## Reaching the cluster
 
 **kubeconfig.** `$KUBECONFIG` (a list, merged with kubectl's rules) or
-`~/.kube/config`. Contexts, clusters and users as kubectl reads them, file
+`~/.kube/config`; `--kubeconfig`, `--cluster` and `--user` override them as
+kubectl's flags do (`b9s_kube::kubeconfig::Overrides`, set once per
+process, so the TUI, the commands, the assistant and your commands'
+`KUBECONFIG` all see them). Contexts, clusters and users as kubectl reads them, file
 paths relative to the file that names them.
 
 **Auth.** Bearer tokens and token files, client certificates, the exec
@@ -95,10 +98,13 @@ on macOS too, or `$B9S_CONFIG`), `config.d/*.toml`, `filters.toml`, project
 `$B9S_CONFIG_TOML` (any key from the environment), and `--config`. Per
 context: `protected`, `read_only`, default namespace, and `extends` naming
 `[profiles.<name>]` (inheritance, cycles and depth by the library's
-`resolve_profile_cached`); `[context."*prod*"]` patterns apply before exact
+`resolve_profile_cached`), and `node_shell` (off unless set: k9s's feature
+gate for the node shell); `[context."*prod*"]` patterns apply before exact
 names and can only add guards. Plus aliases, `[keys]`, `[ui]` and declared
 filters, and `[assistant]` with each context's `assistant` access level
-(neither from project files). Values keep their origin (file, environment, profile) for
+(neither from project files), `[views."<kind>"]` custom columns (project
+files may set them), and `[hotkeys]` (not from project files; neither are
+`[ui] node_shell_image` and `node_shell_namespace`). Values keep their origin (file, environment, profile) for
 `b9s config show --origins` and located errors. State is in the `AppDirs`
 state dir (`~/.local/state/b9s`).
 
@@ -299,4 +305,15 @@ pane, as shells have) is later.
    `libsqlite3-sys`, `zip` 8.6; ignored in `deny.toml` with reasons): pick
    the plugins explicitly, and drop each ignore once Bcode and sshenv move
    past it.
+8e. ✓ Parity 2: a pod's containers (`enter` on a pod, a drill-down in
+   history: init, sidecar, regular and ephemeral containers with state,
+   probes, ports, resources and per-container metrics; `l`/`s`/`a`/`f` on
+   the row's container), CronJob suspend and resume (writes and assistant
+   tools), custom columns (`[views]`, an in-house `JSONPath` subset in
+   `b9s_kube_models::jsonpath`), the node shell (a privileged pod behind a
+   per-context gate, previewed with a dry-run create, deleted after),
+   `:workloads`, used by (`U`, `b9s_graph::used_by`, the assistant's
+   `used_by`), saving tables as CSV and the saved files panel (`:dumps`),
+   `--kubeconfig`/`--cluster`/`--user`, hotkeys, and port-forwards from
+   `k9scli.io/auto-port-forwards` annotations.
 9. Later: Helm hooks on rollback and uninstall; kustomize.

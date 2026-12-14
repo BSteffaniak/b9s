@@ -12,11 +12,13 @@
 pub mod commands;
 pub mod filters;
 pub mod logs;
+pub mod views;
 
 pub use commands::{CommandMode, ProtectedPolicy, UserCommand};
 pub use filters::{DeclaredFilters, FilterScreen, SavedFilter};
 pub use logs::{LogFormatKind, LogFormatRule, LogsConfig, WrapMode};
 use std::collections::BTreeMap;
+pub use views::{ColumnSpec, ViewSettings};
 
 use serde::{Deserialize, Serialize};
 
@@ -66,6 +68,32 @@ pub struct Config {
     /// The docked assistant (`[assistant]`): which Bcode, notes for the
     /// model, Bcode's own tools beside b9s's. Not read from project files.
     pub assistant: AssistantConfig,
+    /// Custom table columns per kind (`[views."<kind>"]`, the kind by name,
+    /// short name or `plural.group`, matched through discovery like
+    /// aliases). See [`ViewSettings`].
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub views: BTreeMap<String, ViewSettings>,
+    /// Keys that jump to a kind or run a palette command
+    /// (`[hotkeys.<name>] key = "shift+1", command = "deploy"`). Not read
+    /// from project files.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub hotkeys: BTreeMap<String, Hotkey>,
+}
+
+/// A key that jumps somewhere (`[hotkeys.<name>]`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Hotkey {
+    /// The key (`shift+1`, `alt+p`, `ctrl+w d`), bound in the global scope.
+    pub key: String,
+    /// What it runs, as typed after `:` in the palette: a kind (`deploy`),
+    /// optionally with a namespace and a filter (`po -n shop name:web*`,
+    /// `-A` for every namespace), or a palette command by name
+    /// (`overview`, `dumps`).
+    pub command: String,
+    /// What help and the palette say (else the command).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub description: String,
 }
 
 impl Config {
@@ -99,6 +127,7 @@ impl Config {
             if settings.namespace.is_some() {
                 out.namespace.clone_from(&settings.namespace);
             }
+            out.node_shell |= settings.node_shell;
             for parent in &settings.extends {
                 if !out.extends.contains(parent) {
                     out.extends.push(parent.clone());
@@ -173,6 +202,10 @@ pub struct ContextSettings {
     /// [`ContextSettings::assistant_access`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub assistant: Option<AssistantAccess>,
+    /// Allow the node shell (a privileged pod on the node, k9s's
+    /// `nodeShell` feature gate). Off by default.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub node_shell: bool,
 }
 
 impl ContextSettings {
@@ -351,7 +384,20 @@ pub struct UiConfig {
     pub mem_warn: u8,
     /// Samples the overview's sparklines keep (one every `metrics_secs`).
     pub metrics_history: usize,
+    /// The node shell's image (it runs `nsenter` into the node's
+    /// namespaces). Not read from project files.
+    pub node_shell_image: String,
+    /// The namespace the node shell's pod runs in. Not read from project
+    /// files.
+    pub node_shell_namespace: String,
+    /// `f` on a pod or service whose annotations declare port-forwards
+    /// (`k9scli.io/auto-port-forwards`, `b9s.io/port-forwards`) starts them
+    /// at once instead of opening the dialog prefilled.
+    pub auto_port_forwards: bool,
 }
+
+/// The default [`UiConfig::node_shell_image`].
+pub const DEFAULT_NODE_SHELL_IMAGE: &str = "busybox:1.36";
 
 /// The default [`UiConfig::log_lines`].
 pub const DEFAULT_LOG_LINES: usize = 50_000;
@@ -381,6 +427,9 @@ impl Default for UiConfig {
             cpu_warn: 70,
             mem_warn: 90,
             metrics_history: 60,
+            node_shell_image: DEFAULT_NODE_SHELL_IMAGE.to_owned(),
+            node_shell_namespace: "default".to_owned(),
+            auto_port_forwards: false,
         }
     }
 }
