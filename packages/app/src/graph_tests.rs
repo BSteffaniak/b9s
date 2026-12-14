@@ -478,6 +478,40 @@ fn a_new_graph_keeps_the_selection_where_it_was() {
     assert_eq!(view.selected.as_ref(), Some(&web));
 }
 
+#[test]
+fn a_live_relayout_without_a_selection_keeps_the_camera() {
+    let mut app = graph_app();
+    app.resources.graph.selected = None;
+    let web = shop("apps", "Deployment", "web");
+    let (x, y) = node_cell(&mut app, &web, 1.3);
+    let before = app.resources.graph.plane.camera();
+    // The cluster changes shape on its own (a new app): no framing, the
+    // zoom stays and what was in the middle stays there.
+    let mut objects = fixtures::objects::shop();
+    objects.push(fixtures::objects::object(
+        "apps/v1",
+        "Deployment",
+        Some("shop"),
+        "audit",
+        &[("app.kubernetes.io/name", "audit")],
+        None,
+        serde_json::json!({"spec": {"replicas": 1}, "status": {"replicas": 1, "readyReplicas": 1}}),
+    ));
+    fixtures::feed(
+        &mut app,
+        Feed::Graph,
+        Snapshot::Graph(GraphSnapshot::of(fixtures::as_listed(objects))),
+    );
+    let _ = screen(&mut app, W, H);
+    let view = &app.resources.graph;
+    assert!(view.selected.is_none());
+    assert!((view.plane.camera().zoom - before.zoom).abs() < 1e-9);
+    let pos = view.position(&web).unwrap();
+    let (wx, wy) = view.layout.as_ref().unwrap().center(pos);
+    let (sx, sy) = view.plane.to_screen(wx, wy);
+    assert!((sx - f64::from(x)).abs() < 1.5 && (sy - f64::from(y)).abs() < 1.5);
+}
+
 /// Draw the shop's graph with the camera at `zoom` over `key` (the middle
 /// of the graph when `None`).
 pub fn shop_frame(app: &mut App, key: Option<&NodeKey>, zoom: f64, w: u16, h: u16) -> String {

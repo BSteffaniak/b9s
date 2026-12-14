@@ -1,36 +1,36 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 4 · N ago  ──────╮╭ ≡ web-7d9f-abcde ─────────────────────────────┤ ▾ ⤢ × ├╮
-│   all namespaces       ││ NAME               STATUS        ││ d Describe  Y YAML  E Events  l Logs  s Shell          │
-│   default              ││ api-5c4b-xyz12     Pending       ││                                                        │
-│   kube-system          ││ web-7d9f-abcde     Running       ││                                                        │
-│   payments             ││ web-7d9f-fghij     CrashLoopBa…  ││  ❯ No shell in web-7d9f-abcde                          │
-│ ● shop                 ││ worker-6b8c-klmno  Completed     ││                                                        │
-│                        ││                                  ││  s opens a shell in the pod, a attaches to its main    │
-│                        ││                                  ││  process                                               │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││   s  shell   a  attach                                 │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-╰────────────────────────╯╰──────────────────────────────────╯╰────────────────────────────────────────────────────────╯
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 4 · N ago  ──────────────────────╮╭ ≡ web-7d9f-abcde ─────────────┤ ▾ ⤢ × ├╮
+│   all namespaces       ││ NAME               READY  STATUS                 ││  Describe  YAML  Events  Logs  Shell   │
+│   default              ││ api-5c4b-xyz12     0/1    Pending                ││                                        │
+│   kube-system          ││ web-7d9f-abcde     1/1    Running                ││                                        │
+│   payments             ││ web-7d9f-fghij     0/1    CrashLoopBackOff       ││  ❯ No shell in web-7d9f-abcde          │
+│ ● shop                 ││ worker-6b8c-klmno  0/1    Completed              ││                                        │
+│                        ││                                                  ││  s opens a shell in the pod, a         │
+│                        ││                                                  ││  attaches to its main process          │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││   s  shell   a  attach                 │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
  staging · shop                                                                                             theme vault
   esc  back   d  describe   Y  yaml   E  events   ^W o  maximize   ?  help

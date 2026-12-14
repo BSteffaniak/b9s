@@ -22,7 +22,8 @@ use crate::state::{App, DetailTab, Focus, Launch, Modal, Screen};
 use crate::streams::{ForwardHandle, LogEvent, PodInfo, SessionKind, ShellEvent, ShellIo, Started};
 use crate::tests::{app, ch, ctrl, key, launch, screen};
 
-pub const W: u16 = 120;
+// Wide enough that the detail (its default share) fits a stream's status line.
+pub const W: u16 = 160;
 pub const H: u16 = 36;
 
 fn press(app: &mut App, event: &Event) {

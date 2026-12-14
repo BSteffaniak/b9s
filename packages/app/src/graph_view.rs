@@ -399,11 +399,13 @@ impl GraphView {
                 )
             })
             .collect();
+        // Only a first layout frames by itself; a new layout of the same
+        // view keeps the camera (the caller anchors it, or asks to frame).
+        self.needs_framing |= self.layout.is_none();
         self.layout = Some(layout);
         self.shown = Some(graph);
         self.input.reset();
         self.expanded.clear();
-        self.needs_framing = true;
     }
 
     /// The layout position of an object (its folded cluster's when folded).

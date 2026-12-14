@@ -1,36 +1,36 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ ▦ Namespaces · 4 ──────╮╭ ◇ deployments · shop · 1 · 0s… ──╮╭ ≡ web · following · 2 pods · tail 1000 ───────┤ ▾ ⤢ × ├╮
-│   all namespaces       ││ NAME    READY  UP-TO-DATE  AGE   ││ d Describe  Y YAML  E Events  l Logs                   │
-│   default              ││ web     2/2    2           3d    ││                                                        │
-│   kube-system          ││                                  ││ web-7d9f-abcde listening on :8080                      │
-│   payments             ││                                  ││ web-7d9f-fghij listening on :8080                      │
-│ ● shop                 ││                                  ││ web-7d9f-abcde GET /api/cart 200 12ms                  │
-│                        ││                                  ││ web-7d9f-fghij GET /api/cart 500 timeout               │
-│                        ││                                  ││ web-7d9f-abcde WARN slow query 812ms                   │
-│                        ││                                  ││ web-7d9f-fghij GET /health 200                         │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││                                                        │
-│                        ││                                  ││  / cart  2 matches                     6 lines · wrap  │
-╰────────────────────────╯╰──────────────────────────────────╯╰────────────────────────────────────────────────────────╯
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ deployments · shop · 1 · N ago  ───────────────╮╭ ≡ web · following · 2 pods · t┤ ▾ ⤢ × ├╮
+│   all namespaces       ││ NAME    READY    UP-TO-DATE  AVAILABLE    AGE    ││ d Describe  Y YAML  E Events  l Logs   │
+│   default              ││ web     2/2      2           2            3d     ││                                        │
+│   kube-system          ││                                                  ││ web-7d9f-abcde listening on :8080      │
+│   payments             ││                                                  ││ web-7d9f-fghij listening on :8080      │
+│ ● shop                 ││                                                  ││ web-7d9f-abcde GET /api/cart 200 12ms  │
+│                        ││                                                  ││ web-7d9f-fghij GET /api/cart 500       │
+│                        ││                                                  ││                timeout                 │
+│                        ││                                                  ││ web-7d9f-abcde WARN slow query 812ms   │
+│                        ││                                                  ││ web-7d9f-fghij GET /health 200         │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││  / cart  2 matches     6 lines · wrap  │
+╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
  staging · shop                                                                                             theme vault
   f  pause   /  search   n  next   m  only matching   w  wrap   t  times   p  previous   s  since   ^S  save

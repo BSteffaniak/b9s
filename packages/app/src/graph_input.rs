@@ -344,7 +344,7 @@ impl App {
         let view = &mut self.resources.graph;
         if view.members.len() <= INLINE_LAYOUT || self.hub.get().is_none() {
             view.build();
-            self.restore_anchor(anchor);
+            self.restore_anchor(anchor.as_ref());
             return Update::redraw();
         }
         let Some(graph) = view.graph.clone() else {
@@ -378,7 +378,7 @@ impl App {
         let graph = view.graph.clone().unwrap_or(graph);
         view.install(graph, layout);
         let anchor = view.anchor_after.take();
-        self.restore_anchor(anchor);
+        self.restore_anchor(anchor.as_ref());
         Update::redraw()
     }
 
@@ -387,22 +387,46 @@ impl App {
     fn graph_anchor(&self) -> Option<(NodeKey, (f64, f64))> {
         let view = &self.resources.graph;
         let layout = view.layout.as_ref()?;
-        let key = view.selected.clone()?;
-        let (x, y) = layout.center(view.position(&key)?);
-        Some((key, view.plane.to_screen(x, y)))
+        if let Some(key) = view.selected.clone()
+            && let Some(position) = view.position(&key)
+        {
+            let (x, y) = layout.center(position);
+            return Some((key, view.plane.to_screen(x, y)));
+        }
+        // Nothing selected: hold the object nearest the middle of the view,
+        // so a relayout from live changes keeps the camera where it is.
+        let v = view.plane.viewport();
+        let middle = (
+            f64::from(v.x) + f64::from(v.width) / 2.0,
+            f64::from(v.y) + f64::from(v.height) / 2.0,
+        );
+        view.visible_nodes()
+            .into_iter()
+            .map(|node| {
+                let (x, y) = layout.center(node);
+                (node, view.plane.to_screen(x, y))
+            })
+            .min_by(|(_, a), (_, b)| {
+                let d = |p: &(f64, f64)| (p.0 - middle.0).hypot(p.1 - middle.1);
+                d(a).total_cmp(&d(b))
+            })
+            .and_then(|(node, screen)| Some((view.key_at(node)?, screen)))
     }
 
     /// Put the anchored object back where it was on screen (when it is
     /// still laid out), instead of framing the new layout.
-    fn restore_anchor(&mut self, anchor: Option<(NodeKey, (f64, f64))>) {
-        let Some((key, screen)) = anchor else {
+    fn restore_anchor(&mut self, anchor: Option<&(NodeKey, (f64, f64))>) {
+        let view = &mut self.resources.graph;
+        // Nothing to hold on to (nothing was in view), or it is gone from
+        // the new layout: frame the new layout instead.
+        let Some(world) = anchor.and_then(|(key, _)| {
+            view.position(key)
+                .and_then(|p| view.layout.as_ref().map(|l| l.center(p)))
+        }) else {
+            view.needs_framing = true;
             return;
         };
-        let view = &mut self.resources.graph;
-        let Some(world) = view
-            .position(&key)
-            .and_then(|p| view.layout.as_ref().map(|l| l.center(p)))
-        else {
+        let Some(&(_, screen)) = anchor else {
             return;
         };
         view.plane.place(world, screen);

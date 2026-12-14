@@ -172,9 +172,6 @@ pub struct Panes {
     lengths: BTreeMap<String, Vec<u16>>,
     /// This frame's arrangement key and members.
     members: Vec<PaneId>,
-    /// This frame's detail shows a stream (its Logs or Shell tab): sized
-    /// apart, wider.
-    streaming_detail: bool,
     /// This frame's panes (layout write-back).
     pub frames: Vec<PaneFrame>,
     /// This frame's dividers (layout write-back).
@@ -216,7 +213,6 @@ impl Panes {
             closed: saved.closed,
             lengths: saved.lengths,
             members: Vec::new(),
-            streaming_detail: false,
             frames: Vec::new(),
             dividers: Vec::new(),
             body: Rect::new(0, 0, 0, 0),
@@ -284,8 +280,7 @@ impl Panes {
     }
 
     fn key(&self) -> String {
-        let key = self
-            .members
+        self.members
             .iter()
             .map(|m| {
                 serde_json::to_value(m)
@@ -294,12 +289,7 @@ impl Panes {
                     .unwrap_or_default()
             })
             .collect::<Vec<_>>()
-            .join("|");
-        if self.streaming_detail {
-            format!("{key}|streaming")
-        } else {
-            key
-        }
+            .join("|")
     }
 }
 
@@ -400,12 +390,9 @@ impl App {
             .iter()
             .filter(|p| matches!(p, PaneId::Logs | PaneId::Shell))
             .count();
-        let share = match (streams, self.panes.streaming_detail) {
-            (0, false) => share,
-            // Logs or a shell in the detail: the room a stream gets.
-            (0, true) => 62,
-            _ => 28,
-        };
+        // The detail keeps one width whichever tab it shows (resize it to
+        // taste); it narrows only beside popped-out panes.
+        let share = if streams == 0 { share } else { 28 };
         let detail_w = (width - sidebar) * share / 100;
         let stream_w = u16::try_from(streams)
             .ok()
@@ -461,12 +448,6 @@ impl App {
         ]);
         let _ = self.panes.windows.set_tree(tree);
         self.panes.members.clone_from(&panes);
-        self.panes.streaming_detail = self.tab == Screen::Resources
-            && panes.contains(&PaneId::ResourceDetail)
-            && matches!(
-                self.detail_tab(),
-                crate::state::DetailTab::Logs | crate::state::DetailTab::Shell
-            );
         let key = self.panes.key();
         let lengths = match self.panes.lengths.get(&key) {
             Some(saved) if saved.len() == panes.len() => fit(saved, body.width),
