@@ -292,26 +292,14 @@ pub fn state_dir() -> Option<PathBuf> {
 }
 
 /// [`state_dir`] for a given environment and platform.
-// TODO(bmux): use `AppDirs::state` once bmux_config_composition has it
-// (proposed upstream); this is the same rule.
 #[must_use]
 pub fn state_dir_in(
     environment: &std::collections::BTreeMap<String, String>,
     platform: Platform,
 ) -> Option<PathBuf> {
-    let var = |name: &str| {
-        environment
-            .get(name)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .filter(|p| p.is_absolute())
-    };
-    if platform == Platform::Windows {
-        return var("LOCALAPPDATA").map(|d| d.join(APPLICATION).join("state"));
-    }
-    var("XDG_STATE_HOME")
-        .or_else(|| var("HOME").map(|h| h.join(".local").join("state")))
-        .map(|d| d.join(APPLICATION))
+    AppDirs::resolve(APPLICATION, environment, platform)
+        .ok()
+        .map(|dirs| dirs.state)
 }
 
 /// Expand a leading `~` to the home directory (unchanged when it is

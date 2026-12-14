@@ -81,7 +81,7 @@
           # the hash `nix build` reports.
           outputHashes = {
             "bcode_config_layers-0.0.1-alpha.0" = "sha256-YBjuUW7+MSBVjuFOP+eMkl5Zj0cv16aeMgIbOjBIdTs=";
-            "bmux_arrange-0.0.1-alpha.4" = "sha256-MGfqF8qm6hgDa0KjPZ9FZslUt5dxc5bftHDCcL7bI8k=";
+            "bmux_arrange-0.0.1-alpha.5" = "sha256-kEHEyJxNttMrhLcLJvqsZfBXOEMECLCgQoclG9Bnm6M=";
             "sshenv_vault-0.0.1-alpha.6" = "sha256-NS/jhIlz2wHLe1nkIANG4QACuNN12RBKd7b8+IF1x78=";
             "switchy_async-0.5.0" = "sha256-rKQ2So6B88xcxq3Nx7sjhY9sM8U/xMRypmyHGPgCMSQ=";
           };
