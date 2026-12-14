@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ≡ web ──────────────────────────────────────────────────────────────────────────────────────────────────────┤ ▾ ⤡ × ├╮
+│ d Describe  I Steps  K Analysis  Y YAML  E Events  l Logs                                                            │
+│                                                                                                                      │
+│ Rollout                                                                                                              │
+│ strategy: canary                                                                                                     │
+│ status: Paused                                                                                                       │
+│ message: CanaryPauseStep                                                                                             │
+│ canary weight: 20%                                                                                                   │
+│ stable: 5c4d8a                                                                                                       │
+│ current: 6b9f7c                                                                                                      │
+│ paused: CanaryPauseStep since N ago                                                                                  │
+│                                                                                                                      │
+│ Services and traffic                                                                                                 │
+│ stable: web-stable                                                                                                   │
+│ canary: web-canary                                                                                                   │
+│ traffic: VirtualService web                                                                                          │
+│                                                                                                                      │
+│ Steps (1/5)                                                                                                          │
+│ ✓  0. setWeight: 20%                                                                                                 │
+│ ▶  1. pause: until promoted                                                                                          │
+│ ·  2. analysis: success-rate                                                                                         │
+│ ·  3. setWeight: 50%                                                                                                 │
+│ ·  4. pause: 10m                                                                                                     │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ staging · shop                                                                                             theme vault
+  esc  back   I  steps   K  analysis   p  promote   P  full   alt+q  abort   alt+y  retry   l  logs   ?  help

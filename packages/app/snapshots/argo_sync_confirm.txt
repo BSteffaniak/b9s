@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns argocd                                                                    ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ applications · argocd · 3 · N ago  ────────────╮╭ ≡ web ────────────────────────┤ ▾ ⤢ × ├╮
+│   all namespaces       ││ NAME    SYNC  HEALTH  REVISION  LAST SYNC  AGE   ││  Summary  Resources  History           │
+│   default              ││ api     Syn…  Healt…  api 1.4…  30m        30d   ││                                        │
+│   kube-system          ││ cart    Out…  Degra…  4f2a9c1   30m        30d   ││   KIND                   NAMESPACE/NAM │
+│   payments             ││ web     Out…  Healt…  4f2a9c1   30m        30d   ││   Deployment             shop/web    … │
+│   shop                 ││                                                  ││   Service                shop/web    … │
+│                        ││                                                  ││   ConfigMap              shop/web-fla… │
+│                        ││                                                  ││ ✓ ConfigMap              shop/web-old… │
+│           ╭  Sync application/web  ──────────────────────────────────────────────────────────────────────╮p/web-mig… │
+│           │ context: staging                                                                             │▐          │
+│           │ prune: off · dry run: off · apply only: off · force: off                                     │▐          │
+│           │ revision: the target revision · 1 selected resource                                          │▐          │
+│           │ The server's dry run:                                                                        │▐          │
+│           │ to the target revision main (synced now: 4f2a9c1)                                            │▐          │
+│           │ only the 1 resource marked:                                                                  │▐          │
+│           │   ConfigMap/web-old                                                                          │▐          │
+│           │ no longer in git (kept: prune is off):                                                       │▐          │
+│           │   - shop/ConfigMap/web-old                                                                   │▐          │
+│           │                                                                                              │▐          │
+│           │  y  confirm   n  cancel   alt+r  prune   alt+d  dry run   alt+a  apply only                  │▐          │
+│           ╰──────────────────────────────────────────────────────────────────────────────────────────────╯▐          │
+│            ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀          │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+ staging · argocd                                                                                           theme vault
+

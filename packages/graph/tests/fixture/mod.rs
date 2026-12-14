@@ -744,3 +744,174 @@ pub fn gateway_and_helm() -> Vec<Object> {
         storage(2, "deployed"),
     ]
 }
+
+/// Argo CD and Argo Rollouts: an `ApplicationSet` owning two
+/// `Application`s in `argocd`, which deploy into `shop` a canary `Rollout`
+/// (its `ReplicaSets`, pods, stable and canary Services, an Istio
+/// `VirtualService`, an `AnalysisRun` and its template) and a Deployment
+/// tracked only by its tracking-id annotation.
+#[must_use]
+#[allow(clippy::too_many_lines)] // one fixture, read top to bottom
+pub fn argo() -> Vec<Object> {
+    let argo_api = "argoproj.io/v1alpha1";
+    let ns = Some("shop");
+    let entry = |group: &str, kind: &str, name: &str| {
+        json!({"group": group, "version": "v1", "kind": kind, "namespace": "shop", "name": name,
+               "status": "Synced", "health": {"status": "Healthy"}})
+    };
+    let app = |name: &str, resources: Value| {
+        let mut o = object(
+            argo_api,
+            "Application",
+            Some("argocd"),
+            name,
+            &[],
+            None,
+            json!({"spec": {"project": "shop", "destination": {"namespace": "shop"}},
+                   "status": {"sync": {"status": "Synced"}, "health": {"status": "Healthy"},
+                              "resources": resources}}),
+        );
+        o.0["metadata"]["ownerReferences"] = json!([{"apiVersion": argo_api, "kind": "ApplicationSet",
+            "name": "shop", "uid": uid("ApplicationSet", Some("argocd"), "shop"), "controller": true}]);
+        o
+    };
+    let rs = |hash: &str, replicas: u64| {
+        object(
+            "apps/v1",
+            "ReplicaSet",
+            ns,
+            &format!("web-{hash}"),
+            &[
+                ("app.kubernetes.io/name", "web"),
+                ("rollouts-pod-template-hash", hash),
+            ],
+            None,
+            json!({"spec": {"replicas": replicas}, "status": {"replicas": replicas, "readyReplicas": replicas}}),
+        )
+    };
+    let owned_by_rollout = |mut o: Object| {
+        o.0["metadata"]["ownerReferences"] = json!([{"apiVersion": argo_api, "kind": "Rollout",
+            "name": "web", "uid": uid("Rollout", ns, "web"), "controller": true}]);
+        o
+    };
+    let pod = |hash: &str, i: u32| {
+        object(
+            "v1",
+            "Pod",
+            ns,
+            &format!("web-{hash}-{i}"),
+            &[
+                ("app.kubernetes.io/name", "web"),
+                ("rollouts-pod-template-hash", hash),
+            ],
+            Some(("ReplicaSet", &format!("web-{hash}"))),
+            json!({"spec": {"containers": [{"name": "web"}]}, "status": running()}),
+        )
+    };
+    let mut api = object(
+        "apps/v1",
+        "Deployment",
+        ns,
+        "api",
+        &[("app.kubernetes.io/name", "api")],
+        None,
+        json!({"spec": {"replicas": 1}, "status": {"replicas": 1, "readyReplicas": 1, "availableReplicas": 1, "updatedReplicas": 1}}),
+    );
+    api.0["metadata"]["annotations"] =
+        json!({"argocd.argoproj.io/tracking-id": "shop-api:apps/Deployment:shop/api"});
+    vec![
+        object(
+            argo_api,
+            "ApplicationSet",
+            Some("argocd"),
+            "shop",
+            &[],
+            None,
+            json!({"spec": {"generators": [{"list": {"elements": [{"app": "web"}, {"app": "api"}]}}]}}),
+        ),
+        object(
+            argo_api,
+            "AppProject",
+            Some("argocd"),
+            "shop",
+            &[],
+            None,
+            json!({}),
+        ),
+        app(
+            "shop-web",
+            json!([
+                entry("argoproj.io", "Rollout", "web"),
+                entry("", "Service", "web-stable"),
+                entry("", "Service", "web-canary"),
+                entry("networking.istio.io", "VirtualService", "web"),
+                entry("argoproj.io", "AnalysisTemplate", "success-rate"),
+            ]),
+        ),
+        app("shop-api", json!([])),
+        object(
+            argo_api,
+            "Rollout",
+            ns,
+            "web",
+            &[("app.kubernetes.io/name", "web")],
+            None,
+            json!({"spec": {"replicas": 3, "strategy": {"canary": {
+                    "stableService": "web-stable", "canaryService": "web-canary",
+                    "trafficRouting": {"istio": {"virtualService": {"name": "web"}}},
+                    "steps": [{"setWeight": 20}, {"pause": {}}, {"analysis": {"templates": [{"templateName": "success-rate"}]}}]}}},
+                   "status": {"phase": "Paused", "currentStepIndex": 1, "readyReplicas": 3}}),
+        ),
+        owned_by_rollout(rs("5c4d", 3)),
+        owned_by_rollout(rs("6b9f", 1)),
+        pod("5c4d", 0),
+        pod("5c4d", 1),
+        pod("6b9f", 0),
+        object(
+            "v1",
+            "Service",
+            ns,
+            "web-stable",
+            &[],
+            None,
+            json!({"spec": {"selector": {"app.kubernetes.io/name": "web"}}}),
+        ),
+        object(
+            "v1",
+            "Service",
+            ns,
+            "web-canary",
+            &[],
+            None,
+            json!({"spec": {"selector": {"app.kubernetes.io/name": "web"}}}),
+        ),
+        object(
+            "networking.istio.io/v1",
+            "VirtualService",
+            ns,
+            "web",
+            &[],
+            None,
+            json!({}),
+        ),
+        object(
+            argo_api,
+            "AnalysisTemplate",
+            ns,
+            "success-rate",
+            &[],
+            None,
+            json!({}),
+        ),
+        owned_by_rollout(object(
+            argo_api,
+            "AnalysisRun",
+            ns,
+            "web-6b9f-2-2",
+            &[("rollout-type", "Step")],
+            None,
+            json!({"status": {"phase": "Failed"}}),
+        )),
+        api,
+    ]
+}

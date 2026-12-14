@@ -87,6 +87,9 @@ pub enum PromptFor {
     CanI,
     /// What to find in a terminal session's scrollback (its id).
     ShellSearch(u64),
+    /// The revision an Argo CD sync goes to (the sync, confirmed again
+    /// with it).
+    ArgoRevision(Box<Write>),
 }
 
 /// What an object is fetched whole for.
@@ -155,9 +158,9 @@ pub fn applies(action: Action, target: &Target) -> bool {
     match action {
         Action::Delete | Action::Kill => writes::deletable(r),
         Action::Scale => writes::scalable(target),
-        Action::RolloutRestart => writes::restartable(r),
+        Action::RolloutRestart => writes::restartable(r) || is_rollout(r),
         Action::Edit => writes::editable(r),
-        Action::SetImage => writes::has_containers(r),
+        Action::SetImage => writes::has_containers(r) || is_rollout(r),
         Action::Label | Action::Annotate => writes::patchable(r),
         Action::TriggerCronJob => target.is("batch", "CronJob"),
         // Each to the CronJobs it changes (unknown state: either).
@@ -179,11 +182,18 @@ pub fn applies(action: Action, target: &Target) -> bool {
     }
 }
 
+/// Whether `resource` is an Argo `Rollout` (restart and set image are the
+/// plugin's there).
+fn is_rollout(resource: &b9s_kube::models::ApiResource) -> bool {
+    b9s_kube::models::rollouts::is_rollout(&resource.group, &resource.kind)
+        && writes::patchable(resource)
+}
+
 /// What an action works on (when nothing selected does).
 const fn works_on(action: Action) -> &'static str {
     match action {
         Action::Scale => "Deployments, StatefulSets, ReplicaSets (and kinds with spec.replicas)",
-        Action::RolloutRestart => "Deployments, StatefulSets and DaemonSets",
+        Action::RolloutRestart => "Deployments, StatefulSets, DaemonSets and Argo Rollouts",
         Action::Edit => "one object (not a Secret) at a time",
         Action::SetImage => "pods, workloads, Jobs and CronJobs",
         Action::TriggerCronJob | Action::SuspendCronJob | Action::ResumeCronJob => "CronJobs",
@@ -323,6 +333,39 @@ impl App {
 
     /// Preview and confirm a write.
     fn request_write(&mut self, kind: WriteKind, targets: Vec<Target>) -> Update<Msg> {
+        // On Argo Rollouts, restart and set image are the plugin's.
+        let argo = match &kind {
+            _ if !targets.first().is_some_and(|t| is_rollout(&t.resource)) => None,
+            WriteKind::Restart => Some(crate::argo_writes::ArgoWrite::Restart),
+            WriteKind::SetImage { container, image } => {
+                Some(crate::argo_writes::ArgoWrite::SetImage {
+                    container: container.clone(),
+                    image: image.clone(),
+                })
+            }
+            _ => None,
+        };
+        if let Some(argo) = argo {
+            let targets = targets
+                .into_iter()
+                .filter(|t| is_rollout(&t.resource))
+                .collect();
+            return self.request_action(
+                AppAction::Write(Write {
+                    kind: WriteKind::Argo(Box::new(argo)),
+                    targets,
+                }),
+                None,
+            );
+        }
+        let targets = if matches!(kind, WriteKind::Restart | WriteKind::SetImage { .. }) {
+            targets
+                .into_iter()
+                .filter(|t| !is_rollout(&t.resource))
+                .collect()
+        } else {
+            targets
+        };
         self.request_action(AppAction::Write(Write { kind, targets }), None)
     }
 
@@ -550,6 +593,16 @@ impl App {
         }
         let kind = match purpose {
             PromptFor::WhoCan | PromptFor::WhatCan | PromptFor::CanI => return Update::none(),
+            PromptFor::ArgoRevision(write) => {
+                self.modal = None;
+                let mut write = *write;
+                if let WriteKind::Argo(argo) = &mut write.kind
+                    && let crate::argo_writes::ArgoWrite::Sync(options) = argo.as_mut()
+                {
+                    options.revision = (!answer.is_empty()).then_some(answer);
+                }
+                return self.request_action(AppAction::Write(write), None);
+            }
             PromptFor::ShellSearch(id) => {
                 self.modal = None;
                 // Search as typed (spaces count).
@@ -887,11 +940,17 @@ impl App {
             Progress::Done(how) if job => {
                 self.finish_follow(id, Tone::Success, format!("{label} {how}"))
             }
+            Progress::Done(how) if following.spec.resource.kind == "Application" => {
+                self.finish_follow(id, Tone::Success, format!("{label} synced: {how}"))
+            }
             Progress::Done(how) => {
                 self.finish_follow(id, Tone::Success, format!("{label} rolled out ({how})"))
             }
             Progress::Failed(why) if job => {
                 self.finish_follow(id, Tone::Error, format!("{label} failed: {why}"))
+            }
+            Progress::Failed(why) if following.spec.resource.kind == "Application" => {
+                self.finish_follow(id, Tone::Error, format!("{label} sync failed: {why}"))
             }
             Progress::Failed(why) => {
                 self.finish_follow(id, Tone::Error, format!("{label} stalled: {why}"))

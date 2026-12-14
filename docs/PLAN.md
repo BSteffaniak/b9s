@@ -324,4 +324,34 @@ pane, as shells have) is later.
    `used_by`), saving tables as CSV and the saved files panel (`:dumps`),
    `--kubeconfig`/`--cluster`/`--user`, hotkeys, and port-forwards from
    `k9scli.io/auto-port-forwards` annotations.
-9. Later: Helm hooks on rollback and uninstall; kustomize.
+8f. ✓ Argo: Argo CD and Argo Rollouts through the Kubernetes API only,
+   wherever discovery finds their CRDs (invisible otherwise). Pure logic in
+   `b9s_kube_models::{argo, rollouts}` (each payload cites the upstream
+   file it mirrors), the app side in `b9s_app::{argo, argo_writes}`.
+   Applications (sync, health, revision, last sync, policy markers,
+   project, destination, out-of-sync count; Summary, Resources with marks
+   and jumps, History), ApplicationSets (generators, their apps),
+   tracking (annotation or label, per `argocd-cm`) feeding the `ARGO`
+   column of every table and the warnings in write confirmations, graph
+   edges (an app owns what it manages, uses its AppProject, folds as a
+   zone; a Rollout owns its ReplicaSets and AnalysisRuns, routes to its
+   Services, uses its traffic routing and AnalysisTemplates), overview
+   problems (OutOfSync after a grace with auto-sync, Degraded, Missing,
+   Unknown, failed operations, ApplicationSet errors, paused, degraded or
+   aborted rollouts, failed AnalysisRuns). Writes through `actions.rs`:
+   refresh, sync (prune, dry run, revision, apply only, force, selected
+   resources; followed to the end), rollback (auto-sync off offered as its
+   own write), the sync policy toggles, terminate; promote, promote
+   fully, abort, retry, pause, resume, restart, set image and undo, as
+   `kubectl argo rollouts` does them (status subresource first). Rollout
+   logs with `revision:` (stable/canary). Assistant tools `argo_apps`,
+   `argo_app`, `rollouts` and the host-confirmed `argo_refresh`,
+   `argo_sync`, `argo_rollback`, `argo_autosync`, `rollout_promote`,
+   `rollout_abort`, `rollout_retry`, `rollout_pause`, `rollout_resume`.
+9. Later: Helm hooks on rollback and uninstall; kustomize. Argo: diffing
+   an app against git (needs Argo CD's API server and its auth; the CRD
+   has only per-object sync status), sync windows in the sync preview
+   (the controller still enforces them: the operation waits), a sync's
+   `syncPolicy.manualDefaults` (newer Argo CD), resource health where
+   Argo CD keeps it out of `status.resources` (3.x stores it in Redis by
+   default), and Experiments (no instances to build against yet).

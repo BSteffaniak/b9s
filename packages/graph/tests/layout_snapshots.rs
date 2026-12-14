@@ -297,6 +297,26 @@ fn gateway_and_helm_layout() {
 }
 
 #[test]
+fn argo_layout() {
+    let g = ResourceGraph::new(fixture::argo());
+    snapshot(
+        "argo",
+        &g,
+        &all(&g),
+        &BTreeSet::new(),
+        &LayoutOptions::default(),
+    );
+    // Folding the Argo CD app folds what it deploys.
+    snapshot(
+        "argo_folded_app",
+        &g,
+        &all(&g),
+        &BTreeSet::from([app("shop", "shop-web")]),
+        &LayoutOptions::default(),
+    );
+}
+
+#[test]
 fn large_synthetic_layout() {
     let objects = fixture::synthetic(3000);
     let started = Instant::now();

@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ deployments · shop · 3 · N ago  ────────┤ ▾ ⤢ ├╮╭ ≡ web ─────────────────────────────────╮
+│   all namespaces       ││ NAME    READY    ARGO             AGE            ││ d Describe  Y YAML  E Events  l Logs   │
+│   default              ││ api     1/1      api · Synced     3d             ││                                        │
+│   kube-system          ││ web     1/1      web · OutOfSync  3d             ││ ⠋ Loading…                             │
+│   payments             ││ worker  1/1                       3d             ││                                        │
+│ ● shop                 ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│           ╭  Restart deployment/web  ────────────────────────────────────────────────────────────────────╮           │
+│           │ context: staging                                                                             │▐          │
+│           │ Managed by Argo CD app `web`: automated sync with selfHeal will revert this                  │▐          │
+│           │ The server's dry run:                                                                        │▐          │
+│           │ every pod is replaced (RollingUpdate, 3 replicas)                                            │▐          │
+│           │                                                                                              │▐          │
+│           │  y  confirm   n  cancel                                                                      │▐          │
+│           ╰──────────────────────────────────────────────────────────────────────────────────────────────╯▐          │
+│            ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀          │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+ staging · shop                                                                                             theme vault
+

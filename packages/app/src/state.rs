@@ -170,6 +170,16 @@ pub enum DetailTab {
     Manifest,
     /// A diff between two revisions of a Helm release.
     Diff,
+    /// An Argo CD app's (or `ApplicationSet`'s, or `AppProject`'s) summary.
+    ArgoSummary,
+    /// What an Argo CD app manages (`status.resources`).
+    ArgoResources,
+    /// An Argo CD app's deployments (`status.history`).
+    ArgoHistory,
+    /// A `Rollout`'s canary steps.
+    RolloutSteps,
+    /// A `Rollout`'s `AnalysisRuns`.
+    RolloutAnalysis,
 }
 
 impl DetailTab {
@@ -201,10 +211,14 @@ impl DetailTab {
             Self::Events => "Events",
             Self::Logs => "Logs",
             Self::Shell => "Shell",
-            Self::History => "History",
+            Self::History | Self::ArgoHistory => "History",
             Self::Values => "Values",
             Self::Manifest => "Manifest",
             Self::Diff => "Diff",
+            Self::ArgoSummary => "Summary",
+            Self::ArgoResources => "Resources",
+            Self::RolloutSteps => "Steps",
+            Self::RolloutAnalysis => "Analysis",
         }
     }
 
@@ -222,6 +236,11 @@ impl DetailTab {
             Self::Values => crate::keymap::Action::HelmValues,
             Self::Manifest => crate::keymap::Action::HelmManifest,
             Self::Diff => crate::keymap::Action::HelmDiff,
+            Self::ArgoSummary => crate::keymap::Action::ArgoSummary,
+            Self::ArgoResources => crate::keymap::Action::ArgoResources,
+            Self::ArgoHistory => crate::keymap::Action::ArgoHistory,
+            Self::RolloutSteps => crate::keymap::Action::RolloutSteps,
+            Self::RolloutAnalysis => crate::keymap::Action::RolloutAnalysis,
         }
     }
 }
@@ -244,6 +263,13 @@ pub struct Detail {
     /// A Helm release's revisions, decoded (memory only, dropped when the
     /// selection moves).
     pub release: Loadable<crate::helm::ReleaseDetail>,
+    /// Objects the detail lists beside the object: a `Rollout`'s
+    /// `AnalysisRuns`, an `ApplicationSet`'s `Applications`.
+    pub related: Loadable<Vec<b9s_kube::models::Object>>,
+    /// The Argo CD Resources tab's cursor (and the History tab's).
+    pub argo_cursor: usize,
+    /// The Argo CD Resources tab's marked rows (a sync of these only).
+    pub argo_marks: std::collections::BTreeSet<b9s_kube::models::argo::ObjectKey>,
 }
 
 /// How a table is sorted.
@@ -266,6 +292,8 @@ pub enum Column {
     Metric(crate::metrics::Metric),
     /// A view's `JSONPath` column (its index among the view's columns).
     Custom(usize),
+    /// The Argo CD app managing the row's object, and its sync status.
+    Argo,
 }
 
 /// The resources screen.
@@ -333,6 +361,9 @@ pub struct ResourcesState {
     pub columns_view: Option<std::sync::Arc<crate::views::ResolvedView>>,
     /// The view problems already said (once each).
     pub view_warned: std::collections::BTreeSet<String>,
+    /// Each row's Argo CD app and sync (aligned with the table's rows;
+    /// empty when no row is managed).
+    pub argo_cells: Vec<Option<String>>,
 }
 
 /// The natural widths cache: what they were measured for, and the widths.
@@ -370,6 +401,7 @@ impl Default for ResourcesState {
             containers: None,
             columns_view: None,
             view_warned: std::collections::BTreeSet::new(),
+            argo_cells: Vec::new(),
         }
     }
 }
@@ -771,6 +803,8 @@ pub struct App {
     /// Where saved tables and logs go, when not the state directory
     /// (tests).
     pub files_dir: Option<std::path::PathBuf>,
+    /// Argo CD's Applications, for the objects they manage.
+    pub argo: crate::argo::ArgoState,
 }
 
 impl App {
@@ -853,6 +887,7 @@ impl App {
             writes: crate::write_ui::Writes::default(),
             node_shells: crate::node_shell::NodeShells::default(),
             files_dir: None,
+            argo: crate::argo::ArgoState::default(),
         };
         match crate::keymap::Keymap::build(
             &app.config.keys,

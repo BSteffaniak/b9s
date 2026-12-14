@@ -247,6 +247,65 @@ pub enum AppAction {
         /// Its id (from `port_forwards`).
         id: u64,
     },
+    /// Refresh an Argo CD app (the refresh annotation).
+    ArgoRefresh {
+        /// The app (an `Application`).
+        app: ObjectRef,
+        /// A hard refresh (the manifests generated again).
+        #[serde(default)]
+        hard: bool,
+    },
+    /// Sync an Argo CD app (its `operation`, as Argo CD's API server sets
+    /// it).
+    ArgoSync {
+        /// The app.
+        app: ObjectRef,
+        /// Prune what git no longer has.
+        #[serde(default)]
+        prune: bool,
+        /// Argo CD's own dry run.
+        #[serde(default)]
+        dry_run: bool,
+        /// The revision (`None`: the target revision).
+        #[serde(default)]
+        revision: Option<String>,
+        /// Only these managed objects (`group/kind/namespace/name`; empty:
+        /// every one).
+        #[serde(default)]
+        resources: Vec<String>,
+    },
+    /// Roll an Argo CD app back to a history entry (refused while
+    /// automated sync is on).
+    ArgoRollback {
+        /// The app.
+        app: ObjectRef,
+        /// The history entry's id.
+        id: i64,
+        /// Prune.
+        #[serde(default)]
+        prune: bool,
+        /// Argo CD's own dry run.
+        #[serde(default)]
+        dry_run: bool,
+    },
+    /// Change an Argo CD app's sync policy: one of `automated`,
+    /// `self_heal`, `prune`, on or off.
+    ArgoSyncPolicy {
+        /// The app.
+        app: ObjectRef,
+        /// `automated`, `self_heal` or `prune`.
+        setting: String,
+        /// On or off.
+        enabled: bool,
+    },
+    /// An Argo Rollouts command on rollouts: `promote`, `promote_full`,
+    /// `abort`, `retry`, `pause`, `resume`.
+    Rollout {
+        /// The rollouts.
+        rollouts: Vec<ObjectRef>,
+        /// The command.
+        command: String,
+    },
     /// Roll a Helm release back.
     HelmRollback {
         /// The release's namespace.

@@ -124,6 +124,13 @@ fn condition_reason<'a>(object: &'a Object, ty: &str) -> Option<&'a str> {
 /// afterwards (see [`crate::ResourceGraph`]).
 #[must_use]
 pub fn summarize(object: &Object) -> Summary {
+    if object
+        .api_version()
+        .is_some_and(|v| v.split('/').next() == Some(b9s_kube_models::argo::GROUP))
+        && let Some(summary) = argo(object)
+    {
+        return summary;
+    }
     match object.kind().unwrap_or_default() {
         "Pod" => pod(object),
         "Deployment" => deployment(object),
@@ -210,6 +217,77 @@ pub fn summarize(object: &Object) -> Summary {
         "Release" => release(object),
         _ => conditions(object),
     }
+}
+
+/// Argo's kinds (`argoproj.io`): an `Application`'s health (its sync
+/// beside it), a `Rollout`'s phase, an `AnalysisRun`'s phase, an
+/// `ApplicationSet`'s error condition.
+fn argo(object: &Object) -> Option<Summary> {
+    use b9s_kube_models::{argo, rollouts};
+    Some(match object.kind()? {
+        argo::APPLICATION => {
+            let app = argo::AppSummary::of(object);
+            let health = match app.health.as_str() {
+                "Healthy" => Health::Ok,
+                "Progressing" => Health::Progressing,
+                "Degraded" => Health::Failed,
+                "Missing" | "Suspended" => Health::Warning,
+                _ => Health::Unknown,
+            };
+            let health = match (health, app.operation.as_ref()) {
+                (_, Some(op)) if op.failed() => Health::Failed,
+                (Health::Ok, _) if app.sync == "OutOfSync" => Health::Warning,
+                (h, _) => h,
+            };
+            Summary::new(health, format!("{} · {}", app.sync, app.health))
+        }
+        argo::APPLICATION_SET => {
+            let error = object
+                .pointer("/status/conditions")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .find(|c| {
+                    text(c, "/type") == Some("ErrorOccurred") && text(c, "/status") == Some("True")
+                });
+            error.map_or_else(
+                || Summary::new(Health::Ok, ""),
+                |c| Summary::new(Health::Failed, text(c, "/reason").unwrap_or("Error")),
+            )
+        }
+        rollouts::ROLLOUT => {
+            let summary = rollouts::RolloutSummary::of(object);
+            let health = match summary.phase.as_str() {
+                "Healthy" => Health::Ok,
+                "Progressing" => Health::Progressing,
+                "Paused" => Health::Warning,
+                "Degraded" | "Aborted" => Health::Failed,
+                _ => Health::Unknown,
+            };
+            let ready = u32::try_from(summary.ready).unwrap_or(0);
+            let wanted = u32::try_from(summary.desired).unwrap_or(0);
+            let mut text = summary.phase.clone();
+            if let Some((at, total)) = summary.step {
+                text = format!("{text} {}/{total}", at.min(total));
+            }
+            Summary::new(health, text).with_ready(ready, wanted)
+        }
+        rollouts::ANALYSIS_RUN => {
+            let phase = object.str_at("/status/phase").unwrap_or("Pending");
+            let health = match phase {
+                "Successful" => Health::Ok,
+                "Pending" | "Running" => Health::Progressing,
+                "Inconclusive" => Health::Warning,
+                "Failed" | "Error" => Health::Failed,
+                _ => Health::Unknown,
+            };
+            Summary::new(health, phase)
+        }
+        rollouts::ANALYSIS_TEMPLATE | rollouts::CLUSTER_ANALYSIS_TEMPLATE | argo::APP_PROJECT => {
+            Summary::new(Health::Ok, "")
+        }
+        _ => return None,
+    })
 }
 
 /// A Helm release (b9s's synthetic object): its latest revision's status.

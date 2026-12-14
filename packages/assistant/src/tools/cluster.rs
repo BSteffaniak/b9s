@@ -410,6 +410,32 @@ pub(crate) mod fake {
             fake
         }
 
+        /// The kinds the fake serves, with Argo CD's and Argo Rollouts'.
+        pub fn argo_resources() -> Vec<ApiResource> {
+            let mut out = Self::resources();
+            for (kind, plural) in [
+                ("Application", "applications"),
+                ("ApplicationSet", "applicationsets"),
+                ("AppProject", "appprojects"),
+                ("Rollout", "rollouts"),
+                ("AnalysisRun", "analysisruns"),
+                ("AnalysisTemplate", "analysistemplates"),
+            ] {
+                let mut r = resource("argoproj.io", kind, plural, &[], true);
+                "v1alpha1".clone_into(&mut r.version);
+                out.push(r);
+            }
+            out
+        }
+
+        /// Add objects.
+        pub fn add(&self, objects: Vec<Value>) {
+            self.objects
+                .lock()
+                .unwrap()
+                .extend(objects.into_iter().map(Object));
+        }
+
         /// Every request, as `verb kind namespace name`.
         pub fn requests(&self) -> Vec<String> {
             self.requests.lock().unwrap().clone()

@@ -317,10 +317,133 @@ fn workload_problem(kind: &str, object: &Object) -> Option<(Severity, String)> {
     })
 }
 
-/// Fold the overview's kinds' objects into a summary.
+/// Fold the overview's kinds' objects into a summary (now, every
+/// namespace's Argo CD apps).
+#[must_use]
+pub fn summarize(kinds: &[(ApiResource, Vec<Object>)], hidden: Vec<HiddenKind>) -> Summary {
+    summarize_at(kinds, hidden, None, Timestamp::now())
+}
+
+/// What is wrong with Argo's objects: apps Degraded, Missing or Unknown,
+/// whose last sync failed, or `OutOfSync` (without automated sync, or with
+/// it for longer than [`crate::argo::OUT_OF_SYNC_GRACE_SECS`] and no sync
+/// running); `ApplicationSets` with an error; rollouts paused for
+/// promotion, degraded or aborted; failed `AnalysisRuns`. Apps (and sets)
+/// show when they deploy into `namespace`, or live there.
+fn argo_problem(
+    resource: &ApiResource,
+    object: &Object,
+    namespace: Option<&str>,
+    now: Timestamp,
+) -> Option<(Severity, String)> {
+    use b9s_kube::models::{argo, rollouts};
+    if resource.group != argo::GROUP {
+        return None;
+    }
+    match resource.kind.as_str() {
+        argo::APPLICATION => {
+            let app = argo::AppSummary::of(object);
+            if let Some(ns) = namespace
+                && app.destination_namespace != ns
+                && object.namespace() != Some(ns)
+            {
+                return None;
+            }
+            let op = app.operation.as_ref();
+            if let Some(op) = op.filter(|o| o.failed()) {
+                return Some((
+                    Severity::Error,
+                    format!("sync {}: {}", op.phase, op.message),
+                ));
+            }
+            match app.health.as_str() {
+                "Degraded" => return Some((Severity::Error, "Degraded".to_owned())),
+                "Missing" | "Unknown" => {
+                    return Some((Severity::Warning, app.health.clone()));
+                }
+                _ => {}
+            }
+            if app.sync == "OutOfSync" {
+                let running = app.requested || op.is_some_and(argo::OperationState::running);
+                if !app.policy.automated {
+                    return Some((Severity::Warning, "OutOfSync (manual sync)".to_owned()));
+                }
+                let since = op
+                    .and_then(|o| o.finished_at.or(o.started_at))
+                    .or(app.last_sync);
+                let long = since
+                    .is_none_or(|t| t.seconds_until(now) > crate::argo::OUT_OF_SYNC_GRACE_SECS);
+                if !running && long {
+                    return Some((
+                        Severity::Warning,
+                        "OutOfSync (auto-sync not catching up)".to_owned(),
+                    ));
+                }
+            }
+            None
+        }
+        argo::APPLICATION_SET => {
+            if let Some(ns) = namespace
+                && object.namespace() != Some(ns)
+                && object.str_at("/spec/template/spec/destination/namespace") != Some(ns)
+            {
+                return None;
+            }
+            crate::argo::appset_error(object.value()).map(|e| (Severity::Error, e))
+        }
+        rollouts::ROLLOUT => {
+            let ro = rollouts::RolloutSummary::of(object);
+            match ro.phase.as_str() {
+                "Degraded" | "Aborted" => Some((
+                    Severity::Error,
+                    if ro.message.is_empty() {
+                        ro.phase
+                    } else {
+                        format!("{}: {}", ro.phase, ro.message)
+                    },
+                )),
+                "Paused" => Some((
+                    Severity::Warning,
+                    format!(
+                        "Paused at step {}: {}",
+                        ro.step_text(),
+                        if ro.message.is_empty() {
+                            "waiting for promotion"
+                        } else {
+                            &ro.message
+                        }
+                    ),
+                )),
+                _ => None,
+            }
+        }
+        rollouts::ANALYSIS_RUN => {
+            let run = rollouts::AnalysisSummary::of(object, 1);
+            run.failed().then(|| {
+                (
+                    Severity::Error,
+                    if run.message.is_empty() {
+                        run.phase
+                    } else {
+                        format!("{}: {}", run.phase, run.message)
+                    },
+                )
+            })
+        }
+        _ => None,
+    }
+}
+
+/// [`summarize`] at `now`, Argo CD's apps narrowed to those deploying into
+/// `namespace` (`None`: every one).
 #[must_use]
 #[allow(clippy::too_many_lines)] // one pass over every kind, in one place
-pub fn summarize(kinds: &[(ApiResource, Vec<Object>)], hidden: Vec<HiddenKind>) -> Summary {
+pub fn summarize_at(
+    kinds: &[(ApiResource, Vec<Object>)],
+    hidden: Vec<HiddenKind>,
+    namespace: Option<&str>,
+    now: Timestamp,
+) -> Summary {
     let mut summary = Summary {
         hidden,
         ..Summary::default()
@@ -428,6 +551,14 @@ pub fn summarize(kinds: &[(ApiResource, Vec<Object>)], hidden: Vec<HiddenKind>) 
                     }
                 }
             }
+            (b9s_kube::models::argo::GROUP, _) => {
+                for object in objects {
+                    if let Some((severity, reason)) = argo_problem(resource, object, namespace, now)
+                    {
+                        problem(severity, resource, object, reason, None);
+                    }
+                }
+            }
             ("", "Event") if core => {
                 events.extend(
                     objects
@@ -513,12 +644,14 @@ impl App {
                     metadata_only: false,
                     field_selector: None,
                     label_selector: None,
+                    all_namespaces: false,
                 };
                 if *plural == "events" {
                     kind.field_selector = Some("type=Warning".to_owned());
                 }
                 Some(kind)
             })
+            .chain(crate::argo::overview_kinds(&self.cluster.resources))
             .collect()
     }
 
@@ -614,14 +747,44 @@ impl App {
         let Some(problem) = self.selected_problem().cloned() else {
             return Update::none();
         };
+        self.jump_to(
+            &problem.group,
+            &problem.kind,
+            problem.namespace,
+            &problem.name,
+            graph,
+        )
+    }
+
+    /// Show an object in its kind's table (`graph`: in the graph), in its
+    /// namespace when another is shown.
+    pub fn jump_to(
+        &mut self,
+        group: &str,
+        kind: &str,
+        namespace: Option<String>,
+        name: &str,
+        graph: bool,
+    ) -> Update<Msg> {
         let Some(resource) = self
             .cluster
             .resources
             .iter()
-            .find(|r| r.group == problem.group && r.kind == problem.kind)
+            .find(|r| r.group == group && r.kind == kind)
             .cloned()
         else {
-            return Update::none();
+            self.toast(Tone::Info, format!("{kind} is not served here"));
+            return Update::redraw();
+        };
+        let problem = Problem {
+            severity: Severity::Warning,
+            group: group.to_owned(),
+            kind: kind.to_owned(),
+            namespace,
+            name: name.to_owned(),
+            reason: String::new(),
+            restarts: None,
+            object: Object::default(),
         };
         let name = self.kind_name(&resource);
         let mut update = self.show_kind(&name);

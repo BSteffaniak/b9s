@@ -597,7 +597,7 @@ pub async fn call(env: &ToolEnv, name: &str, arguments: Value) -> Option<Result<
 }
 
 /// Preview, then perform through the app's confirmation.
-async fn perform(env: &ToolEnv, action: AppAction) -> Result<Value, ToolError> {
+pub(super) async fn perform(env: &ToolEnv, action: AppAction) -> Result<Value, ToolError> {
     let context = env.env();
     let preview =
         env.host(HostQuery::Preview(action.clone()))

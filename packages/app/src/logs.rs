@@ -213,6 +213,8 @@ pub struct SourceNames {
     pub pod: String,
     /// The container (empty: the pod's only one).
     pub container: String,
+    /// Its side of an Argo Rollout (`stable`, `canary`; empty otherwise).
+    pub revision: String,
 }
 
 /// A position in the lines shown: the line (`seq`) and a row of it.
@@ -479,8 +481,30 @@ impl LogsView {
             .map(|s| SourceNames {
                 pod: s.pod.clone(),
                 container: s.container.clone().unwrap_or_default(),
+                revision: String::new(),
             })
             .collect();
+        // A rollout's pods: which side each is (`revision:` in the query,
+        // and before each line's source).
+        if let Some(rollout) = self.targets.iter().find_map(|t| {
+            t.object.as_ref().filter(|o| {
+                b9s_kube::models::argo::object_is(o, b9s_kube::models::rollouts::ROLLOUT)
+            })
+        }) {
+            for (i, s) in sources.iter().enumerate() {
+                let side = self
+                    .pods
+                    .iter()
+                    .find(|p| (&p.namespace, &p.name) == (&s.namespace, &s.pod))
+                    .and_then(|p| crate::argo::pod_side(rollout, &p.labels));
+                if let Some(side) = side {
+                    side.clone_into(&mut self.names[i].revision);
+                    if let Some(label) = self.sources.get_mut(i) {
+                        *label = format!("{side} {label}");
+                    }
+                }
+            }
+        }
         self.detectors = sources
             .iter()
             .map(|s| {
@@ -648,6 +672,7 @@ impl LogsView {
                 record: &entry.record,
                 pod: &names.pod,
                 container: &names.container,
+                revision: &names.revision,
             };
             if self.query.matches(&facts) {
                 self.matches.hits.push_back(entry.seq);
@@ -936,6 +961,13 @@ pub enum ChoicePurpose {
     },
     /// The revision to roll a Helm release back to, by row.
     HelmRollback(Vec<u32>),
+    /// The deployment to roll an Argo CD app back to, by row (its ids).
+    ArgoRollback {
+        /// The app.
+        target: Box<crate::writes::Target>,
+        /// The history ids, by row.
+        ids: Vec<i64>,
+    },
     /// The revision to diff a Helm release's latest with, by row.
     HelmDiff(Vec<u32>),
     /// What uses an object: where each row jumps (the first: the graph).
@@ -1283,8 +1315,8 @@ impl App {
             view.status = LogStatus::Failed("no such container in these pods".to_owned());
             return cancel;
         }
-        view.read_with(&sources, &rules);
         view.sources = labels;
+        view.read_with(&sources, &rules);
         view.received = false;
         view.status = LogStatus::Connecting;
         let plan = LogPlan {
@@ -1460,6 +1492,9 @@ impl App {
             ChoicePurpose::HelmRollback(revisions) => revisions
                 .get(index)
                 .map_or_else(Update::redraw, |revision| self.rollback_to(*revision)),
+            ChoicePurpose::ArgoRollback { target, ids } => ids
+                .get(index)
+                .map_or_else(Update::redraw, |id| self.argo_rollback_chosen(*target, *id)),
             ChoicePurpose::HelmDiff(revisions) => revisions
                 .get(index)
                 .map_or_else(Update::redraw, |revision| self.diff_release_with(*revision)),

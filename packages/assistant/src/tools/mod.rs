@@ -17,6 +17,7 @@
 //!   values (and Helm's release payloads) never reach the model.
 
 mod actions;
+mod argo;
 pub mod cluster;
 mod kube;
 pub mod redact;
@@ -243,7 +244,10 @@ pub fn schema<T: JsonSchema>() -> serde_json::Value {
 
 /// Every tool.
 pub fn specs() -> impl Iterator<Item = ToolSpec> {
-    kube::SPECS.into_iter().chain(actions::SPECS)
+    kube::SPECS
+        .into_iter()
+        .chain(argo::SPECS)
+        .chain(actions::SPECS)
 }
 
 /// b9s's tools as Bcode app tools (`b9s.<tool>`).
@@ -393,6 +397,9 @@ async fn call(
     if let Some(result) = kube::call(env, name, arguments.clone()).await {
         return result;
     }
+    if let Some(result) = argo::call(env, name, arguments.clone()).await {
+        return result;
+    }
     if let Some(result) = actions::call(env, name, arguments).await {
         return result;
     }
@@ -522,6 +529,9 @@ pub(crate) mod tests {
             "b9s.helm_history",
             "b9s.saved_filters",
             "b9s.port_forwards",
+            "b9s.argo_apps",
+            "b9s.argo_app",
+            "b9s.rollouts",
         ];
         for read in reads {
             assert_eq!(class(read), Some(ToolPolicy::ReadOnly), "{read}");
@@ -547,6 +557,15 @@ pub(crate) mod tests {
             "b9s.helm_rollback",
             "b9s.helm_uninstall",
             "b9s.exec_command",
+            "b9s.argo_refresh",
+            "b9s.argo_sync",
+            "b9s.argo_rollback",
+            "b9s.argo_autosync",
+            "b9s.rollout_promote",
+            "b9s.rollout_abort",
+            "b9s.rollout_retry",
+            "b9s.rollout_pause",
+            "b9s.rollout_resume",
         ];
         for write in writes {
             assert_eq!(class(write), Some(ToolPolicy::HostConfirmed), "{write}");

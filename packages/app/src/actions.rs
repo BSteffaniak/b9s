@@ -10,7 +10,7 @@
 //!
 //! | action | unprotected context | protected context |
 //! |---|---|---|
-//! | writes (delete, scale, restart, edit, set image, label, annotate, trigger, cordon, drain, evict, apply, Helm uninstall and rollback) | yes/no, after the server's dry run | the context's name typed |
+//! | writes (delete, scale, restart, edit, set image, label, annotate, trigger, cordon, drain, evict, apply, Helm uninstall and rollback, Argo CD refresh, sync, rollback, sync policy and terminate, Argo Rollouts promote, abort, retry, pause, resume, restart, set image and undo) | yes/no, after the server's dry run | the context's name typed |
 //! | a shell or attach (anything can run in it) | runs at once | the context's name typed |
 //! | a node shell (a privileged pod on the node; off unless the context allows it) | yes/no, after the server's dry run of the pod | the context's name typed |
 //! | a port-forward, revealing a Secret | runs at once | yes/no |
@@ -29,6 +29,11 @@
 //! with its managers and `force` offered as an option), and uninstalling
 //! or rolling back a Helm release ([`crate::helm`]); they ask like any
 //! other.
+//!
+//! A write to an object an Argo CD app manages (by its tracking) adds a
+//! warning line per app: automated sync with selfHeal reverts it;
+//! otherwise the app shows `OutOfSync` until git matches; a delete without
+//! automated prune comes back on the next sync. Information only.
 //!
 //! RBAC reviews are not writes. "Can I" sends a `SelfSubjectAccessReview`
 //! and a `SelfSubjectRulesReview` ([`crate::rbac_ui`]): the API calls them
@@ -298,6 +303,7 @@ fn write_lines(write: &Write) -> Vec<PreviewLine> {
                     .join(" ")
             )));
         }
+        WriteKind::Argo(argo) => lines.extend(argo.describe()),
         _ => {}
     }
     if write.kind.destructive() {
@@ -397,6 +403,12 @@ pub fn preview(app: &App, action: &AppAction) -> Result<Preview, String> {
         AppAction::Write(write) => {
             let mut lines = vec![context];
             lines.extend(write_lines(write));
+            // Information only: Argo CD manages some of the targets.
+            lines.extend(
+                crate::argo::managed_warnings(&app.argo.index, write)
+                    .into_iter()
+                    .map(|w| PreviewLine::new(LineTone::Warning, w)),
+            );
             Preview {
                 title: write.title(),
                 lines,
@@ -582,6 +594,11 @@ impl App {
         let merged = waiting.clone();
         let mut lines = vec![open.lines[0].clone()];
         lines.extend(write_lines(&merged));
+        lines.extend(
+            crate::argo::managed_warnings(&self.argo.index, &merged)
+                .into_iter()
+                .map(|w| PreviewLine::new(LineTone::Warning, w)),
+        );
         open.lines = lines;
         open.title = merged.title();
         open.id = id;
@@ -639,6 +656,11 @@ impl App {
         let write = write.clone();
         let mut lines = vec![confirm.lines[0].clone()];
         lines.extend(write_lines(&write));
+        lines.extend(
+            crate::argo::managed_warnings(&self.argo.index, &write)
+                .into_iter()
+                .map(|w| PreviewLine::new(LineTone::Warning, w)),
+        );
         confirm.lines = lines;
         confirm.title = write.title();
         confirm.id = id;

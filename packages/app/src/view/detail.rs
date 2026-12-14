@@ -172,6 +172,155 @@ fn release(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect, tab: DetailTab) 
     scrolled(cx, body, &lines, &mut app.resources.detail.scroll);
 }
 
+/// Argo's tabs: an app's Summary, Resources and History (the last two
+/// with a cursor; marked resources sync alone), an `ApplicationSet`'s or
+/// `AppProject`'s Summary, a rollout's Steps and Analysis.
+#[allow(clippy::too_many_lines)] // one arm per tab
+fn argo(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect, tab: DetailTab, focused: bool) {
+    use b9s_kube::models::argo as cd;
+    let theme = app.theme;
+    let bg = panel_bg(&theme);
+    let width = usize::from(body.width);
+    let now = app.now();
+    let Some(object) = app.argo_object().cloned() else {
+        if let Loadable::Failed(e) = &app.resources.detail.object {
+            let e = e.clone();
+            state_line(app, cx, body, &e, Tone::Error);
+        } else {
+            let text = format!("{} Loading…", ui::spinner(app.tick));
+            state_line(app, cx, body, &text, Tone::Muted);
+        }
+        return;
+    };
+    let kind = object.kind().unwrap_or_default().to_owned();
+    let key = |action| app.keymap.key(action).unwrap_or_default();
+    let note = |text: String| Line::from_spans(vec![Span::styled(text, theme.muted().bg(bg))]);
+    let lines: Vec<Line> = match tab {
+        DetailTab::ArgoSummary if kind == cd::APPLICATION_SET => describe_lines(
+            &theme,
+            &crate::argo::appset_summary(&object, &app.resources.detail.related),
+            width,
+        ),
+        DetailTab::ArgoSummary if kind == cd::APP_PROJECT => {
+            describe_lines(&theme, &crate::argo::project_summary(&object), width)
+        }
+        DetailTab::ArgoSummary => {
+            describe_lines(&theme, &crate::argo::app_summary(&object, now), width)
+        }
+        DetailTab::RolloutSteps => {
+            describe_lines(&theme, &crate::argo::steps_lines(&object, now), width)
+        }
+        DetailTab::RolloutAnalysis => describe_lines(
+            &theme,
+            &crate::argo::analysis_lines(&object, &app.resources.detail.related, now),
+            width,
+        ),
+        DetailTab::ArgoResources | DetailTab::ArgoHistory => {
+            let resources = tab == DetailTab::ArgoResources;
+            let rows: Vec<(String, Option<Tone>, bool)> = if resources {
+                let marks = &app.resources.detail.argo_marks;
+                cd::resources(object.value())
+                    .iter()
+                    .map(|r| {
+                        let tone = if r.requires_pruning || r.out_of_sync() {
+                            Some(Tone::Warning)
+                        } else {
+                            crate::argo::status_tone(&r.health).filter(|t| *t != Tone::Success)
+                        };
+                        (
+                            crate::argo::resource_line(r),
+                            tone,
+                            marks.contains(&r.key()),
+                        )
+                    })
+                    .collect()
+            } else {
+                cd::history(object.value())
+                    .iter()
+                    .map(|h| (crate::argo::history_line(h, now), None, false))
+                    .collect()
+            };
+            let cursor = app
+                .resources
+                .detail
+                .argo_cursor
+                .min(rows.len().saturating_sub(1));
+            app.resources.detail.argo_cursor = cursor;
+            let head = if resources {
+                let marked = app.resources.detail.argo_marks.len();
+                note(format!(
+                    "  {:<22} {:<40} {:<10} {:<12} {}",
+                    "KIND",
+                    "NAMESPACE/NAME",
+                    "SYNC",
+                    "HEALTH",
+                    if marked > 0 {
+                        format!(
+                            "{marked} marked · {} syncs",
+                            key(crate::keymap::Action::ArgoSync)
+                        )
+                    } else {
+                        String::new()
+                    }
+                ))
+            } else {
+                note(format!(
+                    "  {:>4}  {:<24} {:<20} {}   {} rolls back to it",
+                    "ID",
+                    "REVISION",
+                    "DEPLOYED",
+                    "BY",
+                    key(crate::keymap::Action::ArgoRollback)
+                ))
+            };
+            if rows.is_empty() {
+                ui::put(cx, body.x, body.y, body.width, &head);
+                let text = if resources {
+                    "No managed resources yet"
+                } else {
+                    "No deployments yet"
+                };
+                return state_line(app, cx, ui::row(body, 1), text, Tone::Muted);
+            }
+            // Keep the cursor in view.
+            let height = usize::from(body.height).saturating_sub(1).max(1);
+            let scroll = &mut app.resources.detail.scroll;
+            if cursor < *scroll {
+                *scroll = cursor;
+            } else if cursor >= *scroll + height {
+                *scroll = cursor + 1 - height;
+            }
+            let scroll = *scroll;
+            ui::put(cx, body.x, body.y, body.width, &head);
+            for (i, (text, tone, marked)) in rows.iter().enumerate().skip(scroll).take(height) {
+                let y = body.y + 1 + u16::try_from(i - scroll).unwrap_or(0);
+                let selected = i == cursor;
+                let (fill, plain) = super::table::row_styles(&theme, selected, focused);
+                let row_bg = fill.bg.unwrap_or(bg);
+                ui::fill(cx, Rect::new(body.x, y, body.width, 1), fill);
+                let style = match tone {
+                    Some(t) if !(selected && focused) => theme.tone_text(*t).bg(row_bg),
+                    _ => plain,
+                };
+                let mark = if *marked { "✓ " } else { "  " };
+                ui::put(
+                    cx,
+                    body.x,
+                    y,
+                    body.width,
+                    &Line::from_spans(vec![
+                        Span::styled(mark, theme.tone_text(Tone::Special).bg(row_bg)),
+                        Span::styled(ui::ellipsize(text, width.saturating_sub(2)), style),
+                    ]),
+                );
+            }
+            return;
+        }
+        _ => Vec::new(),
+    };
+    scrolled(cx, body, &lines, &mut app.resources.detail.scroll);
+}
+
 /// Description lines as styled lines.
 pub fn describe_lines(theme: &Theme, lines: &[DLine], width: usize) -> Vec<Line> {
     let bg = panel_bg(theme);
@@ -353,6 +502,16 @@ pub fn resource(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: bo
     if app.release_target().is_some() {
         return release(app, cx, body, tab);
     }
+    if matches!(
+        tab,
+        DetailTab::ArgoSummary
+            | DetailTab::ArgoResources
+            | DetailTab::ArgoHistory
+            | DetailTab::RolloutSteps
+            | DetailTab::RolloutAnalysis
+    ) {
+        return argo(app, cx, body, tab, focused);
+    }
     let detail = &app.resources.detail;
     let lines = match (tab, &detail.object) {
         (DetailTab::Events, _) => match &detail.events {
@@ -393,7 +552,12 @@ pub fn resource(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: bo
             | DetailTab::History
             | DetailTab::Values
             | DetailTab::Manifest
-            | DetailTab::Diff,
+            | DetailTab::Diff
+            | DetailTab::ArgoSummary
+            | DetailTab::ArgoResources
+            | DetailTab::ArgoHistory
+            | DetailTab::RolloutSteps
+            | DetailTab::RolloutAnalysis,
             Loadable::Ready(_),
         ) => return,
     };

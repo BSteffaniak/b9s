@@ -19,8 +19,8 @@
 │           │  alt+k        Force-delete: grace period 0, without waiting for it to stop                   │           │
 │     Waitin│  e            Edit the resource in $EDITOR (kubectl edit)                                    │t          │
 │        con│  alt+s        Scale the workload (replicas)                                                  │           │
-│           │  R            Restart the workload's pods (kubectl rollout restart)                          │           │
-│           │  i            Set a container's image (kubectl set image)                                    │           │
+│           │  R            Restart the workload's pods (kubectl rollout restart; an Argo Rollout too)     │           │
+│           │  i            Set a container's image (kubectl set image; on an Argo Rollout, the plugin's)  │           │
 │           │  alt+l        Add or remove labels (key=value, key-)                                         │           │
 │           │  alt+a        Add or remove annotations (key=value, key-)                                    │           │
 │           │  ^Z           Suspend the `CronJob` (no new runs until resumed)                              │           │
@@ -30,7 +30,7 @@
 │           │  u            Uncordon the node (schedulable again)                                          │           │
 │           │  alt+d        Drain the node: cordon it and evict its pods                                   │           │
 │           │  alt+e        Evict the pod (its disruption budgets allowing)                                │           │
-│           │   j  scroll   ^D  page   q  close                                                     88/280 │           │
+│           │   j  scroll   ^D  page   q  close                                                     88/308 │           │
 ╰───────────╰──────────────────────────────────────────────────────────────────────────────────────────────╯───────────╯
  staging · shop                                                                                             theme vault
 

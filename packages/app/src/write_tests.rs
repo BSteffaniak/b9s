@@ -71,6 +71,9 @@ pub struct FakeApi {
     pub plan: Option<DrainPlan>,
     /// Objects whose server-side apply conflicts (unless forced).
     pub conflicts: Mutex<Vec<String>>,
+    /// The cluster's CRDs have no `status` subresource (Argo Rollouts
+    /// before 0.10): patching one is a 404.
+    pub no_status: bool,
     pub(crate) running: AtomicUsize,
     /// The most requests in flight at once.
     pub most: AtomicUsize,
@@ -142,6 +145,25 @@ fn merge(base: &mut Value, over: &Value) {
             }
         }
         (base, over) => *base = over.clone(),
+    }
+}
+
+/// RFC 7386: `patch` merged into `target`, `null` removing.
+fn merge_patch(target: &mut Value, patch: &Value) {
+    let Value::Object(patch) = patch else {
+        *target = patch.clone();
+        return;
+    };
+    if !target.is_object() {
+        *target = json!({});
+    }
+    let map = target.as_object_mut().expect("an object");
+    for (k, v) in patch {
+        if v.is_null() {
+            map.remove(k);
+        } else {
+            merge_patch(map.entry(k.clone()).or_insert(Value::Null), v);
+        }
     }
 }
 
@@ -253,6 +275,42 @@ impl KubeApi for FakeApi {
                 dry_run,
             )
             .await?;
+            // A merge patch answers with the object patched (RFC 7386).
+            if matches!(kind, PatchKind::Merge)
+                && let Some(live) = self.object(&resource.plural, namespace, name)
+            {
+                let mut value = live.into_value();
+                merge_patch(&mut value, body);
+                return Ok(value);
+            }
+            Ok(body.clone())
+        })
+    }
+
+    fn patch_subresource<'a>(
+        &'a self,
+        _resource: &'a b9s_kube::models::ApiResource,
+        namespace: Option<&'a str>,
+        name: &'a str,
+        subresource: &'a str,
+        _kind: &'a PatchKind,
+        body: &'a Value,
+        dry_run: bool,
+    ) -> ApiFuture<'a, Value> {
+        Box::pin(async move {
+            self.call(
+                format!("patch-{subresource} {} {body}", at(namespace, name)),
+                name,
+                dry_run,
+            )
+            .await?;
+            if self.no_status {
+                return Err(status(
+                    404,
+                    "NotFound",
+                    "the server could not find the requested resource",
+                ));
+            }
             Ok(body.clone())
         })
     }
@@ -295,13 +353,16 @@ impl KubeApi for FakeApi {
         Box::pin(async move {
             self.call(
                 format!(
-                    "replace {} rv={} replicas={}",
+                    "replace {} rv={} replicas={}{}",
                     at(namespace, name),
                     object
                         .pointer("/metadata/resourceVersion")
                         .and_then(Value::as_str)
                         .unwrap_or("-"),
-                    object.pointer("/spec/replicas").unwrap_or(&Value::Null)
+                    object.pointer("/spec/replicas").unwrap_or(&Value::Null),
+                    object
+                        .get("operation")
+                        .map_or_else(String::new, |op| format!(" operation={op}"))
                 ),
                 name,
                 dry_run,
@@ -518,7 +579,7 @@ pub fn connected(context: &str, fake: FakeApi) -> (App, Arc<FakeApi>) {
     connected_with(launch(context), fake)
 }
 
-fn connected_with(launch: Launch, fake: FakeApi) -> (App, Arc<FakeApi>) {
+pub fn connected_with(launch: Launch, fake: FakeApi) -> (App, Arc<FakeApi>) {
     let mut app = App::new(launch);
     connect_with(&mut app, graph_discovery());
     feed(&mut app, Feed::Namespaces, Snapshot::Table(namespaces()));
@@ -576,7 +637,7 @@ pub fn pending_write(app: &App) -> (u64, Write) {
 }
 
 /// Run the open confirmation's dry run, as its command would.
-fn run_check(app: &mut App, fake: &FakeApi) {
+pub fn run_check(app: &mut App, fake: &FakeApi) {
     let (id, write) = pending_write(app);
     let checked = block_on(writes::check(fake, &write));
     let _ = app.on_message(Msg::Checked { id, checked });
@@ -596,7 +657,7 @@ pub fn check_text(app: &App) -> String {
 }
 
 /// Confirm (yes) and run the write, as its command would.
-fn confirm_and_run(app: &mut App, fake: &FakeApi, yes: &Event) {
+pub fn confirm_and_run(app: &mut App, fake: &FakeApi, yes: &Event) {
     let (_, write) = pending_write(app);
     press(app, yes);
     assert!(app.modal.is_none(), "confirmed");

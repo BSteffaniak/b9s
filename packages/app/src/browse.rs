@@ -502,6 +502,13 @@ impl App {
                 out.push(graph);
             }
         }
+        // Argo CD's Applications, for the `ARGO` column and write warnings
+        // (only where Argo CD is served).
+        if self.tab == Screen::Resources
+            && let Some(apps) = self.argo_apps_resource()
+        {
+            out.push(spec(Feed::Argo, apps, None));
+        }
         if self.tab == Screen::Overview {
             let kinds = self.overview_kinds();
             if let Some(first) = kinds.first() {
@@ -624,7 +631,7 @@ impl App {
                         Feed::Events => self.events.status = Some(FeedStatus::Listing),
                         Feed::Graph => self.resources.graph.status = Some(FeedStatus::Listing),
                         Feed::Overview => self.overview.status = Some(FeedStatus::Listing),
-                        Feed::Namespaces => {}
+                        Feed::Namespaces | Feed::Argo => {}
                     }
                     update = update.with_subscription(source::subscribe(spec.clone()));
                 }
@@ -661,8 +668,16 @@ impl App {
             Feed::Table => {
                 self.resources.status = Some(update.status);
                 if let Some(Snapshot::Table(table)) = update.snapshot {
+                    // Argo's kinds get b9s's columns.
+                    let table = self
+                        .resources
+                        .resource
+                        .as_ref()
+                        .and_then(|r| crate::argo::decorate(r, &table, self.now()))
+                        .unwrap_or(table);
                     self.resources.table = Some(table);
                     self.refresh_view();
+                    self.refresh_argo_cells();
                     self.fill_release_cells();
                     self.resources.facts.table += 1;
                     self.resources.fetched = Some(update.at);
@@ -680,6 +695,18 @@ impl App {
                     names.sort();
                     self.namespaces = names;
                 }
+            }
+            Feed::Argo => {
+                match (update.snapshot, update.status) {
+                    (Some(Snapshot::Objects(apps)), _) => {
+                        return self.on_argo_apps(apps).merge(Update::redraw());
+                    }
+                    (None, FeedStatus::Failed(why) | FeedStatus::Reconnecting(why)) => {
+                        self.on_argo_problem(why);
+                    }
+                    _ => {}
+                }
+                return Update::none();
             }
             Feed::Events => {
                 self.events.status = Some(update.status);
@@ -1026,6 +1053,17 @@ impl App {
                 .unwrap_or(out.len());
             out.splice(at..at, metrics.iter().map(|m| Column::Metric(*m)));
         }
+        // The Argo CD app managing a row's object, before Age.
+        if !self.resources.argo_cells.is_empty() {
+            let at = out
+                .iter()
+                .position(|c| {
+                    matches!(c, Column::Cell(i)
+                        if table.column_definitions[*i].name.eq_ignore_ascii_case("Age"))
+                })
+                .unwrap_or(out.len());
+            out.insert(at, Column::Argo);
+        }
         out
     }
 
@@ -1035,6 +1073,7 @@ impl App {
         match column {
             Column::Namespace => "Namespace".to_owned(),
             Column::Metric(metric) => metric.name().to_owned(),
+            Column::Argo => "Argo".to_owned(),
             Column::Custom(i) => self
                 .resources
                 .columns_view
@@ -1063,6 +1102,13 @@ impl App {
                 .get(index)
                 .map_or_else(String::new, |u| u.text(metric)),
             Column::Custom(i) => self.custom_cell(row, i),
+            Column::Argo => self
+                .resources
+                .argo_cells
+                .get(index)
+                .cloned()
+                .flatten()
+                .unwrap_or_default(),
         }
     }
 
@@ -1392,6 +1438,9 @@ impl App {
         detail.yaml.clear();
         detail.events = Loadable::Idle;
         detail.release = Loadable::Idle;
+        detail.related = Loadable::Idle;
+        detail.argo_cursor = 0;
+        detail.argo_marks.clear();
         detail.scroll = 0;
         if b9s_kube::models::helm::is_release(&target.resource) {
             let Some((key, release)) = self.release_target() else {
@@ -1402,6 +1451,13 @@ impl App {
         let mut update = self.fetch_object(&target).merge(self.follow_logs_soon());
         if self.resources.detail.tab == DetailTab::Events {
             update = update.merge(self.fetch_object_events());
+        }
+        // A rollout's analysis runs, an ApplicationSet's apps.
+        if (self.detail_tab() == DetailTab::RolloutAnalysis
+            && crate::argo::is(&target.resource, b9s_kube::models::rollouts::ROLLOUT))
+            || crate::argo::is(&target.resource, b9s_kube::models::argo::APPLICATION_SET)
+        {
+            update = update.merge(self.fetch_argo_related());
         }
         update
     }
@@ -1504,6 +1560,9 @@ impl App {
             .is_some_and(b9s_kube::models::helm::is_release)
         {
             return DetailTab::RELEASE.to_vec();
+        }
+        if let Some(tabs) = resource.as_ref().and_then(Self::argo_tabs) {
+            return tabs;
         }
         DetailTab::ALL
             .into_iter()

@@ -282,6 +282,33 @@ impl Client {
             .await
     }
 
+    /// Patch a subresource of an object (`status`): Argo Rollouts' promote,
+    /// abort and retry write `status` there.
+    ///
+    /// # Errors
+    ///
+    /// * As [`Client::patch`]; [`Error::NotFound`] when the kind has no such
+    ///   subresource
+    #[allow(clippy::too_many_arguments)] // the patch's, and the subresource
+    pub async fn patch_subresource(
+        &self,
+        resource: &ApiResource,
+        namespace: Option<&str>,
+        name: &str,
+        subresource: &str,
+        kind: &PatchKind,
+        body: &Value,
+        dry_run: bool,
+    ) -> Result<Value, Error> {
+        self.patch_path(
+            &format!("{}/{subresource}", resource.object_path(namespace, name)),
+            kind,
+            body,
+            dry_run,
+        )
+        .await
+    }
+
     async fn patch_path(
         &self,
         object_path: &str,

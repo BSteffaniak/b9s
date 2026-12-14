@@ -115,6 +115,8 @@ impl App {
             Msg::Object { key, result } => self.on_object(&key, result),
             Msg::GraphLayout { graph, layout } => self.graph_layout_done(graph, layout),
             Msg::ObjectEvents { key, result } => self.on_object_events(&key, result),
+            Msg::ArgoConfig { generation, result } => self.on_argo_config(generation, result),
+            Msg::Related { key, result } => self.on_related(&key, result),
             Msg::LogsResolved { stream, result } => self.logs_resolved(stream, result),
             Msg::Logs { stream, event } => self.on_logs(stream, event),
             Msg::LogsReconnect { stream } => self.logs_reconnect(stream),

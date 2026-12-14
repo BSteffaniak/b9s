@@ -10,7 +10,7 @@
 │         │ › Forward a local port to the pod, service or workload                             resources  f  │         │
 │         │ › Switch between the table and the graph                                           resources  V  │         │
 │         │ › Apply a manifest file or directory (server-side apply as b9s)                       global  A  │         │
-│         │ › Set a container's image (kubectl set image)                                      resources  i  │         │
+│         │ › Set a container's image (kubectl set image; on an Argo Rollout, the plugin's)    resources  i  │         │
 │         │ › Evict the pod (its disruption budgets allowing)                              resources  alt+e  │         │
 │         │                                                                                                  │         │
 │         │                                                                                                  │         │

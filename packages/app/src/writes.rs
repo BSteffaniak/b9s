@@ -74,6 +74,18 @@ pub trait KubeApi: Send + Sync + std::fmt::Debug {
         body: &'a Value,
         dry_run: bool,
     ) -> ApiFuture<'a, Value>;
+    /// Patch a subresource of an object (`status`).
+    #[allow(clippy::too_many_arguments)] // the client's own signature
+    fn patch_subresource<'a>(
+        &'a self,
+        resource: &'a ApiResource,
+        namespace: Option<&'a str>,
+        name: &'a str,
+        subresource: &'a str,
+        kind: &'a PatchKind,
+        body: &'a Value,
+        dry_run: bool,
+    ) -> ApiFuture<'a, Value>;
     /// Replace an object.
     fn replace<'a>(
         &'a self,
@@ -190,6 +202,28 @@ impl KubeApi for Client {
     ) -> ApiFuture<'a, Value> {
         Box::pin(Self::patch(
             self, resource, namespace, name, kind, body, dry_run,
+        ))
+    }
+
+    fn patch_subresource<'a>(
+        &'a self,
+        resource: &'a ApiResource,
+        namespace: Option<&'a str>,
+        name: &'a str,
+        subresource: &'a str,
+        kind: &'a PatchKind,
+        body: &'a Value,
+        dry_run: bool,
+    ) -> ApiFuture<'a, Value> {
+        Box::pin(Self::patch_subresource(
+            self,
+            resource,
+            namespace,
+            name,
+            subresource,
+            kind,
+            body,
+            dry_run,
         ))
     }
 
@@ -608,12 +642,14 @@ pub enum WriteKind {
     /// Roll a Helm release back to an earlier revision (no targets: the
     /// plan has them).
     Rollback(Box<crate::helm::RollbackPlan>),
+    /// An Argo CD or Argo Rollouts write ([`crate::argo_writes`]).
+    Argo(Box<crate::argo_writes::ArgoWrite>),
 }
 
 impl WriteKind {
     /// `Delete`, `Scale`, …
     #[must_use]
-    pub const fn verb(&self) -> &'static str {
+    pub fn verb(&self) -> &'static str {
         match self {
             Self::Delete(DeleteChoice { force: true, .. }) => "Force-delete",
             Self::Delete(_) => "Delete",
@@ -638,12 +674,13 @@ impl WriteKind {
             Self::Apply { .. } => "Apply",
             Self::Uninstall { .. } => "Uninstall",
             Self::Rollback(_) => "Roll back",
+            Self::Argo(write) => write.verb(),
         }
     }
 
     /// `deleted`, `scaled`, …
     #[must_use]
-    pub const fn done(&self) -> &'static str {
+    pub fn done(&self) -> &'static str {
         match self {
             Self::Delete(_) | Self::Uninstall { .. } => "deleted",
             Self::Scale(_) => "scaled",
@@ -665,6 +702,7 @@ impl WriteKind {
             Self::Evict => "evicted",
             Self::Apply { .. } => "applied",
             Self::Rollback(_) => "rolled back",
+            Self::Argo(write) => write.done(),
         }
     }
 
@@ -1023,6 +1061,7 @@ async fn check_one(
         }
         // Checked as a whole (`check`).
         WriteKind::Rollback(_) => {}
+        WriteKind::Argo(write) => return crate::argo_writes::check(api, write, target).await,
     }
     Ok((lines, None))
 }
@@ -1323,11 +1362,12 @@ pub struct Outcome {
 
 /// Whether a workload's rollout can be followed.
 fn rolls_out(resource: &ApiResource) -> bool {
-    resource.group == "apps"
+    (resource.group == "apps"
         && matches!(
             resource.kind.as_str(),
             "Deployment" | "StatefulSet" | "DaemonSet" | "ReplicaSet"
-        )
+        ))
+        || b9s_kube::models::rollouts::is_rollout(&resource.group, &resource.kind)
 }
 
 /// One target's write.
@@ -1445,6 +1485,11 @@ pub(crate) async fn execute_one(api: &dyn KubeApi, kind: &WriteKind, target: &Ta
                 }
             }
             WriteKind::Rollback(_) => done(String::new()),
+            WriteKind::Argo(write) => {
+                let (text, next) = crate::argo_writes::execute(api, write, target).await?;
+                follow = next;
+                done(text)
+            }
         }
     }
     .await;
@@ -1596,6 +1641,16 @@ pub fn progress(object: &Object, job: bool) -> Progress {
         let active = int(object, "/status/active").unwrap_or(0);
         return Progress::Waiting(format!("{active} running, {succeeded} succeeded"));
     }
+    // Argo's kinds say where they are themselves (a Rollout's
+    // `observedGeneration` is a string).
+    let argo = object
+        .api_version()
+        .is_some_and(|v| v.split('/').next() == Some(b9s_kube::models::argo::GROUP));
+    match object.kind().unwrap_or_default() {
+        b9s_kube::models::rollouts::ROLLOUT if argo => return rollout_progress(object),
+        b9s_kube::models::argo::APPLICATION if argo => return app_progress(object),
+        _ => {}
+    }
     let generation = int(object, "/metadata/generation").unwrap_or(0);
     let observed = int(object, "/status/observedGeneration").unwrap_or(0);
     if observed < generation {
@@ -1661,6 +1716,52 @@ pub fn progress(object: &Object, job: bool) -> Progress {
                 Progress::Done(format!("{replicas} available"))
             }
         }
+    }
+}
+
+/// Where a `Rollout` is: done when `Healthy`, failed when `Degraded` or
+/// aborted (`GetRolloutPhase`), else waiting with its phase and message.
+fn rollout_progress(object: &Object) -> Progress {
+    let summary = b9s_kube::models::rollouts::RolloutSummary::of(object);
+    let message = if summary.message.is_empty() {
+        summary.phase.clone()
+    } else {
+        format!("{}: {}", summary.phase, summary.message)
+    };
+    match summary.phase.as_str() {
+        "Healthy" => Progress::Done("Healthy".to_owned()),
+        "Degraded" | "Aborted" => Progress::Failed(message),
+        _ => Progress::Waiting(format!("{message} · step {}", summary.step_text())),
+    }
+}
+
+/// Where an `Application`'s operation is: asked for, running, or how it
+/// ended.
+fn app_progress(object: &Object) -> Progress {
+    use b9s_kube::models::argo::OperationState;
+    let requested = object.pointer("/operation").is_some_and(|o| !o.is_null());
+    match OperationState::of(object.value()) {
+        Some(state) if state.running() => Progress::Waiting(format!(
+            "{}{}",
+            state.phase,
+            if state.message.is_empty() {
+                String::new()
+            } else {
+                format!(": {}", state.message)
+            }
+        )),
+        _ if requested => {
+            Progress::Waiting("waiting for the controller to take the sync".to_owned())
+        }
+        Some(state) if state.failed() => {
+            Progress::Failed(format!("{}: {}", state.phase, state.message))
+        }
+        Some(state) => Progress::Done(if state.message.is_empty() {
+            state.phase
+        } else {
+            state.message
+        }),
+        None => Progress::Waiting("waiting for the controller to take the sync".to_owned()),
     }
 }
 

@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ◇ rollouts · shop · 3 · N ago  ───────────────────────────────────────────────────────────────────────────────┤ ▾ ⤡ ├╮
+│ NAME    STRATEGY   STATUS    STEP    WEIGHT    DESIRED    READY    UPDATED    AVAILABLE   STABLE    CANARY    AGE    │
+│ api     blueGreen  Healthy   -       -         2          2        2          2           77aa                21d    │
+│ cart    canary     Aborted   1/5     20%       5          6        1          6           5c4d8a    6b9f7c    11d    │
+│ web     canary     Paused    1/5     20%       5          6        1          6           5c4d8a    6b9f7c    11d    │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ staging · shop                                                                                             theme vault
+  /  filter   I  steps   K  analysis   p  promote   P  full   alt+q  abort   alt+y  retry   l  logs   ?  help

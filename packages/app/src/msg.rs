@@ -33,6 +33,21 @@ pub enum Msg {
         /// It, or why not.
         result: Result<Box<Object>, String>,
     },
+    /// `argocd-cm`'s tracking settings (for connection `generation`).
+    ArgoConfig {
+        /// The connection it is for.
+        generation: u64,
+        /// The settings, or why not.
+        result: Result<b9s_kube::models::argo::Tracking, String>,
+    },
+    /// What the detail lists beside its object (a `Rollout`'s
+    /// `AnalysisRuns`, an `ApplicationSet`'s apps).
+    Related {
+        /// Which object.
+        key: String,
+        /// The objects, or why not.
+        result: Result<Vec<Object>, String>,
+    },
     /// A large graph laid out in the background.
     GraphLayout {
         /// The graph it was laid out from.

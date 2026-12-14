@@ -14,8 +14,11 @@
 //! * [`metrics`]: `metrics.k8s.io` pod and node usage
 //! * [`base64`]: the standard alphabet, as kubeconfigs and Secrets embed it
 //! * [`jsonpath`]: the `JSONPath` subset custom columns read
+//! * [`argo`]: Argo CD Applications (summaries, tracking, the operations b9s writes)
+//! * [`rollouts`]: Argo Rollouts (status, steps, analysis, the CLI's patches)
 //! * [`helm`]: Helm 3 releases from Helm's storage objects (metadata, decoding, encoding)
 
+pub mod argo;
 pub mod base64;
 pub mod helm;
 pub mod jsonpath;
@@ -23,6 +26,7 @@ pub mod metrics;
 pub mod object;
 pub mod quantity;
 pub mod resource;
+pub mod rollouts;
 pub mod status;
 pub mod table;
 pub mod time;

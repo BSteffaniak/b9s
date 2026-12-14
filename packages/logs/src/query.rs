@@ -8,6 +8,7 @@
 //! | `level:warn` | warn and above; `level:=warn` exactly; `level:error,fatal` either; `level:<info` below |
 //! | `pod:web-*` | from pods matching the glob (`*`, `?`; without either, containing it) |
 //! | `container:app` | from containers matching the glob |
+//! | `revision:canary` | from an Argo Rollout's pods on that side (`stable`, `canary`, `preview`, `old`) |
 //! | `f.status:5*` | whose field `status` matches the glob (exactly, ignoring case, without wildcards); `f.user:*` has the field |
 //! | `f.ms:>100` | whose field compares so (`<`, `<=`, `>`, `>=`): as numbers when both are, else as text |
 //! | `!term` | not matching the term |
@@ -38,6 +39,10 @@ pub const FIELDS: &[(&str, &str)] = &[
     ),
     ("pod:", "the pod; * and ? match anything"),
     ("container:", "the container"),
+    (
+        "revision:",
+        "an Argo Rollout's pods: stable, canary (preview), old",
+    ),
     (
         "f.",
         "a field of JSON or logfmt lines: f.status:500, f.ms:>100",
@@ -111,6 +116,8 @@ pub enum Term {
     Pod(String),
     /// The container (a glob).
     Container(String),
+    /// An Argo Rollout's side (a glob): `stable`, `canary`.
+    Revision(String),
     /// A field.
     Field {
         /// Its key.
@@ -140,6 +147,8 @@ pub struct Facts<'a> {
     pub pod: &'a str,
     /// Its container.
     pub container: &'a str,
+    /// Its side of an Argo Rollout (`stable`, `canary`; empty otherwise).
+    pub revision: &'a str,
 }
 
 /// A parsed query.
@@ -298,7 +307,7 @@ fn word_term(word: &str) -> Result<Option<Term>, String> {
         return Ok(Some(text_term(word)));
     };
     let name = field.to_ascii_lowercase();
-    let known = matches!(name.as_str(), "level" | "pod" | "container")
+    let known = matches!(name.as_str(), "level" | "pod" | "container" | "revision")
         || (name.starts_with("f.") && field.len() > 2);
     if !known {
         return Ok(Some(text_term(word)));
@@ -310,6 +319,7 @@ fn word_term(word: &str) -> Result<Option<Term>, String> {
         "level" => level_term(value).map_err(|e| format!("`{word}`: {e}"))?,
         "pod" => Term::Pod(value.to_owned()),
         "container" => Term::Container(value.to_owned()),
+        "revision" => Term::Revision(value.to_owned()),
         _ => {
             let key = field[2..].to_owned();
             let test = if value == "*" {
@@ -521,6 +531,7 @@ impl Term {
             Self::Container(pattern) => {
                 !facts.container.is_empty() && glob(pattern, facts.container)
             }
+            Self::Revision(pattern) => !facts.revision.is_empty() && glob(pattern, facts.revision),
             Self::Field { key, test } => facts
                 .record
                 .field(key)
@@ -549,11 +560,19 @@ mod tests {
             record: &record,
             pod: "web-7d9f-abcde",
             container: "app",
+            revision: "canary",
         })
     }
 
     const JSON: &str =
         r#"{"level":"warn","msg":"slow query","status":"504","ms":812,"user":"Ann"}"#;
+
+    #[test]
+    fn rollout_sides() {
+        assert!(hit("revision:canary", JSON));
+        assert!(!hit("revision:stable", JSON));
+        assert!(hit("!revision:stable", JSON));
+    }
 
     #[test]
     fn words_phrases_and_smart_case() {

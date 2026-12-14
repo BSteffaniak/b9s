@@ -394,6 +394,78 @@ as with `--no-hooks`. In the graph, a release owns what it manages (label
 `app.kubernetes.io/managed-by=Helm` and the `meta.helm.sh/release-*`
 annotations) and uses its storage Secrets.
 
+**Argo CD and Argo Rollouts.** Where discovery finds their CRDs
+(`argoproj.io`), b9s reads them through the Kubernetes API (never Argo
+CD's own API server); without them nothing below shows. Every write is
+previewed with the server's dry run and confirmed like any other
+(protected contexts need the name typed, `--read-only` refuses).
+
+- `:applications` (`:apps`) shows each app's sync, health, revision (a
+  chart's version for Helm sources), last sync, policy (`auto · heal ·
+  prune`, or `manual`), project, destination and how many of its objects
+  are out of sync, tinted. Its detail has Summary (`I`: sources,
+  destination, sync policy, conditions, the operation and each object's
+  last sync result), Resources (`M`: what the app manages, with sync and
+  health, hooks and prune candidates marked; `enter` jumps to the object's
+  row, `space` marks rows for a sync of those alone) and History (`alt+h`:
+  newest first). An ApplicationSet's Summary lists its generators and its
+  apps with their sync and health.
+- Any table whose rows Argo CD manages gets an `ARGO` column (`web ·
+  OutOfSync`). b9s works out which app manages an object as Argo CD does:
+  the `argocd.argoproj.io/tracking-id` annotation, or the
+  `app.kubernetes.io/instance` label when `argocd-cm`'s
+  `application.resourceTrackingMethod` is `label` (b9s reads `argocd-cm`
+  once per connection; without it, Argo CD's default, the annotation).
+- A write to a managed object says what Argo CD will do about it: with
+  self-heal on, Argo reverts it; otherwise the app shows OutOfSync until
+  git matches; a delete without automated prune comes back on the next
+  sync. A bulk confirmation names each app once.
+- In the graph, an Application owns what it manages and uses its
+  AppProject; an app folds into a zone like a namespace.
+- The overview lists apps that are Degraded, Missing or Unknown, whose
+  operation failed, or that are OutOfSync (with automated sync on, only
+  after five minutes, so a sync in flight is not noise), and
+  ApplicationSets with errors.
+- `alt+g` refreshes (the `argocd.argoproj.io/refresh` annotation; `alt+h`
+  in the confirmation makes it hard). `alt+y` syncs as `argocd app sync`
+  does, by setting the app's `operation` (refused while one is running);
+  the preview lists what is out of sync and what pruning would delete, and
+  `alt+r` (prune), `alt+d` (Argo CD's dry run), `alt+a` (apply only),
+  `alt+f` (force) and `alt+v` (a revision) change it. With rows marked in
+  the Resources tab, only those sync. b9s follows the sync to its end (the
+  header counts it, a notification says how it ended). `alt+r` rolls back
+  to a history entry you pick, as `argocd app rollback` does; Argo CD
+  refuses that while automated sync is on, so b9s offers to turn auto-sync
+  off first, as a separate confirmed write. `alt+t`, `alt+e` and `alt+p`
+  turn auto-sync, self-heal and auto-prune on or off (merge patches of
+  `spec.syncPolicy`, the diff shown). `alt+q` terminates a running sync
+  (the operation's phase set to `Terminating`, as Argo CD's API server
+  does).
+- `:rollouts` shows each Rollout's strategy, status and message, step
+  `x/y` and canary weight, replicas, the stable and canary pod hashes and
+  images. Its detail has Steps (`I`: the canary steps with the current one
+  marked, or a blue-green rollout's active and preview Services; the
+  traffic routing) and Analysis (`K`: its AnalysisRuns with each metric's
+  phase, counts, last values and message). In the graph, a Rollout owns
+  its ReplicaSets and AnalysisRuns, routes through its stable, canary,
+  active and preview Services, and uses its traffic routing (the NGINX or
+  ALB Ingress, Istio VirtualServices and DestinationRules, an SMI
+  TrafficSplit, Gateway API routes and the other routers' objects) and its
+  AnalysisTemplates.
+- On a Rollout (or several marked), each does what `kubectl argo rollouts`
+  does: `p` promotes (the next step, or past the pause), `P` promotes
+  fully, `alt+q` aborts, `alt+y` retries an aborted update, `ctrl+z`
+  pauses, `ctrl+r` resumes a rollout paused by hand, `alt+r` undoes to the
+  previous revision, `R` restarts (`spec.restartAt`) and `i` sets an
+  image. Status changes go through the status subresource (falling back
+  to the object where the CRD has none), as the plugin does. Rollouts
+  started or promoted from b9s are followed to Healthy, Degraded or
+  Aborted. The overview lists rollouts paused for promotion, degraded or
+  aborted, and failed AnalysisRuns.
+- `l` on a Rollout merges its pods' logs; `revision:canary` (or `stable`,
+  `preview`, `old`) in the logs query keeps one side.
+- Not yet: diffing an app against git (that needs Argo CD's API server).
+
 **RBAC.** `:rbac` lists every rule of every Role and ClusterRole (in the
 namespace, and every ClusterRole), one row per rule: its API groups,
 resources and verbs, the subjects it is granted to and the bindings that
@@ -574,13 +646,16 @@ context is protected.
   `+deploy/web+`), used by (what uses a Secret, ConfigMap, claim,
   ServiceAccount, PriorityClass or StorageClass, and how; names only),
   problems (the overview's), metrics, who can / what can / can I, Helm
-  releases and their history, saved filters, port-forwards.
+  releases and their history, saved filters, port-forwards, and where Argo
+  is installed, Argo CD apps (one in detail: managed objects, history) and
+  Argo Rollouts (steps, AnalysisRuns).
 - Writes, each previewed with the server's dry run and confirmed by you in
   b9s (several of the same write asked for together share one
   confirmation): delete, scale, rollout restart, set image, label, annotate,
   patch (a JSON merge patch, shown as a diff), apply, trigger, suspend and
   resume a CronJob, cordon, uncordon, drain, evict, start and stop a port-forward, Helm
-  rollback and uninstall, and running a command in a container (asked every
+  rollback and uninstall, Argo CD refresh, sync, rollback and auto-sync,
+  Argo Rollouts promote, abort, retry, pause and resume, and running a command in a container (asked every
   time, like a shell; its output goes back to the assistant). While it
   runs, b9s shows it live in a read-only tab of the Shell pane titled with
   the pod, container and command, which keeps the output and exit status

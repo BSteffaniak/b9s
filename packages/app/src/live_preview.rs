@@ -17,7 +17,9 @@
 //! maximized; `B9S_PREVIEW_REDACT=1` prints each log line as `…`. With
 //! `B9S_PREVIEW_CONTAINERS=1` it opens the first pod's containers
 //! (`enter`) and prints them maximized; `B9S_PREVIEW_KIND=workloads` lists
-//! the workloads. Only GET
+//! the workloads. An Argo row (`applications.argoproj.io`,
+//! `rollouts.argoproj.io`, …) also prints its Argo tabs maximized (a
+//! rollout's `AnalysisRuns` listed once). Only GET
 //! requests; never run it against a protected context.
 
 use crate::msg::Msg;
@@ -106,6 +108,7 @@ fn live_preview() {
     println!("── Describe ──");
     println!("{}", crate::render_to_text(&mut app, W, H).join("\n"));
 
+    preview_argo(&mut app, &runtime, &client, &resource, &name);
     preview_overview(&mut app, &runtime, &client);
     if std::env::var_os("B9S_PREVIEW_CONTAINERS").is_some() {
         preview_containers(&mut app, &runtime);
@@ -264,4 +267,63 @@ fn preview_logs(
     println!("── Logs ──");
     println!("{}", crate::render_to_text(app, W, H).join("\n"));
     let _ = app.close_logs();
+}
+
+/// An Argo row's own tabs (Summary, Resources, History; Steps, Analysis),
+/// the detail maximized; then back to Describe.
+fn preview_argo(
+    app: &mut App,
+    runtime: &switchy_async::runtime::Runtime,
+    client: &b9s_kube::Client,
+    resource: &b9s_kube::models::ApiResource,
+    name: &str,
+) {
+    use crate::state::DetailTab as T;
+    let Some(tabs) = App::argo_tabs(resource) else {
+        return;
+    };
+    let _ = app.run_action(crate::keymap::Action::PaneMaximize);
+    for tab in tabs {
+        if !matches!(
+            tab,
+            T::ArgoSummary
+                | T::ArgoResources
+                | T::ArgoHistory
+                | T::RolloutSteps
+                | T::RolloutAnalysis
+        ) {
+            continue;
+        }
+        let _ = app.show_detail(tab);
+        // What the tab lists besides the object (a rollout's runs, an
+        // ApplicationSet's apps), listed once.
+        let kind = if crate::argo::is(resource, b9s_kube::models::rollouts::ROLLOUT) {
+            Some(b9s_kube::models::rollouts::ANALYSIS_RUN)
+        } else if crate::argo::is(resource, b9s_kube::models::argo::APPLICATION_SET) {
+            Some(b9s_kube::models::argo::APPLICATION)
+        } else {
+            None
+        };
+        if let (Some(kind), Some(key)) = (kind, app.resources.detail.key.clone())
+            && let Some(related) = b9s_kube::discovery::find(
+                &app.cluster.resources,
+                kind,
+                &std::collections::BTreeMap::new(),
+            )
+            .cloned()
+        {
+            let namespace = app
+                .selected_row()
+                .and_then(|r| r.namespace().map(str::to_owned));
+            let result = runtime
+                .block_on(client.list(&related, namespace.as_deref(), None, None))
+                .map_err(|e| e.to_string());
+            let _ = app.on_related(&key, result);
+        }
+        let _ = crate::render_to_text(app, W, H);
+        println!("── {name}: {} ──", tab.label());
+        println!("{}", crate::render_to_text(app, W, H).join("\n"));
+    }
+    let _ = app.run_action(crate::keymap::Action::PaneMaximize);
+    let _ = app.show_detail(T::Describe);
 }

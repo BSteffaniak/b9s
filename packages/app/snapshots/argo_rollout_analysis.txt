@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ≡ web ──────────────────────────────────────────────────────────────────────────────────────────────────────┤ ▾ ⤡ × ├╮
+│ d Describe  I Steps  K Analysis  Y YAML  E Events  l Logs                                                            │
+│                                                                                                                      │
+│ web-6b9f7c-4-2  Failed · N ago                                                                                       │
+│ for: Step 2                                                                                                          │
+│ message: metric "success-rate" assessed Failed due to failed (2) > failureLimit (1)                                  │
+│ success-rate: Failed  3 measured · 1 ok · 2 failed · 0 inconclusive · 0 errors · last [0.99], [0.81], [0.72]         │
+│   message: below 0.95                                                                                                │
+│                                                                                                                      │
+│ other  Running · N ago                                                                                               │
+│ for: Step 2                                                                                                          │
+│ success-rate: Running  3 measured · 1 ok · 2 failed · 0 inconclusive · 0 errors · last [0.99], [0.81], [0.72]        │
+│   message: below 0.95                                                                                                │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ staging · shop                                                                                             theme vault
+  esc  back   I  steps   K  analysis   p  promote   P  full   alt+q  abort   alt+y  retry   l  logs   ?  help

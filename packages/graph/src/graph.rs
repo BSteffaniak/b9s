@@ -452,6 +452,44 @@ impl ResourceGraph {
             .find_map(present)
     }
 
+    /// Each node's Argo CD app: the `Application` that owns it (an edge
+    /// from one), else its owner's (following `ownerReferences`).
+    fn argo_apps(&self) -> Vec<Option<String>> {
+        let n = self.nodes.len();
+        let direct: Vec<Option<String>> = (0..n)
+            .map(|i| {
+                self.incoming[i]
+                    .iter()
+                    .find(|(from, kind)| {
+                        *kind == EdgeKind::Owns
+                            && b9s_kube_models::argo::is_application(
+                                &self.nodes[*from].key.group_kind.group,
+                                self.nodes[*from].kind(),
+                            )
+                    })
+                    .map(|(from, _)| self.nodes[*from].name().to_owned())
+            })
+            .collect();
+        (0..n)
+            .map(|start| {
+                let mut seen = vec![start];
+                let mut at = start;
+                loop {
+                    if let Some(name) = &direct[at] {
+                        return Some(name.clone());
+                    }
+                    match self.owner_of(at) {
+                        Some(owner) if !seen.contains(&owner) => {
+                            seen.push(owner);
+                            at = owner;
+                        }
+                        _ => return None,
+                    }
+                }
+            })
+            .collect()
+    }
+
     fn assign_zones(&mut self) {
         let n = self.nodes.len();
         // Label, else the owner's app (walking up); `None` for an unlabelled
@@ -459,6 +497,16 @@ impl ResourceGraph {
         let mut app: Vec<Option<String>> = vec![None; n];
         let mut inherit: Vec<String> = vec![String::new(); n];
         let mut settled = vec![false; n];
+        // An Argo CD app's objects (and what they own) are its app, over
+        // their labels, so folding the app folds what it deploys.
+        let argo = self.argo_apps();
+        for i in 0..n {
+            if let Some(name) = &argo[i] {
+                app[i] = Some(name.clone());
+                inherit[i].clone_from(name);
+                settled[i] = true;
+            }
+        }
         for start in 0..n {
             if settled[start] {
                 continue;

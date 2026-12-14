@@ -91,6 +91,7 @@ pub fn has_pods(resource: &ApiResource) -> bool {
                 )
                 | ("batch", "Job" | "CronJob")
         )
+        || b9s_kube::models::rollouts::is_rollout(&resource.group, &resource.kind)
 }
 
 /// A `CronJob`'s most recent Job among `jobs`: the newest one it owns (by

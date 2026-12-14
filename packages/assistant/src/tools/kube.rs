@@ -389,7 +389,7 @@ pub async fn call(env: &ToolEnv, name: &str, arguments: Value) -> Option<Result<
 
 /// The namespace to read: every one with `all`, else the one asked for,
 /// else the one shown (`None`: every namespace).
-fn scope(env: &ToolEnv, namespace: Option<String>, all: Option<bool>) -> Option<String> {
+pub(super) fn scope(env: &ToolEnv, namespace: Option<String>, all: Option<bool>) -> Option<String> {
     if all == Some(true) {
         return None;
     }
@@ -399,7 +399,7 @@ fn scope(env: &ToolEnv, namespace: Option<String>, all: Option<bool>) -> Option<
 }
 
 /// Discovery: the app's, else asked for.
-async fn resources(env: &ToolEnv) -> Result<Arc<Vec<ApiResource>>, ToolError> {
+pub(super) async fn resources(env: &ToolEnv) -> Result<Arc<Vec<ApiResource>>, ToolError> {
     let context = env.env();
     if !context.resources.is_empty() {
         return Ok(Arc::clone(&context.resources));
@@ -832,6 +832,7 @@ async fn logs(env: &ToolEnv, input: LogsInput) -> Result<Value, ToolError> {
                         record: &record,
                         pod: pod.name(),
                         container: &container,
+                        revision: "",
                     })
                 {
                     continue;

@@ -1,0 +1,30 @@
+direction LeftToRight
+bounds [0.0 0.0 118.0 16.0]
+nodes 6
+  0 shop/pod/web-5c4d-0 label=shop-web x=88.0 y=12.0 w=30.0 h=4.0 layer=2
+  1 shop/deploy/api label=deploy/api x=88.0 y=6.0 w=30.0 h=4.0 layer=2
+  2 argocd/appproj/shop label=appproj/shop x=88.0 y=0.0 w=30.0 h=4.0 layer=2
+  3 argocd/app/shop-api label=app/shop-api x=44.0 y=3.0 w=30.0 h=4.0 layer=1
+  4 argocd/app/shop-web label=app/shop-web x=44.0 y=9.0 w=30.0 h=4.0 layer=1
+  5 argocd/appset/shop label=appset/shop x=0.0 y=6.0 w=30.0 h=4.0 layer=0
+edges 6
+  0 3->1 owns (74.0,5.0) (88.0,8.0)
+  1 3->2 uses (74.0,5.0) (88.0,2.0)
+  2 4->0 owns (74.0,11.0) (88.0,14.0)
+  3 4->2 uses (74.0,11.0) (88.0,2.0)
+  4 5->3 owns (30.0,8.0) (44.0,5.0)
+  5 5->4 owns (30.0,8.0) (44.0,11.0)
+adjacency
+  0 in [2] out []
+  1 in [0] out []
+  2 in [1, 3] out []
+  3 in [4] out [0, 1]
+  4 in [5] out [2, 3]
+  5 in [] out [4, 5]
+regions 4
+  namespace argocd namespace=0 count=4 spans [0.0 6.0 30.0 10.0] [44.0 3.0 74.0 13.0] [88.0 0.0 118.0 4.0]
+  namespace shop namespace=1 count=12 spans [88.0 6.0 118.0 16.0]
+  app argocd/shop namespace=0 count=4 spans [0.0 6.0 30.0 10.0] [44.0 3.0 74.0 13.0] [88.0 0.0 118.0 4.0]
+  app shop/shop-api namespace=1 count=1 spans [88.0 6.0 118.0 10.0]
+folds 1
+  0 app shop/shop-web members shop/pod/web-5c4d-0 shop/pod/web-5c4d-1 shop/pod/web-6b9f-0 shop/svc/web-canary shop/svc/web-stable shop/rs/web-5c4d shop/rs/web-6b9f shop/ar/web-6b9f-2-2 shop/at/success-rate shop/ro/web shop/virtualservice/web

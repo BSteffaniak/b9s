@@ -78,6 +78,40 @@ impl Action {
                     && !app.read_only()
                     && app.release_target().is_some()
             }
+            Self::ArgoSummary | Self::ArgoResources | Self::ArgoHistory => {
+                resources
+                    && app
+                        .detail_target()
+                        .and_then(|t| App::argo_tabs(&t.resource))
+                        .is_some_and(|tabs| tabs.iter().any(|t| t.action() == self))
+            }
+            Self::RolloutSteps | Self::RolloutAnalysis => {
+                resources && app.argo_scope() == Some(Scope::Rollouts)
+            }
+            Self::ArgoSync
+            | Self::ArgoRefresh
+            | Self::ArgoRollback
+            | Self::ArgoAutoSync
+            | Self::ArgoSelfHeal
+            | Self::ArgoAutoPrune
+            | Self::ArgoTerminate => {
+                resources
+                    && app.cluster.live()
+                    && !app.read_only()
+                    && app.argo_kind().as_deref() == Some(b9s_kube::models::argo::APPLICATION)
+            }
+            Self::RolloutPromote
+            | Self::RolloutPromoteFull
+            | Self::RolloutAbort
+            | Self::RolloutRetry
+            | Self::RolloutPause
+            | Self::RolloutResume
+            | Self::RolloutUndo => {
+                resources
+                    && app.cluster.live()
+                    && !app.read_only()
+                    && app.argo_scope() == Some(Scope::Rollouts)
+            }
             Self::User(_) => app.user_command_available(self),
             Self::ToggleGraph | Self::Describe | Self::Yaml | Self::ObjectEvents => resources,
             Self::SortNext | Self::SortReverse | Self::ToggleWide => {
@@ -296,6 +330,9 @@ impl Action {
             Scope::ShellScroll => app.shell_scrolling(),
             Scope::PortForwards => app.tab == Screen::PortForwards,
             Scope::Overview => app.tab == Screen::Overview,
+            Scope::ArgoCd | Scope::Rollouts => {
+                app.tab == Screen::Resources && app.argo_scope() == Some(self.scope())
+            }
             _ => false,
         }
     }
@@ -313,7 +350,7 @@ impl App {
             _ if self.shell_scrolling() => Scope::ShellScroll,
             _ if self.keys_focus() == Focus::Shell => Scope::Shell,
             Screen::Resources if self.graph_active() => Scope::Graph,
-            Screen::Resources => Scope::Resources,
+            Screen::Resources => self.argo_scope().unwrap_or(Scope::Resources),
             Screen::PortForwards => Scope::PortForwards,
             Screen::Overview => Scope::Overview,
             Screen::Events => Scope::Global,

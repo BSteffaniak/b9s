@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns argocd                                                                    ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ≡ web ──────────────────────────────────────────────────────────────────────────────────────────────────────┤ ▾ ⤡ × ├╮
+│ I Summary  M Resources  alt+h History  d Describe  Y YAML  E Events                                                  │
+│                                                                                                                      │
+│   KIND                   NAMESPACE/NAME                           SYNC       HEALTH       1 marked · alt+y syncs     │
+│   Deployment             shop/web                                 OutOfSync  Healthy                                 │
+│   Service                shop/web                                 Synced     Healthy                                 │
+│   ConfigMap              shop/web-flags                           Synced     -                                       │
+│ ✓ ConfigMap              shop/web-old                             OutOfSync  -            prune                      │
+│   Job                    shop/web-migrate                         Synced     Healthy      hook                       │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ staging · argocd                                                                                           theme vault
+  esc  back   space  mark   enter  show   V  graph   alt+y  sync   alt+h  history   ?  help

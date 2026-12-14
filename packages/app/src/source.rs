@@ -51,16 +51,20 @@ pub enum Feed {
     Graph,
     /// The kinds the overview reads, folded into one summary.
     Overview,
+    /// Argo CD's Applications in every namespace (the `ARGO` column and
+    /// write warnings).
+    Argo,
 }
 
 impl Feed {
     /// Every feed.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Table,
         Self::Namespaces,
         Self::Events,
         Self::Graph,
         Self::Overview,
+        Self::Argo,
     ];
 
     /// The feed's subscription key.
@@ -72,12 +76,13 @@ impl Feed {
             Self::Events => "feed-events",
             Self::Graph => "feed-graph",
             Self::Overview => "feed-overview",
+            Self::Argo => "feed-argo",
         })
     }
 
     /// Whether the feed wants whole objects (events) or the server's table.
     const fn objects(self) -> bool {
-        matches!(self, Self::Events)
+        matches!(self, Self::Events | Self::Argo)
     }
 }
 
@@ -117,6 +122,9 @@ pub struct GraphKind {
     /// Only objects matching this label selector (Helm's storage,
     /// `owner=helm`).
     pub label_selector: Option<String>,
+    /// Listed in every namespace, whatever the feed's (Argo CD's
+    /// Applications live in `argocd`, not where they deploy).
+    pub all_namespaces: bool,
 }
 
 impl GraphKind {
@@ -131,6 +139,7 @@ impl GraphKind {
             metadata_only,
             field_selector: None,
             label_selector: None,
+            all_namespaces: false,
         }
     }
 }
@@ -157,6 +166,9 @@ impl FeedSpec {
             }
             if let Some(selector) = &kind.label_selector {
                 let _ = write!(identity, "?{selector}");
+            }
+            if kind.all_namespaces {
+                identity.push_str("@*");
             }
         }
         identity
@@ -299,7 +311,9 @@ pub fn subscribe(spec: FeedSpec) -> Subscription<Msg> {
 /// The reflector's parameters for one of the graph's kinds.
 fn graph_params(kind: &GraphKind, namespace: Option<&String>) -> ReflectorParams {
     let mut params = ReflectorParams::new(kind.resource.clone());
-    params.namespace = namespace.filter(|_| kind.resource.namespaced).cloned();
+    params.namespace = namespace
+        .filter(|_| kind.resource.namespaced && !kind.all_namespaces)
+        .cloned();
     params.as_table = false;
     params.metadata_only = kind.metadata_only;
     params.field_selector.clone_from(&kind.field_selector);
@@ -488,8 +502,14 @@ fn subscribe_graph(spec: FeedSpec) -> Subscription<Msg> {
                 synthetic_update(&spec, &updates, &mut update, table);
             } else if spec.feed == Feed::Overview {
                 let (kinds, hidden) = kinds_objects(&spec, &updates);
+                let namespace = spec.namespace.clone();
                 let Ok(summary) = switchy_async::task::spawn_blocking(move || {
-                    crate::overview::summarize(&kinds, hidden)
+                    crate::overview::summarize_at(
+                        &kinds,
+                        hidden,
+                        namespace.as_deref(),
+                        Timestamp::now(),
+                    )
                 })
                 .await
                 else {
@@ -544,8 +564,11 @@ pub async fn first_graph(spec: &FeedSpec) -> FeedUpdate {
     if spec.feed == Feed::Overview {
         let (kinds, hidden) = kinds_objects(spec, &updates);
         let mut update = graph_update(spec, &updates, None);
-        update.snapshot = Some(Snapshot::Overview(Arc::new(crate::overview::summarize(
-            &kinds, hidden,
+        update.snapshot = Some(Snapshot::Overview(Arc::new(crate::overview::summarize_at(
+            &kinds,
+            hidden,
+            spec.namespace.as_deref(),
+            Timestamp::now(),
         ))));
         return update;
     }

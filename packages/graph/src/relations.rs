@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use b9s_kube_models::{argo, rollouts};
 use serde_json::Value;
 
 use crate::selector::LabelSelector;
@@ -143,6 +144,18 @@ impl Found<'_> {
                 self.push(from, i, EdgeKind::Owns);
             }
         }
+        // An Argo CD app owns what its tracking id names (the object itself;
+        // apps outside Argo CD's namespace are `<namespace>_<name>`).
+        if let Some(id) = node
+            .object
+            .annotations()
+            .get(argo::TRACKING_ID)
+            .and_then(|v| argo::TrackingId::parse(v))
+            .filter(|id| id.names(&node.object))
+            && let Some(from) = self.application_named(&id.app)
+        {
+            self.push(from, i, EdgeKind::Owns);
+        }
         // A Helm release owns what it manages (label and annotations only).
         if let Some((release_ns, release)) = b9s_kube_models::helm::managed_by(&node.object)
             && let Some(from) = graph.find(b9s_kube_models::helm::KIND, Some(&release_ns), &release)
@@ -218,6 +231,8 @@ impl Found<'_> {
             "Release" if node.key.group_kind.group == b9s_kube_models::helm::GROUP => {
                 self.release_storage(i);
             }
+            "Application" if node.key.group_kind.group == argo::GROUP => self.application(i),
+            "Rollout" if node.key.group_kind.group == argo::GROUP => self.rollout(i),
             _ if ROUTE_KINDS.contains(&kind) => self.route(i),
             _ => {}
         }
@@ -302,6 +317,94 @@ impl Found<'_> {
             .collect();
         for to in storage {
             self.push(i, to, EdgeKind::Uses);
+        }
+    }
+
+    /// The `Application` an instance name means: `<namespace>_<name>`, else
+    /// the one so named (in Argo CD's namespace, else the only one).
+    fn application_named(&self, instance: &str) -> Option<NodeIndex> {
+        let graph = self.graph;
+        if let Some((ns, name)) = instance.split_once('_')
+            && let Some(found) = graph.find(argo::APPLICATION, Some(ns), name)
+        {
+            return Some(found);
+        }
+        if let Some(found) = graph.find(argo::APPLICATION, Some(argo::DEFAULT_NAMESPACE), instance)
+        {
+            return Some(found);
+        }
+        let mut named = graph
+            .nodes()
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| n.kind() == argo::APPLICATION && n.name() == instance)
+            .map(|(j, _)| j);
+        match (named.next(), named.next()) {
+            (Some(one), None) => Some(one),
+            _ => None,
+        }
+    }
+
+    /// An Argo CD `Application` owns what its `status.resources` lists, and
+    /// uses its `AppProject`.
+    fn application(&mut self, i: NodeIndex) {
+        let graph = self.graph;
+        let node = graph.node(i);
+        let entries = argo::resources(node.object.value());
+        for entry in entries {
+            let ns = (!entry.namespace.is_empty()).then_some(entry.namespace.as_str());
+            let found = graph
+                .find(&entry.kind, ns, &entry.name)
+                .filter(|j| graph.node(*j).key.group_kind.group == entry.group);
+            if let Some(to) = found {
+                self.push(i, to, EdgeKind::Owns);
+            }
+        }
+        let project = text(node.object.value(), "/spec/project").unwrap_or("default");
+        let found = self
+            .find(argo::APP_PROJECT, node.namespace(), Some(project))
+            .or_else(|| {
+                self.find(
+                    argo::APP_PROJECT,
+                    Some(argo::DEFAULT_NAMESPACE),
+                    Some(project),
+                )
+            });
+        if let Some(to) = found {
+            self.push(i, to, EdgeKind::Uses);
+        }
+    }
+
+    /// An Argo `Rollout` routes through its Services (stable, canary,
+    /// active, preview, root), and uses its traffic routing objects and
+    /// analysis templates (its `ReplicaSets` and `AnalysisRuns` it owns).
+    fn rollout(&mut self, i: NodeIndex) {
+        let graph = self.graph;
+        let node = graph.node(i);
+        let (value, ns) = (node.object.value(), node.namespace());
+        let mut edges = Vec::new();
+        for (_, name) in rollouts::services(value) {
+            if let Some(to) = self.find("Service", ns, Some(&name)) {
+                edges.push((to, EdgeKind::Routes));
+            }
+        }
+        for (_, kind, name) in rollouts::traffic_refs(value) {
+            if let Some(to) = self.find(kind, ns, Some(&name)) {
+                edges.push((to, EdgeKind::Uses));
+            }
+        }
+        for (name, cluster) in rollouts::analysis_templates(value) {
+            let found = if cluster {
+                self.find(rollouts::CLUSTER_ANALYSIS_TEMPLATE, None, Some(&name))
+            } else {
+                self.find(rollouts::ANALYSIS_TEMPLATE, ns, Some(&name))
+            };
+            if let Some(to) = found {
+                edges.push((to, EdgeKind::Uses));
+            }
+        }
+        for (to, kind) in edges {
+            self.push(i, to, kind);
         }
     }
 

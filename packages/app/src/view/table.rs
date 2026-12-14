@@ -55,6 +55,7 @@ pub fn drop_rank(name: &str, column: Column, wide_only: bool) -> usize {
         Column::Metric(metric) if metric.percent() => 75,
         Column::Metric(_) => 40,
         Column::Namespace => 10,
+        Column::Argo => 45,
         Column::Custom(_) if wide_only => 70,
         Column::Custom(_) => 50,
         Column::Cell(_) => match name.as_str() {
@@ -159,8 +160,17 @@ fn align_right(text: &str, width: usize) -> String {
     format!("{}{text}", " ".repeat(width.saturating_sub(used)))
 }
 
-/// The tone of a cell, for the columns that have one.
-fn cell_tone(column: &str, text: &str) -> Option<Tone> {
+/// The tone of a cell, for the columns that have one (`argo`: an Argo
+/// kind's table, whose statuses are Argo's words).
+fn cell_tone(column: &str, text: &str, argo: bool) -> Option<Tone> {
+    if crate::argo::toned_column(column)
+        || (argo
+            && ["Status", "Phase"]
+                .iter()
+                .any(|c| column.eq_ignore_ascii_case(c)))
+    {
+        return crate::argo::status_tone(text);
+    }
     if ["Status", "Phase", "State"]
         .iter()
         .any(|c| column.eq_ignore_ascii_case(c))
@@ -351,6 +361,7 @@ pub fn resources(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: b
             ["status", "phase", "state", "suspend", "ready", "restarts"]
                 .iter()
                 .any(|t| n.eq_ignore_ascii_case(t))
+                || crate::argo::toned_column(n)
         })
         .collect();
     let len = visible.len();
@@ -359,6 +370,7 @@ pub fn resources(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: b
     let usage = &app.resources.usage;
     let (cpu_warn, mem_warn) = (app.config.ui.cpu_warn, app.config.ui.mem_warn);
     let view = app.resources.columns_view.clone();
+    let argo_cells = &app.resources.argo_cells;
     let secret = app
         .resources
         .resource
@@ -375,7 +387,13 @@ pub fn resources(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: b
             .and_then(|v| v.columns.get(i))
             .and_then(|c| c.path.as_ref())
             .map_or_else(String::new, |p| crate::views::path_text(p, row, secret)),
+        Column::Argo => argo_cells.get(index).cloned().flatten().unwrap_or_default(),
     };
+    let argo_table = app
+        .resources
+        .resource
+        .as_ref()
+        .is_some_and(|r| r.group == b9s_kube::models::argo::GROUP);
     let name_index = table.column_index("Name");
     let marked_bg = color(b9s_theme::bcode::mix(theme.surface, theme.special, 0.16));
     let state = &mut app.resources.list.rows;
@@ -413,7 +431,7 @@ pub fn resources(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: b
                 Column::Metric(metric) if !plain => usage
                     .get(visible[i])
                     .and_then(|u| u.tone(*metric, cpu_warn, mem_warn)),
-                _ if tones[c] && !plain => cell_tone(&names[c], &value),
+                _ if tones[c] && !plain => cell_tone(&names[c], &value, argo_table),
                 _ => None,
             };
             let style = match tone {

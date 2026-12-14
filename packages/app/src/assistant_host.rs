@@ -24,6 +24,7 @@ use bmux_tui_runtime::{Command, Update};
 use serde_json::{Value, json};
 
 use crate::actions::{AppAction, ExecRun};
+use crate::argo_writes::ArgoWrite;
 use crate::msg::Msg;
 use crate::state::App;
 use crate::streams::ForwardPlan;
@@ -73,6 +74,27 @@ impl Prep {
             name: object.name.clone(),
             object: None,
         })
+    }
+
+    /// An Argo object (`kind`: `Application`, `Rollout`), refusing others;
+    /// an app's namespace defaults to Argo CD's (`argocd`).
+    fn argo_target(&self, object: &ObjectRef, kind: &str) -> Result<Target, String> {
+        let mut object = object.clone();
+        if object.kind.trim().is_empty() {
+            object.kind = format!(
+                "{}s.{}",
+                kind.to_ascii_lowercase(),
+                b9s_kube::models::argo::GROUP
+            );
+        }
+        if kind == "Application" && object.namespace.as_deref().is_none_or(str::is_empty) {
+            object.namespace = Some(b9s_kube::models::argo::DEFAULT_NAMESPACE.to_owned());
+        }
+        let target = self.target(&object)?;
+        if !crate::argo::is(&target.resource, kind) {
+            return Err(format!("{} is not an Argo {kind}", target.label()));
+        }
+        Ok(target)
     }
 
     fn targets(&self, objects: &[ObjectRef]) -> Result<Vec<Target>, String> {
@@ -259,6 +281,85 @@ impl Prep {
                 id,
                 label: format!("port-forward {id}"),
             },
+            Asked::ArgoRefresh { app, hard } => Self::write(
+                argo_kind(ArgoWrite::Refresh { hard }),
+                vec![self.argo_target(&app, "Application")?],
+            ),
+            Asked::ArgoSync {
+                app,
+                prune,
+                dry_run,
+                revision,
+                resources,
+            } => {
+                let resources = resources
+                    .iter()
+                    .map(|r| parse_resource(r))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Self::write(
+                    argo_kind(ArgoWrite::Sync(b9s_kube::models::argo::SyncOptions {
+                        prune,
+                        dry_run,
+                        revision: revision.filter(|r| !r.trim().is_empty()),
+                        resources,
+                        ..b9s_kube::models::argo::SyncOptions::default()
+                    })),
+                    vec![self.argo_target(&app, "Application")?],
+                )
+            }
+            Asked::ArgoRollback {
+                app,
+                id,
+                prune,
+                dry_run,
+            } => Self::write(
+                argo_kind(ArgoWrite::Rollback { id, prune, dry_run }),
+                vec![self.argo_target(&app, "Application")?],
+            ),
+            Asked::ArgoSyncPolicy {
+                app,
+                setting,
+                enabled,
+            } => {
+                use b9s_kube::models::argo::PolicyChange;
+                let change = match setting.as_str() {
+                    "automated" | "auto_sync" | "autosync" => PolicyChange::Automated(enabled),
+                    "self_heal" | "selfHeal" => PolicyChange::SelfHeal(enabled),
+                    "prune" => PolicyChange::Prune(enabled),
+                    other => {
+                        return Err(format!(
+                            "no sync policy setting `{other}`: automated, self_heal or prune"
+                        ));
+                    }
+                };
+                Self::write(
+                    argo_kind(ArgoWrite::Policy(change)),
+                    vec![self.argo_target(&app, "Application")?],
+                )
+            }
+            Asked::Rollout { rollouts, command } => {
+                let write = match command.as_str() {
+                    "promote" => ArgoWrite::Promote { full: false },
+                    "promote_full" => ArgoWrite::Promote { full: true },
+                    "abort" => ArgoWrite::Abort,
+                    "retry" => ArgoWrite::Retry,
+                    "pause" => ArgoWrite::Pause,
+                    "resume" => ArgoWrite::Resume,
+                    other => {
+                        return Err(format!(
+                            "no rollout command `{other}`: promote, promote_full, abort, retry, pause or resume"
+                        ));
+                    }
+                };
+                if rollouts.is_empty() {
+                    return Err("name at least one rollout".to_owned());
+                }
+                let targets = rollouts
+                    .iter()
+                    .map(|r| self.argo_target(r, "Rollout"))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Self::write(argo_kind(write), targets)
+            }
             Asked::HelmRollback {
                 namespace,
                 release,
@@ -341,11 +442,45 @@ impl Prep {
     }
 }
 
+/// An Argo write's kind.
+fn argo_kind(write: ArgoWrite) -> WriteKind {
+    WriteKind::Argo(Box::new(write))
+}
+
+/// `group/kind/namespace/name` (`/Service/shop/web` for the core group;
+/// the namespace empty for cluster-scoped objects).
+fn parse_resource(text: &str) -> Result<b9s_kube::models::argo::ObjectKey, String> {
+    let parts: Vec<&str> = text.split('/').collect();
+    let [group, kind, namespace, name] = parts.as_slice() else {
+        return Err(format!(
+            "`{text}`: write a resource as group/kind/namespace/name (`apps/Deployment/shop/web`, `/Service/shop/web`)"
+        ));
+    };
+    Ok(b9s_kube::models::argo::ObjectKey {
+        group: (*group).to_owned(),
+        kind: (*kind).to_owned(),
+        namespace: (*namespace).to_owned(),
+        name: (*name).to_owned(),
+    })
+}
+
 /// Prepare `asked` off the UI thread: b9s's action, and (previewing a
 /// write) its dry run.
 pub async fn prepare(prep: Prep, asked: Asked, act: bool, reply: Reply) -> Msg {
     let prepared = async {
-        let action = prep.action(asked).await?;
+        let mut action = prep.action(asked).await?;
+        // The objects, so a write to what Argo CD manages warns (and
+        // toggles read their state).
+        if let (AppAction::Write(write), Some(api)) = (&mut action, &prep.api)
+            && write.targets.len() <= 32
+        {
+            for target in write.targets.iter_mut().filter(|t| t.object.is_none()) {
+                target.object = api
+                    .get(&target.resource, target.namespace.as_deref(), &target.name)
+                    .await
+                    .ok();
+            }
+        }
         let checked = match (&action, act, &prep.api) {
             (AppAction::Write(write), false, Some(api)) => {
                 Some(crate::writes::check(api.as_ref(), write).await)

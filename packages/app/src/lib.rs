@@ -33,6 +33,9 @@
 //!   port-forwards (their dialog and screen).
 //! * [`actions`]: preview → confirm → execute for what acts on the
 //!   cluster (typed confirmation in protected contexts).
+//! * [`argo`], [`argo_writes`]: Argo CD and Argo Rollouts where their CRDs
+//!   are served: the Applications index and the `ARGO` column, their
+//!   tables, detail tabs and writes.
 //! * [`writes`], [`write_ui`]: writes: the requests behind them (the seam
 //!   to the cluster, a trait tests fake), their dry runs and results, the
 //!   editor round trip, following rollouts, revealing Secrets.
@@ -49,6 +52,8 @@
 pub mod actions;
 mod ansi;
 pub mod appearance;
+pub mod argo;
+pub mod argo_writes;
 pub mod assistant;
 mod assistant_backend;
 #[cfg(feature = "assistant")]
@@ -175,6 +180,8 @@ pub fn render_to_text(app: &mut App, width: u16, height: u16) -> Vec<String> {
         .collect()
 }
 
+#[cfg(test)]
+mod argo_tests;
 #[cfg(all(test, feature = "assistant"))]
 mod assistant_tests;
 #[cfg(test)]

@@ -33,6 +33,20 @@ const fn known(
 const KNOWN: &[Known] = &[
     known("Namespace", "namespaces", &["ns"], "ns"),
     known("Release", "releases", &["helm"], "helm"),
+    // Argo CD: what deploys (`argoproj.io`; the CRDs' short names).
+    known(
+        "ApplicationSet",
+        "applicationsets",
+        &["appset", "appsets"],
+        "appset",
+    ),
+    known("Application", "applications", &["app", "apps"], "app"),
+    known(
+        "AppProject",
+        "appprojects",
+        &["appproj", "appprojs"],
+        "appproj",
+    ),
     known("GatewayClass", "gatewayclasses", &["gc"], "gatewayclass"),
     known("Gateway", "gateways", &["gtw"], "gtw"),
     known("Ingress", "ingresses", &["ing"], "ing"),
@@ -59,10 +73,13 @@ const KNOWN: &[Known] = &[
     known("NetworkPolicy", "networkpolicies", &["netpol"], "netpol"),
     known("CronJob", "cronjobs", &["cj"], "cj"),
     known("Job", "jobs", &[], "job"),
+    known("Rollout", "rollouts", &["ro"], "ro"),
     known("Deployment", "deployments", &["deploy"], "deploy"),
     known("StatefulSet", "statefulsets", &["sts"], "sts"),
     known("DaemonSet", "daemonsets", &["ds"], "ds"),
     known("ReplicaSet", "replicasets", &["rs"], "rs"),
+    known("AnalysisRun", "analysisruns", &["ar"], "ar"),
+    known("Experiment", "experiments", &["exp"], "exp"),
     known(
         "ReplicationController",
         "replicationcontrollers",
@@ -72,6 +89,13 @@ const KNOWN: &[Known] = &[
     known("Pod", "pods", &["po"], "pod"),
     known("ServiceAccount", "serviceaccounts", &["sa"], "sa"),
     known("ConfigMap", "configmaps", &["cm"], "cm"),
+    known("AnalysisTemplate", "analysistemplates", &["at"], "at"),
+    known(
+        "ClusterAnalysisTemplate",
+        "clusteranalysistemplates",
+        &["cat"],
+        "cat",
+    ),
     known("Secret", "secrets", &[], "secret"),
     known(
         "PersistentVolumeClaim",

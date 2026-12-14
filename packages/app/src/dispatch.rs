@@ -120,9 +120,17 @@ impl App {
                 vec![Scope::ShellScroll, Scope::Pager, Scope::Shell]
             }
             (Screen::Resources, Focus::List) if self.graph_active() => {
-                vec![Scope::Graph, Scope::Resources]
+                let mut scopes = vec![Scope::Graph];
+                scopes.extend(self.argo_scope());
+                scopes.push(Scope::Resources);
+                scopes
             }
-            (Screen::Resources, Focus::List | Focus::Detail) => vec![Scope::Resources],
+            // Argo's keys sit above the generic ones on their kinds.
+            (Screen::Resources, Focus::List | Focus::Detail) => {
+                let mut scopes: Vec<Scope> = self.argo_scope().into_iter().collect();
+                scopes.push(Scope::Resources);
+                scopes
+            }
             (Screen::Resources, Focus::Logs) if in_detail => vec![Scope::Logs, Scope::Resources],
             (Screen::Resources, Focus::Logs) => vec![Scope::Logs],
             (Screen::Resources, Focus::Shell) if in_detail => {
@@ -269,7 +277,23 @@ impl App {
     #[allow(clippy::too_many_lines)] // one table for every action
     pub fn run_action(&mut self, action: Action) -> Update<Msg> {
         if let Some(delta) = self.movement(action) {
+            // The Argo Resources and History tabs have a cursor.
+            if self.argo_cursor_tab() && self.modal.is_none() {
+                return self.argo_move(delta);
+            }
             return self.move_focused(delta);
+        }
+        // The Argo Resources tab: marks, jumps.
+        if self.modal.is_none()
+            && self.argo_cursor_tab()
+            && self.detail_tab() == DetailTab::ArgoResources
+        {
+            match action {
+                Action::MarkToggle => return self.argo_toggle_mark(),
+                Action::Open => return self.argo_jump(false),
+                Action::ToggleGraph => return self.argo_jump(true),
+                _ => {}
+            }
         }
         match action {
             Action::Interrupt | Action::Quit => {
@@ -311,6 +335,25 @@ impl App {
             | Action::HelmDiffRevision
             | Action::HelmUninstall
             | Action::HelmRollback => self.helm_action(action),
+            Action::ArgoSummary
+            | Action::ArgoResources
+            | Action::ArgoHistory
+            | Action::ArgoSync
+            | Action::ArgoRefresh
+            | Action::ArgoRollback
+            | Action::ArgoAutoSync
+            | Action::ArgoSelfHeal
+            | Action::ArgoAutoPrune
+            | Action::ArgoTerminate
+            | Action::RolloutSteps
+            | Action::RolloutAnalysis
+            | Action::RolloutPromote
+            | Action::RolloutPromoteFull
+            | Action::RolloutAbort
+            | Action::RolloutRetry
+            | Action::RolloutPause
+            | Action::RolloutResume
+            | Action::RolloutUndo => self.argo_action(action),
             Action::User(_) => self.run_user_command(action),
             Action::Hotkey(_) => self.run_hotkey(action),
             Action::Palette => self.open_palette(),
@@ -494,8 +537,16 @@ impl App {
                     options.force = !options.force;
                     true
                 }
+                crate::writes::WriteKind::Argo(write) => crate::argo_writes::toggle_force(write),
                 _ => false,
             }),
+            Action::ConfirmPrune
+            | Action::ConfirmDryRun
+            | Action::ConfirmApplyOnly
+            | Action::ConfirmHard => {
+                self.change_write(|kind| crate::argo_writes::toggle(kind, action))
+            }
+            Action::ConfirmRevision => self.prompt_argo_revision(),
             Action::ConfirmEmptyDir => self.change_write(|kind| match kind {
                 crate::writes::WriteKind::Drain(options) => {
                     options.delete_empty_dir_data = !options.delete_empty_dir_data;

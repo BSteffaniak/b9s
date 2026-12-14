@@ -278,6 +278,30 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
                         actions.push((Action::ConfirmForce, "force"));
                         actions.push((Action::ConfirmEmptyDir, "emptyDir"));
                     }
+                    WriteKind::Argo(argo) => {
+                        use crate::argo_writes::ArgoWrite;
+                        match argo.as_ref() {
+                            ArgoWrite::Sync(_) => {
+                                actions.extend([
+                                    (Action::ConfirmPrune, "prune"),
+                                    (Action::ConfirmDryRun, "dry run"),
+                                    (Action::ConfirmApplyOnly, "apply only"),
+                                    (Action::ConfirmForce, "force"),
+                                ]);
+                                if confirm.replies.is_empty() {
+                                    actions.push((Action::ConfirmRevision, "revision"));
+                                }
+                            }
+                            ArgoWrite::Rollback { .. } => actions.extend([
+                                (Action::ConfirmPrune, "prune"),
+                                (Action::ConfirmDryRun, "dry run"),
+                            ]),
+                            ArgoWrite::Refresh { .. } => {
+                                actions.push((Action::ConfirmHard, "hard"));
+                            }
+                            _ => {}
+                        }
+                    }
                     WriteKind::Apply { force, .. } => {
                         actions.push((
                             Action::ConfirmForce,

@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns argocd                                                                    ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ≡ web ──────────────────────────────────────────────────────────────────────────────────────────────────────┤ ▾ ⤡ × ├╮
+│ I Summary  M Resources  alt+h History  d Describe  Y YAML  E Events                                                  │
+│                                                                                                                      │
+│     ID  REVISION                 DEPLOYED             BY   alt+r rolls back to it                                    │
+│      3  4f2a9c1                  N ago                automated                                                      │
+│      2  2222222                  3dN ago              admin                                                          │
+│      1  1111111                  N ago                automated                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ staging · argocd                                                                                           theme vault
+  esc  back   I  summary   M  resources   alt+h  history   alt+y  sync   alt+g  refresh   alt+r  rollback

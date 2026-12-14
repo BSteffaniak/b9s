@@ -83,6 +83,21 @@
 //!   Diff between revisions (`alt+m` manifest or values, `alt+b` another
 //!   revision); `X` uninstalls and `alt+r` rolls back (both previewed and
 //!   confirmed like any write).
+//! * Argo CD (`Applications`, `ApplicationSets`, `AppProjects`, scope
+//!   `argocd`, on their tables and detail): `shift+i` the Summary,
+//!   `shift+m` the Resources tab (`space` marks rows for a sync, `enter`
+//!   jumps to the object's row), `alt+h` the History; `alt+y` syncs,
+//!   `alt+g` refreshes, `alt+r` rolls back, `alt+t` toggles auto-sync,
+//!   `alt+e` self-heal, `alt+p` auto-prune, `alt+q` terminates the running
+//!   sync. In a sync's confirmation `alt+r` toggles prune, `alt+d` Argo
+//!   CD's dry run, `alt+a` apply only, `alt+f` force and `alt+v` asks for
+//!   a revision; a refresh's `alt+h` makes it hard.
+//! * Argo Rollouts (scope `rollouts`): `shift+i` the Steps, `shift+k` the
+//!   Analysis; `p` promotes, `P` promotes fully, `alt+q` aborts, `alt+y`
+//!   retries, `ctrl+z` pauses, `ctrl+r` resumes, `alt+r` undoes; `R`
+//!   restarts and `i` sets an image, as on a Deployment. Each scope sits
+//!   above Resources only on its kinds, so its keys take those of
+//!   kind-specific actions (Helm's, a `CronJob`'s, a pod's) there.
 //! * RBAC: `alt+w` who can, `alt+c` what can (a subject), `alt+i` can I
 //!   (asks the server); `:rbac` lists every rule. `A` applies a manifest
 //!   file or directory (`:apply <path>`).
@@ -140,6 +155,11 @@ pub enum Scope {
     PortForwards,
     /// The overview screen.
     Overview,
+    /// Argo CD `Applications`, `ApplicationSets` and `AppProjects` (their
+    /// table and detail).
+    ArgoCd,
+    /// Argo `Rollouts` (their table and detail).
+    Rollouts,
     /// Pickers and menus (the palette, layout, appearance).
     Menu,
     /// Menus without a text box (j/k move).
@@ -174,7 +194,7 @@ pub enum Scope {
 
 impl Scope {
     /// Every scope, in help order.
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 26] = [
         Self::Global,
         Self::Navigation,
         Self::Resources,
@@ -184,6 +204,8 @@ impl Scope {
         Self::ShellScroll,
         Self::PortForwards,
         Self::Overview,
+        Self::ArgoCd,
+        Self::Rollouts,
         Self::Menu,
         Self::ListMenu,
         Self::Confirm,
@@ -214,6 +236,8 @@ impl Scope {
             Self::ShellScroll => "shell-scroll",
             Self::PortForwards => "port-forwards",
             Self::Overview => "overview",
+            Self::ArgoCd => "argocd",
+            Self::Rollouts => "rollouts",
             Self::Menu => "menu",
             Self::ListMenu => "list-menu",
             Self::Confirm => "confirm",
@@ -245,6 +269,8 @@ impl Scope {
             Self::ShellScroll => "Shell scroll mode (with the scrollable text keys)",
             Self::PortForwards => "Port forwards",
             Self::Overview => "Overview",
+            Self::ArgoCd => "Argo CD (Applications, ApplicationSets, AppProjects)",
+            Self::Rollouts => "Argo Rollouts",
             Self::Menu => "Menus and pickers",
             Self::ListMenu => "Menus without a text box",
             Self::Confirm => "Confirmations",
@@ -450,8 +476,8 @@ actions! {
     Kill => Resources, "kill", "kill", "Force-delete: grace period 0, without waiting for it to stop", "force delete kill now", true, ["alt+k"];
     Edit => Resources, "edit", "edit", "Edit the resource in $EDITOR (kubectl edit)", "change modify vim yaml kubectl edit", true, ["e"];
     Scale => Resources, "scale", "scale", "Scale the workload (replicas)", "replicas size kubectl scale", true, ["alt+s"];
-    RolloutRestart => Resources, "restart", "restart", "Restart the workload's pods (kubectl rollout restart)", "rollout redeploy bounce", true, ["shift+r"];
-    SetImage => Resources, "set-image", "set image", "Set a container's image (kubectl set image)", "image tag version deploy", true, ["i"];
+    RolloutRestart => Resources, "restart", "restart", "Restart the workload's pods (kubectl rollout restart; an Argo Rollout too)", "rollout redeploy bounce argo restartAt", true, ["shift+r"];
+    SetImage => Resources, "set-image", "set image", "Set a container's image (kubectl set image; on an Argo Rollout, the plugin's)", "image tag version deploy rollout", true, ["i"];
     Label => Resources, "label", "label", "Add or remove labels (key=value, key-)", "labels tag kubectl label", true, ["alt+l"];
     Annotate => Resources, "annotate", "annotate", "Add or remove annotations (key=value, key-)", "annotations note kubectl annotate", true, ["alt+a"];
     SuspendCronJob => Resources, "suspend", "suspend", "Suspend the `CronJob` (no new runs until resumed)", "cronjob pause stop schedule spec.suspend", true, ["ctrl+z"];
@@ -545,6 +571,29 @@ actions! {
     ProblemOpen => Overview, "open", "show", "Show the problem's object in its table", "jump go table", true, ["enter"];
     ProblemGraph => Overview, "graph", "graph", "Show the problem's object in the graph", "jump go relations map", true, ["shift+v"];
 
+    // Argo CD
+    ArgoSummary => ArgoCd, "summary", "summary", "Argo CD: the Summary tab (sources, destination, policy, conditions, the last operation; an `ApplicationSet`'s generators and apps)", "argocd application status overview", true, ["shift+i"];
+    ArgoResources => ArgoCd, "resources", "resources", "Argo CD: the Resources tab (what the app manages, with sync and health; enter jumps, space marks for a sync)", "argocd application managed objects tree", true, ["shift+m"];
+    ArgoHistory => ArgoCd, "history", "history", "Argo CD: the History tab (deployments, newest first)", "argocd application deployments revisions", true, ["alt+h"];
+    ArgoSync => ArgoCd, "sync", "sync", "Argo CD: sync the app (prune, dry run, revision, apply only, force; the marked resources only)", "argocd app sync deploy operation", true, ["alt+y"];
+    ArgoRefresh => ArgoCd, "refresh", "refresh", "Argo CD: refresh the app (compare with git again; hard refresh in the confirmation)", "argocd app get --refresh hard reconcile", true, ["alt+g"];
+    ArgoRollback => ArgoCd, "rollback", "rollback", "Argo CD: roll the app back to a history entry (auto-sync must be off)", "argocd app rollback revert history", true, ["alt+r"];
+    ArgoAutoSync => ArgoCd, "auto-sync", "auto-sync", "Argo CD: turn automated sync on or off", "argocd app set --sync-policy automated none", true, ["alt+t"];
+    ArgoSelfHeal => ArgoCd, "self-heal", "self-heal", "Argo CD: turn self-heal on or off", "argocd app set --self-heal", true, ["alt+e"];
+    ArgoAutoPrune => ArgoCd, "auto-prune", "auto-prune", "Argo CD: turn automated prune on or off", "argocd app set --auto-prune", true, ["alt+p"];
+    ArgoTerminate => ArgoCd, "terminate", "terminate", "Argo CD: terminate the running sync", "argocd app terminate-op stop cancel operation", true, ["alt+q"];
+
+    // Argo Rollouts
+    RolloutSteps => Rollouts, "steps", "steps", "Rollouts: the Steps tab (the canary steps, the current one marked; blue-green services)", "argo rollouts canary steps weight pause", true, ["shift+i"];
+    RolloutAnalysis => Rollouts, "analysis", "analysis", "Rollouts: the Analysis tab (its `AnalysisRuns` and their metrics)", "argo rollouts analysisrun metrics", true, ["shift+k"];
+    RolloutPromote => Rollouts, "promote", "promote", "Rollouts: promote (on to the next step: kubectl argo rollouts promote)", "argo rollouts promote next step continue", true, ["p"];
+    RolloutPromoteFull => Rollouts, "promote-full", "promote full", "Rollouts: promote fully (skip the remaining steps and analysis: promote --full)", "argo rollouts promote --full skip", true, ["shift+p"];
+    RolloutAbort => Rollouts, "abort", "abort", "Rollouts: abort the update (back to the stable revision)", "argo rollouts abort stop cancel", true, ["alt+q"];
+    RolloutRetry => Rollouts, "retry", "retry", "Rollouts: retry an aborted update", "argo rollouts retry again", true, ["alt+y"];
+    RolloutPause => Rollouts, "pause", "pause", "Rollouts: pause (spec.paused)", "argo rollouts pause hold", true, ["ctrl+z"];
+    RolloutResume => Rollouts, "resume", "resume", "Rollouts: resume a rollout paused by hand (promote's unpause)", "argo rollouts resume unpause continue", true, ["ctrl+r"];
+    RolloutUndo => Rollouts, "undo", "undo", "Rollouts: undo (back to the previous revision's template)", "argo rollouts undo rollback revert revision", true, ["alt+r"];
+
     // Saved files
     SavedFileView => Files, "view", "view", "View the file in b9s", "pager read", false, ["enter"];
     SavedFileOpen => Files, "open", "open", "Open the file in $PAGER (else less)", "pager less editor", false, ["o"];
@@ -575,6 +624,11 @@ actions! {
     ConfirmGrace => ConfirmOptions, "grace", "grace", "A delete's grace period: the object's own, 1 s, 10 s, 30 s, 120 s", "", false, ["alt+g"];
     ConfirmForce => ConfirmOptions, "force", "force", "Force: a delete with grace period 0, or a drain of unmanaged pods", "", false, ["alt+f"];
     ConfirmEmptyDir => ConfirmOptions, "empty-dir", "emptyDir", "A drain: evict pods with emptyDir volumes (their data is lost)", "", false, ["alt+e"];
+    ConfirmPrune => ConfirmOptions, "prune", "prune", "An Argo CD sync or rollback: prune what git no longer has", "", false, ["alt+r"];
+    ConfirmDryRun => ConfirmOptions, "dry-run", "dry run", "An Argo CD sync or rollback: Argo CD's own dry run (nothing applied)", "", false, ["alt+d"];
+    ConfirmApplyOnly => ConfirmOptions, "apply-only", "apply only", "An Argo CD sync: apply only, without hooks", "", false, ["alt+a"];
+    ConfirmHard => ConfirmOptions, "hard", "hard", "An Argo CD refresh: hard (the manifests generated again)", "", false, ["alt+h"];
+    ConfirmRevision => ConfirmOptions, "revision", "revision", "An Argo CD sync: the revision to sync to", "", false, ["alt+v"];
     DialogNextField => Dialog, "next-field", "next field", "The next field", "", false, ["tab"];
     DialogPreviousField => Dialog, "previous-field", "previous field", "The previous field", "", false, ["shift+tab"];
 

@@ -88,7 +88,8 @@ fn base_instructions() -> String {
      b9s.events (warnings first), b9s.logs (levels parsed; query with `level:error` or \
      `f.status:>=500`; `previous` for the container before its last restart), b9s.get, \
      b9s.related, b9s.metrics, b9s.who_can / b9s.what_can / b9s.can_i, b9s.helm_releases \
-     and b9s.helm_history.\n\
+     and b9s.helm_history; where Argo is installed, b9s.argo_apps, b9s.argo_app (managed \
+     objects, history ids) and b9s.rollouts (steps, AnalysisRuns).\n\
      * Secret values are never shown to you: each is `<redacted, N bytes>`, and Helm \
      release values and manifests are withheld. Never ask the user to paste a secret, and \
      never try to read one another way (exec, logs, a shell).\n\
@@ -100,7 +101,9 @@ fn base_instructions() -> String {
      b9s.annotate, b9s.patch, b9s.apply, b9s.trigger_cronjob, b9s.suspend_cronjob, b9s.resume_cronjob, \
      b9s.cordon, b9s.uncordon, \
      b9s.drain, b9s.evict, b9s.port_forward, b9s.stop_port_forward, b9s.helm_rollback, \
-     b9s.helm_uninstall, b9s.exec_command) always go through b9s's confirmation: the server's \
+     b9s.helm_uninstall, b9s.exec_command, b9s.argo_refresh, b9s.argo_sync, \
+     b9s.argo_rollback, b9s.argo_autosync, b9s.rollout_promote, b9s.rollout_abort, \
+     b9s.rollout_retry, b9s.rollout_pause, b9s.rollout_resume) always go through b9s's confirmation: the server's \
      dry run first, then the user confirms (typing the context's name where it is \
      protected). The user may decline, and a refusal is final for that request. Propose a \
      write only after explaining why, and never chain several writes without asking. \

@@ -86,6 +86,7 @@ pub fn feed_kinds(resources: &[ApiResource]) -> Vec<GraphKind> {
             metadata_only: true,
             field_selector: None,
             label_selector: Some(helm::SELECTOR.to_owned()),
+            all_namespaces: false,
         })
         .collect()
 }

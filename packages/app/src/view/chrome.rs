@@ -773,6 +773,66 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                 (A::Palette, "commands"),
                 (A::Help, "help"),
             ],
+            (Screen::Resources, Focus::Detail)
+                if app.argo_cursor_tab()
+                    && app.detail_tab() == crate::state::DetailTab::ArgoResources =>
+            {
+                vec![
+                    (A::Escape, "back"),
+                    (A::MarkToggle, "mark"),
+                    (A::Open, "show"),
+                    (A::ToggleGraph, "graph"),
+                    (A::ArgoSync, "sync"),
+                    (A::ArgoHistory, "history"),
+                    (A::Help, "help"),
+                ]
+            }
+            (Screen::Resources, Focus::Detail | Focus::List)
+                if !app.graph_active()
+                    && app.argo_scope() == Some(crate::keymap::Scope::ArgoCd) =>
+            {
+                let mut hints = if app.focus == Focus::Detail {
+                    vec![(A::Escape, "back")]
+                } else {
+                    vec![(A::Filter, "filter")]
+                };
+                if app.argo_kind().as_deref() == Some(b9s_kube::models::argo::APPLICATION) {
+                    hints.extend([
+                        (A::ArgoSummary, "summary"),
+                        (A::ArgoResources, "resources"),
+                        (A::ArgoHistory, "history"),
+                        (A::ArgoSync, "sync"),
+                        (A::ArgoRefresh, "refresh"),
+                        (A::ArgoRollback, "rollback"),
+                        (A::ArgoAutoSync, "auto-sync"),
+                    ]);
+                } else {
+                    hints.extend([(A::ArgoSummary, "summary"), (A::Describe, "describe")]);
+                }
+                hints.push((A::Help, "help"));
+                hints
+            }
+            (Screen::Resources, Focus::Detail | Focus::List)
+                if !app.graph_active()
+                    && app.argo_scope() == Some(crate::keymap::Scope::Rollouts) =>
+            {
+                let mut hints = if app.focus == Focus::Detail {
+                    vec![(A::Escape, "back")]
+                } else {
+                    vec![(A::Filter, "filter")]
+                };
+                hints.extend([
+                    (A::RolloutSteps, "steps"),
+                    (A::RolloutAnalysis, "analysis"),
+                    (A::RolloutPromote, "promote"),
+                    (A::RolloutPromoteFull, "full"),
+                    (A::RolloutAbort, "abort"),
+                    (A::RolloutRetry, "retry"),
+                    (A::Logs, "logs"),
+                    (A::Help, "help"),
+                ]);
+                hints
+            }
             (Screen::Resources, Focus::Detail | Focus::List)
                 if !app.graph_active() && app.release_target().is_some() =>
             {

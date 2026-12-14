@@ -1042,3 +1042,60 @@ fn objects_round_trip_through_the_graph() {
     let o: &Object = &g.node(at(&g, "Deployment", "web")).object;
     assert_eq!(o.name(), "web");
 }
+
+// -- Argo ------------------------------------------------------------------------
+
+#[test]
+fn argo_apps_own_what_they_deploy_and_rollouts_route_and_use() {
+    let g = ResourceGraph::new(fixture::argo());
+    let app = |name: &str| {
+        let i = g.find("Application", Some("argocd"), name).unwrap();
+        let mut out: Vec<String> = g
+            .neighbors(i, Direction::Downstream)
+            .iter()
+            .map(|(j, k)| format!("{} {}", k.name(), g.node(*j).label()))
+            .collect();
+        out.sort();
+        out
+    };
+    assert_eq!(
+        app("shop-web"),
+        [
+            "owns at/success-rate",
+            "owns ro/web",
+            "owns svc/web-canary",
+            "owns svc/web-stable",
+            "owns virtualservice/web",
+            "uses appproj/shop",
+        ]
+    );
+    // The annotation alone (no status.resources entry).
+    assert_eq!(app("shop-api"), ["owns deploy/api", "uses appproj/shop"]);
+    assert_eq!(
+        edges(&g, "Rollout", "web", Direction::Downstream),
+        [
+            "owns ar/web-6b9f-2-2",
+            "owns rs/web-5c4d",
+            "owns rs/web-6b9f",
+            "routes svc/web-canary",
+            "routes svc/web-stable",
+            "uses at/success-rate",
+            "uses virtualservice/web",
+        ]
+    );
+    // The set owns its apps (ownerReferences).
+    let set = g.find("ApplicationSet", Some("argocd"), "shop").unwrap();
+    assert_eq!(g.neighbors(set, Direction::Downstream).len(), 2);
+    // Zones: the app's objects and what they own are the Argo CD app's.
+    let zone = |kind: &str, name: &str| g.node(at(&g, kind, name)).zone.app.clone();
+    assert_eq!(zone("Rollout", "web"), "shop-web");
+    assert_eq!(zone("Pod", "web-6b9f-0"), "shop-web");
+    assert_eq!(zone("Deployment", "api"), "shop-api");
+    // Health: a paused rollout waits; a failed analysis fails.
+    assert_eq!(g.node(at(&g, "Rollout", "web")).health, Health::Warning);
+    assert_eq!(
+        g.node(at(&g, "AnalysisRun", "web-6b9f-2-2")).health,
+        Health::Failed
+    );
+    assert_eq!(pick(&g, "kind:ro"), ["ro/web"]);
+}
