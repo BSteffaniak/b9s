@@ -13,7 +13,7 @@ use bmux_tui_components::terminal_view::{
 };
 
 use super::panel_bg;
-use crate::shell::SessionState;
+use crate::shell::{SessionSource, SessionState};
 use crate::state::App;
 use crate::ui;
 
@@ -26,12 +26,35 @@ pub fn title(app: &App) -> String {
     else {
         return "❯ Shell".to_owned();
     };
-    format!(
-        "❯ {} · {} · {}",
-        session.label(),
-        session.plan.namespace,
-        state(session)
-    )
+    let state = state(session);
+    match &session.source {
+        SessionSource::Pod(plan) => {
+            format!("❯ {} · {} · {state}", session.label(), plan.namespace)
+        }
+        SessionSource::Command(run) => {
+            let mut title = format!("❯ {}", run.name);
+            if let Some(target) = run.targets.first() {
+                title.push_str(" · ");
+                title.push_str(target);
+                if run.targets.len() > 1 {
+                    let _ = std::fmt::Write::write_fmt(
+                        &mut title,
+                        format_args!(" +{}", run.targets.len() - 1),
+                    );
+                }
+            }
+            format!("{title} · {state}")
+        }
+        SessionSource::Exec(run) => format!(
+            "✦ assistant · {}/{}{} · {} · {state}",
+            run.namespace,
+            run.pod,
+            run.container
+                .as_ref()
+                .map_or_else(String::new, |c| format!(" ({c})")),
+            run.command.join(" ")
+        ),
+    }
 }
 
 /// Where a session is, in a word.
@@ -74,7 +97,7 @@ pub fn prompt(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         .popped_sessions()
         .iter()
         .filter_map(|i| app.shell.as_ref()?.sessions.get(*i))
-        .filter(|s| s.plan.pod == pod)
+        .filter(|s| s.plan().is_some_and(|p| p.pod == pod))
         .count();
     let mut lines = vec![
         Line::from_spans(vec![
@@ -151,10 +174,9 @@ pub fn render(
     let Some(session) = pane.sessions.get(shown) else {
         return;
     };
+    // The status line covers the terminal's last row rather than resizing
+    // it (shrinking a terminal pushes its top rows into the history).
     let footer = app.session_footer(session);
-    if footer.is_some() && body.height > 2 {
-        body = Rect::new(body.x, body.y, body.width, body.height - 1);
-    }
     let palette = TerminalPalette::new(crate::ansi::theme_ansi(&theme))
         .with_foreground(color(theme.text))
         .with_background(bg);
@@ -163,23 +185,38 @@ pub fn render(
         .cursor(focused)
         .palette(palette);
     cx.paint_component(&view, body);
+    highlight_matches(app, cx, session, body);
     if matches!(session.state, SessionState::Connecting) && session.terminal.is_empty() {
         ui::put_str(
             cx,
             body.x + 1,
             body.y,
             body.width.saturating_sub(1),
-            &format!(
-                "{} connecting to {}…",
-                ui::spinner(app.tick),
-                session.plan.pod
-            ),
+            &match &session.source {
+                SessionSource::Pod(plan) => {
+                    format!("{} connecting to {}…", ui::spinner(app.tick), plan.pod)
+                }
+                SessionSource::Command(run) => {
+                    format!("{} starting {}…", ui::spinner(app.tick), run.name)
+                }
+                SessionSource::Exec(run) => {
+                    format!("{} running in {}…", ui::spinner(app.tick), run.pod)
+                }
+            },
             theme.muted().bg(bg),
         );
     }
     if let Some((text, tone)) = footer {
+        // Too narrow for the keys too: how it ended (the hints say the keys).
+        let room = usize::from(area.width.saturating_sub(2));
+        let text = if ui::width_of(&text) > u16::try_from(room).unwrap_or(u16::MAX) {
+            text.split(" — ").next().unwrap_or(&text).to_owned()
+        } else {
+            text
+        };
+        let text = ui::ellipsize(&text, room);
         let raised = color(theme.raised);
-        let row = Rect::new(area.x, body.bottom(), area.width, 1);
+        let row = Rect::new(area.x, body.bottom().saturating_sub(1), area.width, 1);
         ui::fill(cx, row, Style::new().bg(raised));
         ui::put_str(
             cx,
@@ -199,5 +236,48 @@ pub fn render(
     }
     if let Some(pane) = app.shell.as_mut() {
         pane.drawn = Some((body.width.max(1), body.height.max(1)));
+    }
+}
+
+/// Scroll mode's search matches on view (the one `n`/`N` went to stands
+/// out).
+fn highlight_matches(
+    app: &App,
+    cx: &mut PaintCx<'_, '_>,
+    session: &crate::shell::ShellSession,
+    body: Rect,
+) {
+    let Some(scroll) = &session.scrollback else {
+        return;
+    };
+    let theme = app.theme;
+    let hit = Style::new()
+        .fg(color(theme.bg))
+        .bg(color(theme.warning))
+        .add_modifier(Modifier::BOLD);
+    let current = Style::new()
+        .fg(color(theme.bg))
+        .bg(color(theme.accent))
+        .add_modifier(Modifier::BOLD);
+    // The view has just clamped the position to what it painted.
+    let first = session.first_row();
+    let rows = usize::from(body.height);
+    for (i, found) in scroll.matches.iter().enumerate() {
+        if found.row < first || found.row >= first + rows {
+            continue;
+        }
+        let Ok(x) = u16::try_from(found.start) else {
+            continue;
+        };
+        if x >= body.width {
+            continue;
+        }
+        let y = body.y + u16::try_from(found.row - first).unwrap_or(0);
+        let style = if scroll.current == Some(i) {
+            current
+        } else {
+            hit
+        };
+        ui::put_str(cx, body.x + x, y, body.width - x, &found.text, style);
     }
 }

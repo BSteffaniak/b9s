@@ -6,7 +6,7 @@
 //! kinds = ["pods", "deploy"]      # kinds or short names; "*" for every kind
 //! description = "kubectl describe, paged"
 //! command = ["sh", "-c", "kubectl describe {kind} {name} -n {namespace} | less"]
-//! mode = "foreground"             # background, foreground (or pane)
+//! mode = "foreground"             # foreground, background or pane
 //! confirm = false                 # ask first (the default: true)
 //! protected = "typed"             # in protected contexts: typed or deny
 //! ```
@@ -45,8 +45,9 @@ pub enum CommandMode {
     /// Runs without a terminal; a toast says how it ended and its first
     /// lines of output.
     Background,
-    /// In a terminal pane inside b9s. Not available yet: runs in the
-    /// foreground (with a warning when the config loads).
+    /// In a terminal pane inside b9s (the Shell pane), on a local
+    /// pseudo-terminal: the pane keeps its screen and scrollback after it
+    /// exits.
     Pane,
 }
 
@@ -135,7 +136,7 @@ impl UserCommand {
     }
 
     /// What is wrong with it: an empty command, malformed braces, unknown
-    /// variables, a mode not available yet.
+    /// variables.
     #[must_use]
     pub fn problems(&self) -> Vec<String> {
         let mut out = Vec::new();
@@ -156,9 +157,6 @@ impl UserCommand {
                     }
                 }
             }
-        }
-        if self.mode == CommandMode::Pane {
-            out.push("mode \"pane\" is not available yet; it runs in the foreground".to_owned());
         }
         out
     }
@@ -293,7 +291,7 @@ mod tests {
             mode: CommandMode::Pane,
             ..UserCommand::default()
         };
-        assert!(pane.problems()[0].contains("pane"));
+        assert!(pane.problems().is_empty(), "pane mode runs");
     }
 
     #[test]

@@ -286,8 +286,16 @@ pane, as shells have) is later.
    release contents never reach the model (`<redacted, N bytes>`).
 8b. A shared shell: the panes, keymap, palette, appearance and assistant
    glue extracted from bdag and b9s into one crate (both copy today).
-8c. Command panes: your commands, and the assistant's `exec_command`, in a
-   terminal pane (`mode = "pane"`).
+8c. ✓ Command panes: your commands with `mode = "pane"` on a local
+   pseudo-terminal (`bmux_pty`) in the Shell pane, drawn and keyed as pod
+   shells are (a session is a terminal behind a transport: the exec
+   stream, a local terminal, or the assistant's `exec_command` shown live
+   and read-only, `[assistant] show_exec`); the screen, scrollback and exit
+   status stay when it ends, `enter` reruns it through the same
+   confirmation. Background commands keep their runs (in memory, the last
+   5000 lines of each) in a list (`alt+u`). Every terminal has scroll mode
+   (`shift+pageup`): page, search (`/`, `n`/`N`), copy (`y`), bounded by
+   `[ui] shell_scrollback`.
 8d. The assistant without switching b9s to Tokio. Today Bcode's
    `bcode_workflow` (through `bcode_bundled_plugins`) and its agent runtime
    (through the embedded daemon) turn on `switchy`'s `async-tokio`, so with

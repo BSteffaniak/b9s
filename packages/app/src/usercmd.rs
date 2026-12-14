@@ -17,33 +17,46 @@
 //! `confirm = false`: they are declared safe.
 //!
 //! The command runs without a shell (each argument is one argument), with
-//! `KUBECONFIG` (the files b9s read), `B9S_CONTEXT` and `B9S_NAMESPACE` in its
-//! environment. `background` runs it without a terminal and toasts how it
-//! ended with its first lines of output (`alt+u`, the palette's "Show the
-//! last command's output", shows all of it); `foreground` lends it the
-//! terminal the way the editor gets it ([`crate::program::TerminalControl`]),
-//! and b9s repaints when it exits. `pane` is not available yet and runs in
-//! the foreground.
+//! `KUBECONFIG` (the files b9s read, `--kubeconfig` included), `B9S_CONTEXT`
+//! and `B9S_NAMESPACE` in its environment. `background` runs it without a
+//! terminal and toasts how it ended with its first lines of output; its
+//! output (stdout and stderr as they came, the last [`MAX_LINES`] lines) is
+//! kept with the run in memory, and `alt+u` ("Command runs") lists the past
+//! runs and shows each one's output in the pager, colors kept.
+//! `foreground` lends it the terminal the way the editor gets it
+//! ([`crate::program::TerminalControl`]), and b9s repaints when it exits.
+//! `pane` runs it on a local pseudo-terminal in a tab of the Shell pane
+//! ([`crate::local_pty`], drawn as shells are): the pane keeps its screen
+//! and scrollback when it exits, with a status line, and `enter` runs it
+//! again (asking again, as configured).
 
+use std::collections::VecDeque;
 use std::fmt::Write as _;
+use std::io::BufRead as _;
 use std::process::Stdio;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use b9s_config::{CommandMode, ProtectedPolicy, UserCommand};
-use b9s_kube::models::ApiResource;
+use b9s_kube::models::{ApiResource, Timestamp};
 use b9s_theme::Tone;
 use bmux_tui_runtime::{Command, CommandKey, Update};
 
 use crate::actions::AppAction;
 use crate::keymap::Action;
 use crate::msg::Msg;
+use crate::shell::SessionSource;
 use crate::state::{App, Modal, Screen};
 use crate::writes::{LineTone, PreviewLine, Target};
 
 /// Lines of output a background command's toast shows.
 const TOAST_LINES: usize = 2;
-/// Most output kept from a background command.
-const MAX_OUTPUT: usize = 256 * 1024;
+/// Lines of output kept from a background command (the last ones).
+pub const MAX_LINES: usize = 5_000;
+/// Characters kept of one line of output.
+const MAX_LINE: usize = 16 * 1024;
+/// Past runs kept (the oldest go first).
+const MAX_RUNS: usize = 50;
 
 /// A command ready to run: its arguments expanded.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,13 +75,15 @@ pub struct CommandRun {
     pub asks: bool,
     /// What it acts on (`shop/deployment/web`), for the confirmation.
     pub targets: Vec<String>,
+    /// The pane session it runs again (a rerun takes over its tab).
+    pub rerun_of: Option<u64>,
 }
 
 impl CommandRun {
     /// Whether it takes the terminal.
     #[must_use]
     pub const fn foreground(&self) -> bool {
-        !matches!(self.mode, CommandMode::Background)
+        matches!(self.mode, CommandMode::Foreground)
     }
 }
 
@@ -81,10 +96,79 @@ pub struct Finished {
     pub foreground: bool,
     /// Its exit code (`None`: killed by a signal, or it never started).
     pub code: Option<i32>,
-    /// What it printed (stdout, then stderr), background only.
+    /// What it printed (stdout and stderr as they came), background only:
+    /// the last [`MAX_LINES`] lines.
     pub output: String,
+    /// Lines dropped before those.
+    pub dropped: usize,
     /// Why it could not run.
     pub error: Option<String>,
+    /// The program and its arguments.
+    pub argv: Vec<String>,
+    /// What it acted on.
+    pub targets: Vec<String>,
+    /// When it started.
+    pub started: Timestamp,
+    /// How long it ran.
+    pub took: Duration,
+}
+
+impl Finished {
+    /// Nothing yet: `run` is starting.
+    fn of(run: &CommandRun, foreground: bool) -> Self {
+        Self {
+            name: run.name.clone(),
+            foreground,
+            code: None,
+            output: String::new(),
+            dropped: 0,
+            error: None,
+            argv: run.argv.clone(),
+            targets: run.targets.clone(),
+            started: Timestamp::now(),
+            took: Duration::ZERO,
+        }
+    }
+
+    /// How it ended, in a word or two (`done`, `exited 3`).
+    #[must_use]
+    pub fn status(&self) -> String {
+        if self.error.is_some() {
+            return "failed".to_owned();
+        }
+        match self.code {
+            Some(0) => "done".to_owned(),
+            Some(code) => format!("exited {code}"),
+            None => "killed".to_owned(),
+        }
+    }
+}
+
+/// A background command that ran: kept in memory for the runs list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PastRun {
+    /// Its id (rows of the list).
+    pub id: u64,
+    /// How it ended, and its output.
+    pub finished: Finished,
+}
+
+/// `took` for people: `0.4s`, `12s`, `3m 2s`, `1h 5m`.
+#[must_use]
+pub fn duration(took: Duration) -> String {
+    let secs = took.as_secs();
+    match secs {
+        0..10 => format!("{:.1}s", took.as_secs_f64()),
+        10..60 => format!("{secs}s"),
+        60..3600 => format!("{}m {}s", secs / 60, secs % 60),
+        _ => format!("{}h {}m", secs / 3600, secs % 3600 / 60),
+    }
+}
+
+/// `hh:mm:ss` (UTC) of `t`.
+fn clock(t: Timestamp) -> String {
+    let text = t.to_rfc3339();
+    text.get(11..19).unwrap_or(&text).to_owned()
 }
 
 /// Whether `entry` (from `kinds`) names `resource`: its plural, singular,
@@ -196,53 +280,71 @@ pub fn variable(
     })
 }
 
-/// Run `run` without a terminal: its exit and output.
+/// Run `run` without a terminal: its exit and output (stdout and stderr
+/// through one pipe, so they interleave as written; the last
+/// [`MAX_LINES`] lines kept).
 #[must_use]
 pub fn run_captured(run: &CommandRun) -> Finished {
-    let mut finished = Finished {
-        name: run.name.clone(),
-        foreground: false,
-        code: None,
-        output: String::new(),
-        error: None,
-    };
+    let mut finished = Finished::of(run, false);
+    let began = Instant::now();
     let Some((program, args)) = run.argv.split_first() else {
         finished.error = Some("no program".to_owned());
         return finished;
     };
-    let output = std::process::Command::new(program)
-        .args(args)
-        .envs(run.env.iter().map(|(k, v)| (k, v)))
-        .stdin(Stdio::null())
-        .output();
-    match output {
-        Ok(output) => {
-            finished.code = output.status.code();
-            let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
-            text.push_str(&String::from_utf8_lossy(&output.stderr));
-            if text.len() > MAX_OUTPUT {
-                let mut cut = MAX_OUTPUT;
-                while !text.is_char_boundary(cut) {
-                    cut -= 1;
-                }
-                text.truncate(cut);
-            }
-            finished.output = text;
+    let spawned = std::io::pipe().and_then(|(reader, writer)| {
+        let errors = writer.try_clone()?;
+        // The command (and its copies of the pipe's writing end) is
+        // dropped once started, so reading ends when the program's do.
+        let child = std::process::Command::new(program)
+            .args(args)
+            .envs(run.env.iter().map(|(k, v)| (k, v)))
+            .stdin(Stdio::null())
+            .stdout(writer)
+            .stderr(errors)
+            .spawn()?;
+        Ok((reader, child))
+    });
+    let (reader, mut child) = match spawned {
+        Ok(started) => started,
+        Err(e) => {
+            finished.error = Some(format!("{program}: {e}"));
+            return finished;
         }
+    };
+    let mut lines: VecDeque<String> = VecDeque::new();
+    let mut reader = std::io::BufReader::new(reader);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match reader.read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {
+                let text = String::from_utf8_lossy(&line);
+                let text = text.strip_suffix('\n').unwrap_or(&text);
+                let text = text.strip_suffix('\r').unwrap_or(text);
+                lines.push_back(text.chars().take(MAX_LINE).collect());
+                if lines.len() > MAX_LINES {
+                    lines.pop_front();
+                    finished.dropped += 1;
+                }
+            }
+        }
+    }
+    match child.wait() {
+        Ok(status) => finished.code = status.code(),
         Err(e) => finished.error = Some(format!("{program}: {e}")),
+    }
+    finished.took = began.elapsed();
+    if !lines.is_empty() {
+        finished.output = Vec::from(lines).join("\n") + "\n";
     }
     finished
 }
 
 /// Run `run` with the terminal (b9s has stepped aside).
 fn run_attached(run: &CommandRun) -> Finished {
-    let mut finished = Finished {
-        name: run.name.clone(),
-        foreground: true,
-        code: None,
-        output: String::new(),
-        error: None,
-    };
+    let mut finished = Finished::of(run, true);
+    let began = Instant::now();
     let Some((program, args)) = run.argv.split_first() else {
         finished.error = Some("no program".to_owned());
         return finished;
@@ -255,6 +357,7 @@ fn run_attached(run: &CommandRun) -> Finished {
         Ok(status) => finished.code = status.code(),
         Err(e) => finished.error = Some(format!("{program}: {e}")),
     }
+    finished.took = began.elapsed();
     finished
 }
 
@@ -264,36 +367,31 @@ async fn run_foreground(
     terminal: Option<Arc<crate::program::TerminalControl>>,
     run: CommandRun,
 ) -> Finished {
+    let mut failed = Finished::of(&run, true);
     let Some(terminal) = terminal else {
         // No terminal to lend (tests): run it without one.
+        failed.foreground = false;
         return switchy_async::task::spawn_blocking(move || run_captured(&run))
             .await
             .unwrap_or_else(|e| Finished {
-                name: String::new(),
-                foreground: false,
-                code: None,
-                output: String::new(),
                 error: Some(e.to_string()),
+                ..failed
             });
     };
-    let name = run.name.clone();
     let suspended = terminal.suspend().await;
     let mut finished = match suspended {
-        Ok(()) => switchy_async::task::spawn_blocking(move || run_attached(&run))
-            .await
-            .unwrap_or_else(|e| Finished {
-                name: name.clone(),
-                foreground: true,
-                code: None,
-                output: String::new(),
-                error: Some(e.to_string()),
-            }),
+        Ok(()) => {
+            let failed = failed.clone();
+            switchy_async::task::spawn_blocking(move || run_attached(&run))
+                .await
+                .unwrap_or_else(|e| Finished {
+                    error: Some(e.to_string()),
+                    ..failed
+                })
+        }
         Err(e) => Finished {
-            name: name.clone(),
-            foreground: true,
-            code: None,
-            output: String::new(),
             error: Some(e.to_string()),
+            ..failed
         },
     };
     // Always take the terminal back.
@@ -303,11 +401,11 @@ async fn run_foreground(
     finished
 }
 
-/// The first lines of `output` worth a toast.
-fn first_lines(output: &str) -> Vec<&str> {
+/// The first lines of `output` worth a toast (without colors).
+fn first_lines(output: &str) -> Vec<String> {
     output
         .lines()
-        .map(str::trim_end)
+        .map(|l| crate::ansi::strip(l).trim_end().to_owned())
         .filter(|l| !l.trim().is_empty())
         .take(TOAST_LINES)
         .collect()
@@ -442,8 +540,32 @@ impl App {
             variable(var, &context, &namespace, primary.as_ref(), &selection)
         })
         .map_err(|e| format!("{name}: {e}"))?;
+        Ok(CommandRun {
+            name: name.clone(),
+            description: self.keymap.label(action),
+            argv,
+            env: self.command_env(),
+            mode: command.mode,
+            asks: command.asks(),
+            targets: if targets.is_empty() {
+                primary.iter().map(Target::long_label).collect()
+            } else {
+                targets.iter().map(Target::long_label).collect()
+            },
+            rerun_of: None,
+        })
+    }
+
+    /// The environment your commands get, whatever their mode:
+    /// `B9S_CONTEXT`, `B9S_NAMESPACE`, and `KUBECONFIG` (the files b9s read:
+    /// `--kubeconfig`, else `$KUBECONFIG`, else `~/.kube/config`).
+    #[must_use]
+    pub fn command_env(&self) -> Vec<(String, String)> {
         let mut env = vec![
-            ("B9S_CONTEXT".to_owned(), context),
+            (
+                "B9S_CONTEXT".to_owned(),
+                self.context_name.clone().unwrap_or_default(),
+            ),
             (
                 "B9S_NAMESPACE".to_owned(),
                 self.namespace.clone().unwrap_or_default(),
@@ -458,23 +580,7 @@ impl App {
                 joined.to_string_lossy().into_owned(),
             ));
         }
-        let mode = match command.mode {
-            CommandMode::Pane => CommandMode::Foreground,
-            other => other,
-        };
-        Ok(CommandRun {
-            name: name.clone(),
-            description: self.keymap.label(action),
-            argv,
-            env,
-            mode,
-            asks: command.asks(),
-            targets: if targets.is_empty() {
-                primary.iter().map(Target::long_label).collect()
-            } else {
-                targets.iter().map(Target::long_label).collect()
-            },
-        })
+        env
     }
 
     /// Run your command `action`: expand it, then confirm as configured.
@@ -526,7 +632,8 @@ impl App {
             LineTone::Muted,
             match run.mode {
                 CommandMode::Background => "in the background; a toast says how it ended",
-                _ => "in the foreground: b9s steps aside until it exits",
+                CommandMode::Pane => "in a terminal pane inside b9s (the Shell pane)",
+                CommandMode::Foreground => "in the foreground: b9s steps aside until it exits",
             },
         ));
         if !run.targets.is_empty() {
@@ -545,32 +652,47 @@ impl App {
     }
 
     /// Start a confirmed command.
-    pub fn start_command(&mut self, run: CommandRun) -> Update<Msg> {
+    pub fn start_command(&mut self, mut run: CommandRun) -> Update<Msg> {
         let key = CommandKey::new(format!("command-{}", self.next_stream()));
-        if run.foreground() {
-            let terminal = self.terminal.get().cloned();
-            return Update::redraw().with_command(Command::replace(key, async move {
-                let finished = run_foreground(terminal, run).await;
-                Some(Msg::CommandFinished(Box::new(finished)))
-            }));
+        let started = self.now();
+        match run.mode {
+            CommandMode::Foreground => {
+                let terminal = self.terminal.get().cloned();
+                Update::redraw().with_command(Command::replace(key, async move {
+                    let mut finished = run_foreground(terminal, run).await;
+                    finished.started = started;
+                    Some(Msg::CommandFinished(Box::new(finished)))
+                }))
+            }
+            CommandMode::Pane => {
+                let id = self.next_stream();
+                let replaces = run.rerun_of.take();
+                let (argv, env) = (run.argv.clone(), run.env.clone());
+                let session = self.new_session(id, SessionSource::Command(Box::new(run)));
+                let size = session.terminal.size();
+                self.add_popped_session(session, replaces, true)
+                    .with_subscription(crate::local_pty::subscription(id, argv, env, size))
+            }
+            CommandMode::Background => {
+                self.toast(Tone::Info, format!("Running {}…", run.name));
+                Update::redraw().with_command(Command::replace(key, async move {
+                    let failed = Finished::of(&run, false);
+                    let mut finished =
+                        switchy_async::task::spawn_blocking(move || run_captured(&run))
+                            .await
+                            .unwrap_or_else(|e| Finished {
+                                error: Some(e.to_string()),
+                                ..failed
+                            });
+                    finished.started = started;
+                    Some(Msg::CommandFinished(Box::new(finished)))
+                }))
+            }
         }
-        self.toast(Tone::Info, format!("Running {}…", run.name));
-        Update::redraw().with_command(Command::replace(key, async move {
-            let name = run.name.clone();
-            let finished = switchy_async::task::spawn_blocking(move || run_captured(&run))
-                .await
-                .unwrap_or_else(|e| Finished {
-                    name,
-                    foreground: false,
-                    code: None,
-                    output: String::new(),
-                    error: Some(e.to_string()),
-                });
-            Some(Msg::CommandFinished(Box::new(finished)))
-        }))
     }
 
-    /// A command ended: say how (a foreground one also repaints).
+    /// A command ended: say how (a foreground one also repaints); a
+    /// background one joins the past runs.
     pub fn command_finished(&mut self, finished: &Finished) -> Update<Msg> {
         let update = if finished.foreground {
             Update::reset()
@@ -578,18 +700,23 @@ impl App {
             Update::redraw()
         };
         let name = &finished.name;
+        if !finished.foreground {
+            let id = self.next_stream();
+            self.command_runs.push(PastRun {
+                id,
+                finished: finished.clone(),
+            });
+            if self.command_runs.len() > MAX_RUNS {
+                self.command_runs.remove(0);
+            }
+        }
         if let Some(error) = &finished.error {
             self.toast(Tone::Error, format!("{name}: {error}"));
             return update;
         }
         let ok = finished.code == Some(0);
-        let status = match finished.code {
-            Some(0) => "done".to_owned(),
-            Some(code) => format!("exited {code}"),
-            None => "killed".to_owned(),
-        };
         let lines = first_lines(&finished.output);
-        let mut text = format!("{name} {status}");
+        let mut text = format!("{name} {}", finished.status());
         if !lines.is_empty() {
             text.push_str(": ");
             text.push_str(&lines.join(" · "));
@@ -599,34 +726,99 @@ impl App {
             .lines()
             .filter(|l| !l.trim().is_empty())
             .count();
-        if more > lines.len()
+        if !finished.foreground
+            && more > lines.len()
             && let Some(key) = self.keymap.key(Action::CommandOutput)
         {
             let _ = write!(text, " ({key}: all of it)");
-        }
-        if !finished.foreground {
-            self.writes.last_output = Some((
-                format!("{name} · {status}"),
-                finished.output.lines().map(str::to_owned).collect(),
-            ));
         }
         self.toast(if ok { Tone::Success } else { Tone::Error }, text);
         update
     }
 
-    /// Show the last background command's whole output.
+    /// The past runs of your background commands, newest first: `enter`
+    /// shows one's output.
     pub fn show_command_output(&mut self) -> Update<Msg> {
-        let Some((title, lines)) = self.writes.last_output.clone() else {
+        if self.command_runs.is_empty() {
             self.toast(Tone::Info, "No command has run in the background yet");
             return Update::redraw();
+        }
+        let now = self.now();
+        let runs: Vec<&PastRun> = self.command_runs.iter().rev().collect();
+        let items = runs
+            .iter()
+            .map(|run| {
+                let f = &run.finished;
+                let on = match f.targets.as_slice() {
+                    [] => String::new(),
+                    [one] => format!(" · {one}"),
+                    [one, rest @ ..] => format!(" · {one} +{}", rest.len()),
+                };
+                (
+                    format!("{}{on}", f.name),
+                    format!(
+                        "{} · {} ago · {} · {}",
+                        clock(f.started),
+                        f.started.age_at(now),
+                        duration(f.took),
+                        f.status()
+                    ),
+                )
+            })
+            .collect();
+        let ids = runs.iter().map(|r| r.id).collect();
+        self.modal = Some(Modal::Choice(crate::logs::Choice {
+            title: format!("Command runs · {}", self.command_runs.len()),
+            items,
+            rows: bmux_tui_components::uniform_list::UniformListState::default(),
+            purpose: crate::logs::ChoicePurpose::CommandRuns(ids),
+        }));
+        Update::redraw()
+    }
+
+    /// Past run `id` in the pager: what ran, on what, when, how long, how
+    /// it ended, and its output (colors kept).
+    pub fn show_command_run(&mut self, id: u64) -> Update<Msg> {
+        let Some(run) = self.command_runs.iter().find(|r| r.id == id) else {
+            return Update::redraw();
         };
-        let lines = if lines.is_empty() {
-            vec!["(no output)".to_owned()]
+        let f = &run.finished;
+        let mut lines = vec![format!(
+            "$ {}",
+            f.argv
+                .iter()
+                .map(|a| shell_quote(a))
+                .collect::<Vec<_>>()
+                .join(" ")
+        )];
+        if !f.targets.is_empty() {
+            lines.push(format!("on {}", f.targets.join(", ")));
+        }
+        let mut how = format!(
+            "started {} ({} ago) · took {} · {}",
+            clock(f.started),
+            f.started.age_at(self.now()),
+            duration(f.took),
+            f.status()
+        );
+        if let Some(error) = &f.error {
+            let _ = write!(how, ": {error}");
+        }
+        lines.push(how);
+        lines.push(String::new());
+        if f.dropped > 0 {
+            lines.push(format!(
+                "… {} earlier lines dropped (the last {MAX_LINES} are kept)",
+                f.dropped
+            ));
+        }
+        if f.output.is_empty() {
+            lines.push("(no output)".to_owned());
         } else {
-            lines
-        };
+            lines.extend(f.output.lines().map(str::to_owned));
+        }
         self.modal = Some(Modal::Text {
-            title,
+            title: format!("{} · {}", f.name, f.status()),
             lines,
             scroll: 0,
         });

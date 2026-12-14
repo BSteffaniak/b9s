@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 4 · 0s… ──╮╭ ≡ api-5c4b-xyz12 ────────╮╭ ❯ rollout · shop/pod/api-┤ ▾ ⤢ × ├╮
+│   all namespaces       ││ NAME                      ││  Describe  YAML  Events  ││ deploy/web: 3/3 ready             │
+│   default              ││ api-5c4b-xyz12            ││                          ││ ok rollout complete in staging/sh │
+│   kube-system          ││ web-7d9f-abcde            ││ ⠙ Loading…               ││ op                                │
+│   payments             ││ web-7d9f-fghij            ││                          ││ kubeconfig set                    │
+│ ● shop                 ││ worker-6b8c-klmno         ││                          ││ press enter:                      │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││                          ││                                   │
+│                        ││                           ││                          ││  exited (code 3)                  │
+╰────────────────────────╯╰───────────────────────────╯╰──────────────────────────╯╰───────────────────────────────────╯
+ staging · shop                                                                                             theme vault
+  enter  run again   esc  close   shift+pageup  scrollback   alt+o  maximize   tab  focus   ?  help

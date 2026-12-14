@@ -126,9 +126,12 @@ fn the_confirmation_shows_the_dry_run_pod_then_attaches_and_cleans_up() {
         .sessions
         .last()
         .unwrap();
-    assert_eq!(session.plan.kind, crate::streams::SessionKind::Attach);
-    assert_eq!(session.plan.pod, plan.pod);
-    assert_eq!(session.plan.container.as_deref(), Some("shell"));
+    assert_eq!(
+        session.plan().unwrap().kind,
+        crate::streams::SessionKind::Attach
+    );
+    assert_eq!(session.plan().unwrap().pod, plan.pod);
+    assert_eq!(session.plan().unwrap().container.as_deref(), Some("shell"));
     let id = session.id;
     assert_eq!(app.node_of_session(id), Some("node-1"));
     // The shell exits: its pod is deleted (the command's work, run here).

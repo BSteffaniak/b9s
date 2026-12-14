@@ -392,14 +392,16 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
             app.regions.borrow_mut().modal = Some(area);
             let inner = frame(cx, area, &theme, &format!(" {title} "));
             let height = usize::from(inner.height.saturating_sub(1));
-            let mut wrapped: Vec<String> = Vec::new();
+            let base = theme.text().bg(overlay);
+            let palette = crate::ansi::theme_ansi(&theme);
+            let mut wrapped: Vec<Line> = Vec::new();
             for line in lines.iter() {
-                wrapped.extend(ui::wrap(line, usize::from(inner.width)));
+                wrapped.extend(pager_rows(line, usize::from(inner.width), base, &palette));
             }
             *scroll = (*scroll).min(wrapped.len().saturating_sub(height));
             for (i, line) in wrapped.iter().skip(*scroll).take(height).enumerate() {
                 let y = inner.y + u16::try_from(i).unwrap_or(0);
-                ui::put_str(cx, inner.x, y, inner.width, line, theme.text().bg(overlay));
+                ui::put(cx, inner.x, y, inner.width, line);
             }
             footer = Some(Footer {
                 area: ui::row(inner, inner.height - 1),
@@ -999,4 +1001,45 @@ pub(super) fn frame(
         theme.title().bg(overlay),
     )]);
     ui::panel(cx, area, theme, Some(&title), true, overlay)
+}
+
+/// One line of scrollable text as rows `width` wide: plain text wraps at
+/// words; a line with ANSI colors (a command's output) keeps them and
+/// wraps at the edge.
+fn pager_rows(
+    line: &str,
+    width: usize,
+    base: Style,
+    palette: &[bmux_tui::style::Color; 16],
+) -> Vec<Line> {
+    if !crate::ansi::has_escapes(line) {
+        return ui::wrap(line, width)
+            .into_iter()
+            .map(|row| Line::from_spans(vec![Span::styled(row, base)]))
+            .collect();
+    }
+    let width = width.max(1);
+    let mut rows: Vec<Line> = Vec::new();
+    let mut row: Vec<Span> = Vec::new();
+    let mut used = 0;
+    for (text, style) in crate::ansi::runs(line, base, Some(palette)) {
+        let mut piece = String::new();
+        for c in text.chars() {
+            let w = bmux_tui::text_width::display_width(c.encode_utf8(&mut [0; 4]));
+            if used + w > width && used > 0 {
+                if !piece.is_empty() {
+                    row.push(Span::styled(std::mem::take(&mut piece), style));
+                }
+                rows.push(Line::from_spans(std::mem::take(&mut row)));
+                used = 0;
+            }
+            piece.push(c);
+            used += w;
+        }
+        if !piece.is_empty() {
+            row.push(Span::styled(piece, style));
+        }
+    }
+    rows.push(Line::from_spans(row));
+    rows
 }

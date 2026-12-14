@@ -17,7 +17,7 @@ mod overview;
 mod panes;
 pub mod pointer;
 mod screens;
-mod shell;
+pub mod shell;
 mod table;
 
 use b9s_theme::{Theme, color};

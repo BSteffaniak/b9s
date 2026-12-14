@@ -21,25 +21,74 @@
 //! Opening a session is refused with `--read-only` (or a read-only
 //! context) and, in a protected context, waits for the context's name to
 //! be typed ([`crate::actions`]).
+//!
+//! A session is a terminal fed by a transport ([`SessionSource`]): a pod's
+//! exec or attach stream, a local pseudo-terminal running one of your
+//! commands with `mode = "pane"` ([`crate::local_pty`]), or the assistant's
+//! `exec_command`, shown read-only while it runs. All three are drawn by
+//! the same view, take the same keys (the assistant's takes none), are
+//! resized the same way, and keep `[ui] shell_scrollback` rows of history.
+//! Your commands and the assistant's execs are not tied to a pod: they open
+//! in the Shell pane (shown on every screen while it has sessions), where
+//! `alt+o` maximizes the pane instead of moving them into a pod's Shell
+//! tab. When one ends, its screen and history stay, with a status line;
+//! `enter` runs your command again (asking again, as configured).
+//!
+//! Scrollback: the Shell scope's `shift+pageup` enters scroll mode (keys go
+//! to b9s again): the pager's keys scroll and `y` copies the rows on
+//! screen, `/` searches the history (`n`/`N` the next and previous match,
+//! highlighted), and `esc` or `q` goes back to the live screen.
 
+use std::fmt::Write as _;
 use std::sync::Arc;
 
-use b9s_kube::models::Object;
+use b9s_kube::models::{Object, Timestamp};
 use b9s_theme::Tone;
 use bmux_keyboard::{KeyCode, KeyStroke};
 use bmux_tui_components::terminal_view::{TerminalState, TerminalStatus};
 use bmux_tui_components::uniform_list::UniformListState;
 use bmux_tui_runtime::Update;
 
-use crate::actions::AppAction;
+use crate::actions::{AppAction, ExecRun};
 use crate::keymap::{Action, Resolved, Scope};
 use crate::logs::{Choice, ChoicePurpose};
 use crate::msg::Msg;
 use crate::state::{App, Focus, Modal};
 use crate::streams::{ExecPlan, SessionKind, ShellEvent, ShellIo, StreamTarget};
+use crate::usercmd::CommandRun;
 
-/// Rows of history a session keeps.
-pub const SCROLLBACK: usize = 5_000;
+/// What feeds a session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionSource {
+    /// A shell or attach in a pod (the exec stream).
+    Pod(ExecPlan),
+    /// One of your commands, on a local terminal (`mode = "pane"`).
+    Command(Box<CommandRun>),
+    /// The assistant's `exec_command`, shown as it runs (read-only).
+    Exec(ExecRun),
+}
+
+/// A search match in a session's history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    /// The row, counted from the oldest row kept.
+    pub row: usize,
+    /// Its first cell.
+    pub start: usize,
+    /// The text matched (as the row shows it).
+    pub text: String,
+}
+
+/// Scroll mode: the history, searched.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Scrollback {
+    /// What was searched for.
+    pub query: String,
+    /// Every match, oldest first.
+    pub matches: Vec<Found>,
+    /// The match shown (an index).
+    pub current: Option<usize>,
+}
 
 /// Where a session is.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,8 +113,8 @@ pub enum SessionState {
 pub struct ShellSession {
     /// Its id (messages for others are dropped).
     pub id: u64,
-    /// What it runs.
-    pub plan: ExecPlan,
+    /// What it runs, and where.
+    pub source: SessionSource,
     /// The terminal its output is fed to.
     pub terminal: TerminalState,
     /// Its input, once open.
@@ -76,24 +125,83 @@ pub struct ShellSession {
     pub remote_size: Option<(u16, u16)>,
     /// Popped out into its own pane (else in the detail's Shell tab).
     pub popped: bool,
+    /// Scroll mode, while it is on.
+    pub scrollback: Option<Scrollback>,
+    /// When it started.
+    pub started: Timestamp,
 }
 
 impl ShellSession {
-    /// The tab's label (`shell web-7d9f-abcde/web`).
+    /// A new session of `cols` by `rows` keeping `scrollback` rows.
     #[must_use]
-    pub fn label(&self) -> String {
-        let mut label = format!("{} {}", self.plan.kind.verb(), self.plan.pod);
-        if let Some(c) = &self.plan.container {
-            label.push('/');
-            label.push_str(c);
+    pub fn new(
+        id: u64,
+        source: SessionSource,
+        (cols, rows): (u16, u16),
+        scrollback: usize,
+        started: Timestamp,
+    ) -> Self {
+        let popped = !matches!(source, SessionSource::Pod(_));
+        Self {
+            id,
+            source,
+            terminal: TerminalState::new(cols, rows, scrollback),
+            io: None,
+            state: SessionState::Connecting,
+            remote_size: None,
+            popped,
+            scrollback: None,
+            started,
         }
-        label
     }
 
-    /// Whether keys go to it.
+    /// The pod session's plan (a shell or attach).
+    #[must_use]
+    pub const fn plan(&self) -> Option<&ExecPlan> {
+        match &self.source {
+            SessionSource::Pod(plan) => Some(plan),
+            _ => None,
+        }
+    }
+
+    /// The tab's label (`shell web-7d9f-abcde/web`, `❯ top-pod`,
+    /// `✦ web-1/app: ls`).
+    #[must_use]
+    pub fn label(&self) -> String {
+        match &self.source {
+            SessionSource::Pod(plan) => {
+                let mut label = format!("{} {}", plan.kind.verb(), plan.pod);
+                if let Some(c) = &plan.container {
+                    label.push('/');
+                    label.push_str(c);
+                }
+                label
+            }
+            SessionSource::Command(run) => format!("❯ {}", run.name),
+            SessionSource::Exec(run) => format!(
+                "✦ {}{}: {}",
+                run.pod,
+                run.container
+                    .as_ref()
+                    .map_or_else(String::new, |c| format!("/{c}")),
+                run.command.join(" ")
+            ),
+        }
+    }
+
+    /// Whether it still runs.
     #[must_use]
     pub const fn running(&self) -> bool {
         matches!(self.state, SessionState::Running | SessionState::Connecting)
+    }
+
+    /// Whether keys go to it: it runs, takes input (the assistant's execs
+    /// do not), and is not in scroll mode.
+    #[must_use]
+    pub const fn takes_keys(&self) -> bool {
+        self.running()
+            && self.scrollback.is_none()
+            && !matches!(self.source, SessionSource::Exec(_))
     }
 }
 
@@ -184,7 +292,11 @@ impl App {
         pane.sessions
             .iter()
             .enumerate()
-            .filter(|(_, s)| !s.popped && s.plan.namespace == namespace && s.plan.pod == pod)
+            .filter(|(_, s)| {
+                !s.popped
+                    && s.plan()
+                        .is_some_and(|p| p.namespace == namespace && p.pod == pod)
+            })
             .map(|(i, _)| i)
             .collect()
     }
@@ -283,10 +395,12 @@ impl App {
             pane.sessions.iter().find(|s| {
                 !s.popped
                     && s.running()
-                    && s.plan.kind == kind
-                    && s.plan.namespace == target.namespace
-                    && s.plan.pod == target.name
-                    && container.is_none_or(|c| s.plan.container.as_deref() == Some(c))
+                    && s.plan().is_some_and(|p| {
+                        p.kind == kind
+                            && p.namespace == target.namespace
+                            && p.pod == target.name
+                            && container.is_none_or(|c| p.container.as_deref() == Some(c))
+                    })
             })
         });
         if let Some(id) = running.map(|s| s.id) {
@@ -370,22 +484,11 @@ impl App {
             return Update::redraw();
         };
         let id = self.next_stream();
-        let (cols, rows) = self
-            .shell
-            .as_ref()
-            .and_then(|s| s.drawn)
-            .unwrap_or((80, 24));
+        let mut session = self.new_session(id, SessionSource::Pod(plan.clone()));
         let pane = self.shell.get_or_insert_with(ShellPane::default);
         let popped = std::mem::take(&mut pane.pop_next);
-        pane.sessions.push(ShellSession {
-            id,
-            plan: plan.clone(),
-            terminal: TerminalState::new(cols, rows, SCROLLBACK),
-            io: None,
-            state: SessionState::Connecting,
-            remote_size: None,
-            popped,
-        });
+        session.popped = popped;
+        pane.sessions.push(session);
         let update = if popped {
             pane.active = pane.sessions.len() - 1;
             self.focus = Focus::Shell;
@@ -401,6 +504,53 @@ impl App {
             update
         };
         update.with_subscription(crate::streams::exec(id, client, plan))
+    }
+
+    /// A session of `source` at the size sessions are drawn at.
+    pub(crate) fn new_session(&self, id: u64, source: SessionSource) -> ShellSession {
+        let size = self
+            .shell
+            .as_ref()
+            .and_then(|s| s.drawn)
+            .unwrap_or((80, 24));
+        ShellSession::new(
+            id,
+            source,
+            size,
+            self.config.ui.shell_scrollback.max(1),
+            self.now(),
+        )
+    }
+
+    /// Show `session` in the Shell pane: in place of session `replaces`
+    /// when that is still there (a rerun keeps its tab), else as its newest
+    /// tab. `focus`: the pane gets the keyboard. Returns what replacing
+    /// ended.
+    pub(crate) fn add_popped_session(
+        &mut self,
+        mut session: ShellSession,
+        replaces: Option<u64>,
+        focus: bool,
+    ) -> Update<Msg> {
+        session.popped = true;
+        let id = session.id;
+        let pane = self.shell.get_or_insert_with(ShellPane::default);
+        let mut update = Update::redraw();
+        let at = replaces.and_then(|old| pane.sessions.iter().position(|s| s.id == old));
+        if let Some(at) = at {
+            let old = std::mem::replace(&mut pane.sessions[at], session);
+            if let Some(io) = &old.io {
+                io.close();
+            }
+            update = update.cancel_subscription(crate::streams::shell_key(old.id));
+        } else {
+            pane.sessions.push(session);
+        }
+        pane.active = pane.sessions.iter().position(|s| s.id == id).unwrap_or(0);
+        if focus {
+            self.focus = Focus::Shell;
+        }
+        update
     }
 
     /// News from a session.
@@ -449,7 +599,17 @@ impl App {
             && self
                 .focused_session()
                 .and_then(|i| self.shell.as_ref()?.sessions.get(i))
-                .is_some_and(ShellSession::running)
+                .is_some_and(ShellSession::takes_keys)
+    }
+
+    /// The session the keys act on, when it is in scroll mode.
+    #[must_use]
+    pub fn shell_scrolling(&self) -> bool {
+        self.keys_focus() == Focus::Shell
+            && self
+                .focused_session()
+                .and_then(|i| self.shell.as_ref()?.sessions.get(i))
+                .is_some_and(|s| s.scrollback.is_some())
     }
 
     /// A key while a running session has the keyboard: the release keys
@@ -460,7 +620,8 @@ impl App {
                 action @ (Action::ShellRelease
                 | Action::ShellNextSession
                 | Action::ShellPreviousSession
-                | Action::ShellPopOut),
+                | Action::ShellPopOut
+                | Action::ShellScroll),
             ) => return self.run_action(action),
             Resolved::Pending => return Update::redraw(),
             _ => {}
@@ -549,7 +710,19 @@ impl App {
                 let Some(pane) = self.shell.as_mut() else {
                     return Update::none();
                 };
-                let plan = pane.sessions[index].plan.clone();
+                let session = &pane.sessions[index];
+                let plan = match &session.source {
+                    SessionSource::Pod(plan) => plan.clone(),
+                    // Your command runs again in its tab, asked as before.
+                    SessionSource::Command(run) if !session.running() => {
+                        let mut run = run.as_ref().clone();
+                        run.rerun_of = Some(session.id);
+                        return self.request_action(AppAction::Command(Box::new(run)), None);
+                    }
+                    SessionSource::Command(_) | SessionSource::Exec(_) => {
+                        return Update::none();
+                    }
+                };
                 let close = self.close_session(index);
                 if let Some(pane) = self.shell.as_mut() {
                     pane.pop_next = popped;
@@ -563,6 +736,7 @@ impl App {
             }
             Action::ShellClose => return self.close_session(index),
             Action::ShellPopOut => return self.pop_session(index),
+            Action::ShellScroll => return self.enter_scrollback(index),
             _ => return Update::none(),
         };
         if popped {
@@ -582,6 +756,12 @@ impl App {
         let Some(session) = pane.sessions.get_mut(index) else {
             return Update::none();
         };
+        // Your commands and the assistant's execs have no pod to go back
+        // to: their pane is maximized (or restored) instead.
+        if session.plan().is_none() {
+            self.focus = Focus::Shell;
+            return self.run_action(Action::PaneMaximize);
+        }
         session.popped = !session.popped;
         if session.popped {
             pane.active = index;
@@ -591,7 +771,7 @@ impl App {
             return Update::redraw();
         }
         pane.tab_active = Some(session.id);
-        let pod = session.plan.pod.clone();
+        let pod = session.plan().map_or_default(|p| p.pod.clone());
         let shown = self.tab_session() == Some(index);
         let update = self.set_detail_tab(crate::state::DetailTab::Shell);
         if !shown {
@@ -651,15 +831,33 @@ impl App {
     /// The line under a finished session.
     #[must_use]
     pub fn session_footer(&self, session: &ShellSession) -> Option<(String, Tone)> {
-        let keys = format!(
-            "{} to reconnect, {} to close",
-            self.keymap
-                .key(Action::ShellReconnect)
-                .unwrap_or_else(|| "reconnect".to_owned()),
-            self.keymap
-                .key(Action::ShellClose)
-                .unwrap_or_else(|| "close".to_owned()),
-        );
+        let key =
+            |action: Action, or: &str| self.keymap.key(action).unwrap_or_else(|| or.to_owned());
+        if let Some(scroll) = &session.scrollback {
+            let mut text = "scrollback".to_owned();
+            if !scroll.query.is_empty() {
+                let query = &scroll.query;
+                let _ = match (scroll.current, scroll.matches.len()) {
+                    (_, 0) => write!(text, " · no match for “{query}”"),
+                    (Some(at), n) => write!(text, " · match {} of {n} for “{query}”", at + 1),
+                    (None, n) => write!(text, " · {n} matches for “{query}”"),
+                };
+            }
+            let _ = write!(text, " — {} to go back", key(Action::PagerClose, "back"));
+            return Some((text, Tone::Info));
+        }
+        let close = key(Action::ShellClose, "close");
+        let keys = match &session.source {
+            SessionSource::Pod(_) => format!(
+                "{} to reconnect, {close} to close",
+                key(Action::ShellReconnect, "reconnect")
+            ),
+            SessionSource::Command(_) => format!(
+                "{} to run it again, {close} to close",
+                key(Action::ShellReconnect, "reconnect")
+            ),
+            SessionSource::Exec(_) => format!("{close} to close"),
+        };
         match &session.state {
             SessionState::Exited { code, message } => {
                 let how = code.map_or_else(

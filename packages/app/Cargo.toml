@@ -25,6 +25,7 @@ bcode_tui_theme = { workspace = true }
 bmux_clipboard = { workspace = true }
 bmux_keyboard = { workspace = true }
 bmux_markdown = { workspace = true, optional = true }
+bmux_pty = { workspace = true, features = ["native"] }
 bmux_syntax_render = { workspace = true }
 bmux_tui = { workspace = true, features = ["terminal-io"] }
 bmux_tui_components = { workspace = true, features = [
@@ -84,6 +85,7 @@ fail-on-warnings = [
     "bmux_clipboard/fail-on-warnings",
     "bmux_keyboard/fail-on-warnings",
     "bmux_markdown?/fail-on-warnings",
+    "bmux_pty/fail-on-warnings",
     "bmux_syntax_render/fail-on-warnings",
     "bmux_tui/fail-on-warnings",
     "bmux_tui_components/fail-on-warnings",

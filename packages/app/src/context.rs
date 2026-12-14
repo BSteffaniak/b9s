@@ -218,6 +218,7 @@ impl App {
             ],
             Place::Pane(Focus::Shell) => &[
                 A::ShellRelease,
+                A::ShellScroll,
                 A::ShellNextSession,
                 A::ShellPreviousSession,
                 A::ShellPopOut,

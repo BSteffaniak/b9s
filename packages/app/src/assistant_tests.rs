@@ -551,3 +551,83 @@ fn golden_model_picker() {
     ));
     crate::snapshots::check("assistant_models", &mut app);
 }
+
+fn exec_resolv() -> Asked {
+    Asked::Exec {
+        pod: ObjectRef {
+            kind: "pod".to_owned(),
+            namespace: Some("shop".to_owned()),
+            name: "web-1".to_owned(),
+        },
+        container: Some("app".to_owned()),
+        command: vec!["cat".to_owned(), "/etc/resolv.conf".to_owned()],
+    }
+}
+
+#[test]
+fn the_assistants_exec_is_shown_live_in_a_read_only_tab() {
+    let (mut app, _fake) = staging();
+    let mut answer = request(&mut app, exec_resolv(), true);
+    assert!(app.shell.is_none(), "nothing runs before it is confirmed");
+    let update = app.on_event(&ch('y')).expect("handled");
+    assert!(!update.subscriptions.is_empty(), "the exec runs");
+    let pane = app.shell.as_ref().expect("a tab for it");
+    let id = pane.sessions[0].id;
+    assert!(pane.sessions[0].popped);
+    // Laid out (the terminal takes the pane's size) as the output starts.
+    let _ = screen(&mut app, W, H);
+    let _ = app.on_tick();
+    // Its output as the exec streams it (the fake exec path: the
+    // subscription's events, without a cluster).
+    let _ = app.on_message(Msg::Shell {
+        session: id,
+        event: crate::streams::ShellEvent::Opened(std::sync::Arc::new(
+            crate::stream_tests::FakeIo::default(),
+        )),
+    });
+    let _ = app.on_message(Msg::Shell {
+        session: id,
+        event: crate::streams::ShellEvent::Output(crate::exec_run::crlf(
+            b"search shop.svc.cluster.local svc.cluster.local cluster.local\nnameserver 10.96.0.10\noptions ndots:5\n",
+        )),
+    });
+    // Read-only: focused, it still takes no keys.
+    app.focus = Focus::Shell;
+    assert!(!app.shell_has_keys());
+    let frame = screen(&mut app, W, H);
+    assert_eq!(
+        crate::view::shell::title(&app),
+        "✦ assistant · shop/web-1 (app) · cat /etc/resolv.conf · running"
+    );
+    assert!(frame.contains("nameserver 10.96.0.10"), "{frame}");
+    let _ = app.on_message(Msg::Shell {
+        session: id,
+        event: crate::streams::ShellEvent::Exited {
+            code: Some(0),
+            message: String::new(),
+        },
+    });
+    crate::snapshots::check("assistant_exec_pane", &mut app);
+    // Closing the tab is display only: the exec's own stream goes on.
+    let update = app.on_event(&key(KeyCode::Escape)).expect("handled");
+    assert!(app.shell.is_none());
+    assert!(
+        update
+            .cancelled_subscriptions
+            .iter()
+            .all(|k| !k.as_str().starts_with("exec-run-")),
+        "{:?}",
+        update.cancelled_subscriptions
+    );
+    assert!(answer.try_recv().is_err(), "answered when the exec ends");
+}
+
+#[test]
+fn show_exec_off_runs_the_exec_without_a_tab() {
+    let (mut app, _fake) = staging();
+    app.config.assistant.show_exec = false;
+    let _answer = request(&mut app, exec_resolv(), true);
+    let update = app.on_event(&ch('y')).expect("handled");
+    assert!(!update.subscriptions.is_empty(), "the exec runs");
+    assert!(app.shell.is_none());
+}

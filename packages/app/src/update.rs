@@ -423,6 +423,7 @@ impl App {
     pub(crate) fn move_focused(&mut self, delta: isize) -> Update<Msg> {
         let rows = self.viewport_rows;
         match (self.tab, self.focus) {
+            (_, Focus::Shell) => self.wheel_shell(delta),
             (_, Focus::Assistant) => {
                 if delta < 0 {
                     self.assistant.scroll += delta.unsigned_abs();
@@ -443,7 +444,7 @@ impl App {
                         view.scroll(delta.clamp(-page * 1000, page * 1000));
                     }
                 }
-                Focus::Shell => {}
+                Focus::Shell => self.wheel_shell(delta),
                 _ => {
                     let scroll = &mut self.resources.detail.scroll;
                     *scroll = scroll.saturating_add_signed(delta.clamp(-100_000, 100_000));
@@ -459,7 +460,6 @@ impl App {
                     view.scroll(delta.clamp(-page * 1000, page * 1000));
                 }
             }
-            (Screen::Resources, Focus::Shell) => {}
             (Screen::Overview, Focus::Detail) => {
                 let scroll = &mut self.overview.scroll;
                 *scroll = scroll.saturating_add_signed(delta.clamp(-100_000, 100_000));

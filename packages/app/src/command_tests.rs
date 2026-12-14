@@ -301,13 +301,23 @@ fn background_commands_toast_how_they_ended_and_keep_their_output() {
         toast.text,
         "echo done: hello from b9s · second (alt+u: all of it)"
     );
-    // The whole output, on demand.
+    // The whole output, on demand: the runs, then the run.
     let _ = app.on_event(&alt('u'));
+    let Some(Modal::Choice(runs)) = &app.modal else {
+        panic!("the runs");
+    };
+    assert_eq!(runs.items.len(), 1);
+    assert!(runs.items[0].1.ends_with("done"), "{:?}", runs.items);
+    let _ = app.on_event(&crate::tests::key(bmux_keyboard::KeyCode::Enter));
     let Some(Modal::Text { title, lines, .. }) = &app.modal else {
         panic!("the output");
     };
     assert_eq!(title, "echo · done");
-    assert_eq!(lines.len(), 3);
+    assert_eq!(
+        lines[lines.len() - 3..],
+        ["hello from b9s", "second", "third"]
+    );
+    assert!(lines[0].starts_with("$ sh -c"), "{lines:?}");
     // A failing command says so.
     let failing = CommandRun {
         argv: vec!["sh".into(), "-c".into(), "echo nope >&2; exit 3".into()],

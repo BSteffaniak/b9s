@@ -298,7 +298,14 @@ switch between the pod's sessions. Sessions keep running when the selection
 moves on; the tab shows the selected pod's session, or which keys open one.
 `alt+o` pops the logs or a session out into its own pane beside the detail,
 pinned to what it shows (the detail goes on following the selection);
-`alt+o` there puts it back, and closing that pane ends it. `f` forwards a
+`alt+o` there puts it back, and closing that pane ends it. The Shell pane
+(popped-out shells, your commands' panes, the assistant's execs) stays on
+every screen while it has sessions. Every terminal keeps a scrollback
+(`[ui] shell_scrollback`, 5000 rows): `shift+pageup` (or the wheel) enters
+scroll mode, where keys go to b9s again: `pageup`/`pagedown`, `j`/`k`, `g`/`G`
+scroll, `/` searches the history (`n`/`N` the next and previous match,
+highlighted), `y` copies the rows on screen, and `esc` or `q` goes back to
+the live screen. `f` forwards a
 local port to a pod, a Service or a workload (with a dialog for the ports);
 forwards are listed on tab 3 and in the header, and stop when b9s quits or
 the context changes.
@@ -506,7 +513,7 @@ key = "ctrl+l"                       # optional; resources scope unless `scope` 
 kinds = ["pods", "deploy"]           # kinds, short names, plural.group; "*" (the default) is every kind
 description = "kubectl describe, paged"
 command = ["sh", "-c", "kubectl describe {resource} {name} -n {namespace} --context {context} | less"]
-mode = "foreground"                  # foreground (the default), background
+mode = "foreground"                  # foreground (the default), background, pane
 confirm = true                       # ask first (the default)
 protected = "typed"                  # in protected contexts: typed (the default) or deny
 
@@ -514,6 +521,7 @@ protected = "typed"                  # in protected contexts: typed (the default
 kinds = ["deploy"]
 description = "Watch the marked rollouts"
 command = ["kubectl", "rollout", "status", "{selection}", "-n", "{namespace}"]
+mode = "pane"                        # in a terminal pane inside b9s
 ```
 
 Arguments take `{context}`, `{namespace}`, `{name}`, `{kind}`, `{group}`,
@@ -523,9 +531,18 @@ exactly `{selection}` becomes one argument per row); `{{` and `}}` are
 braces. Unknown variables are reported when the config loads, and a broken
 command is not offered. Commands run without a shell (use `sh -c` for
 pipes), with `KUBECONFIG`, `B9S_CONTEXT` and `B9S_NAMESPACE` set.
-`foreground` hands the terminal to the command until it exits;
-`background` runs it without one and toasts how it ended with its first
-lines of output (`alt+u` shows all of it). A command asks first unless
+`foreground` hands the terminal to the command until it exits. `pane` runs
+it on a local pseudo-terminal in a tab of the Shell pane, beside the
+screen, drawn as a pod shell is: it has the keyboard while it runs (`ctrl+]`
+gives it back), follows the pane's size, and `alt+o` maximizes the pane.
+When it exits, the pane keeps its screen and scrollback with a status line
+(`exited (code 3)`): `enter` runs it again (asking again, as configured)
+in the same tab, and `esc` closes it. `background` runs it without a
+terminal and toasts how it ended with its first lines of output; `alt+u`
+(the palette's "Command runs") lists the past runs, newest first, with
+their target, start time, duration and exit status, and `enter` shows one's
+output in the pager (stdout and stderr as they came, colors kept, the last
+5000 lines). Runs are kept in memory only, the last 50. A command asks first unless
 `confirm = false`; in a protected context it needs the context's name typed
 (or never runs, with `protected = "deny"`); a read-only context runs only
 commands with `confirm = false`, which are declared safe. Commands are never
@@ -564,7 +581,11 @@ context is protected.
   patch (a JSON merge patch, shown as a diff), apply, trigger, suspend and
   resume a CronJob, cordon, uncordon, drain, evict, start and stop a port-forward, Helm
   rollback and uninstall, and running a command in a container (asked every
-  time, like a shell; its output goes back to the assistant).
+  time, like a shell; its output goes back to the assistant). While it
+  runs, b9s shows it live in a read-only tab of the Shell pane titled with
+  the pod, container and command, which keeps the output and exit status
+  when it ends (display only: closing the tab does not stop it;
+  `[assistant] show_exec = false` turns the tab off).
 - What the model sees: a short summary of the screen with each message (the
   context and whether it is protected, the namespace, tab, kind and filter,
   the selected object, the Detail tab, the logs' query and level counts,
@@ -592,6 +613,7 @@ runtime = "auto"            # "auto" (an installed Bcode you name, else the buil
 bcode = "~/bin/bcode"       # an installed Bcode (over it: --bcode, then BCODE_BIN)
 instructions = "Namespaces ending in -canary take 5% of traffic."
 instructions_file = "~/notes/clusters.md"
+show_exec = true            # show the assistant's exec_command live in a Shell pane tab
 
 [assistant.tools]           # Bcode's own tools beside b9s's (Bcode's permission rules still apply)
 file_reads = true           # read the working directory (manifests, charts)

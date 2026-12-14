@@ -107,12 +107,13 @@ fn detail_title(app: &App) -> String {
             parts.extend(app.logs.as_ref().map_or_default(super::logs::summary));
         }
         crate::state::DetailTab::Shell => {
-            if let Some(session) = app
+            if let Some((session, plan)) = app
                 .tab_session()
                 .and_then(|i| app.shell.as_ref()?.sessions.get(i))
+                .and_then(|s| Some((s, s.plan()?)))
             {
-                let mut what = session.plan.kind.verb().to_owned();
-                if let Some(container) = &session.plan.container {
+                let mut what = plan.kind.verb().to_owned();
+                if let Some(container) = &plan.container {
                     what = format!("{what} {container}");
                 }
                 parts.push(what);

@@ -134,6 +134,8 @@ pub enum Scope {
     /// The shell pane (only its release keys while a session runs: every
     /// other key goes to the shell).
     Shell,
+    /// A shell session in scroll mode (with the pager's keys).
+    ShellScroll,
     /// The port-forwards screen.
     PortForwards,
     /// The overview screen.
@@ -172,13 +174,14 @@ pub enum Scope {
 
 impl Scope {
     /// Every scope, in help order.
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::Global,
         Self::Navigation,
         Self::Resources,
         Self::Graph,
         Self::Logs,
         Self::Shell,
+        Self::ShellScroll,
         Self::PortForwards,
         Self::Overview,
         Self::Menu,
@@ -208,6 +211,7 @@ impl Scope {
             Self::Graph => "graph",
             Self::Logs => "logs",
             Self::Shell => "shell",
+            Self::ShellScroll => "shell-scroll",
             Self::PortForwards => "port-forwards",
             Self::Overview => "overview",
             Self::Menu => "menu",
@@ -238,6 +242,7 @@ impl Scope {
             Self::Graph => "Graph",
             Self::Logs => "Logs",
             Self::Shell => "Shell (while a session runs, every other key goes to it)",
+            Self::ShellScroll => "Shell scroll mode (with the scrollable text keys)",
             Self::PortForwards => "Port forwards",
             Self::Overview => "Overview",
             Self::Menu => "Menus and pickers",
@@ -404,7 +409,7 @@ actions! {
     SaveFilter => Global, "save-filter", "save filter", "Save the filter under a label (★)", "favorite bookmark star", true, ["ctrl+s"];
     SavedFilters => Global, "saved-filters", "saved filters", "Apply a saved filter (or save, or delete)", "favorites bookmarks stars", true, ["alt+f"];
     AllNamespaces => Global, "all-namespaces", "all namespaces", "Show every namespace", "ns scope cluster", true, ["0"];
-    CommandOutput => Global, "command-output", "output", "Show the last command's output (your commands run in the background)", "plugin user command stdout result", true, ["alt+u"];
+    CommandOutput => Global, "command-output", "command runs", "Command runs: your background commands, how they ended and their output", "plugin user command stdout result output history runs", true, ["alt+u"];
     WhoCan => Global, "who-can", "who can", "Who can: the subjects RBAC lets do something (verb resource [-n ns])", "rbac access permissions authorization kubectl auth who-can", true, ["alt+w"];
     WhatCan => Global, "what-can", "what can", "What can a user, group or `ServiceAccount` do (RBAC)", "rbac access permissions subject rules", true, ["alt+c"];
     CanI => Global, "can-i", "can I", "Can I: ask the server what you may do (kubectl auth can-i)", "rbac access permissions self review authorization", true, ["alt+i"];
@@ -521,9 +526,14 @@ actions! {
     ShellRelease => Shell, "release", "release", "Give the keyboard back to b9s (the shell keeps running)", "escape detach unfocus", true, ["ctrl+]"];
     ShellNextSession => Shell, "next-session", "next session", "The next shell session", "tab switch", true, ["alt+]"];
     ShellPreviousSession => Shell, "previous-session", "previous session", "The previous shell session", "tab switch", true, ["alt+["];
-    ShellPopOut => Shell, "pop-out", "pop out", "Pop the session out into its own pane (popped out: back into Detail)", "pin detach window pane pop in", true, ["alt+o"];
-    ShellReconnect => Shell, "reconnect", "reconnect", "Start the ended session again", "restart retry", false, ["enter"];
+    ShellPopOut => Shell, "pop-out", "pop out", "Pop the session out into its own pane (popped out: back into Detail; your commands and the assistant's execs: maximize the pane)", "pin detach window pane pop in maximize", true, ["alt+o"];
+    ShellScroll => Shell, "scroll", "scrollback", "Scroll mode: the session's history (scroll, search, copy)", "scrollback history copy mode search", true, ["shift+pageup"];
+    ShellReconnect => Shell, "reconnect", "reconnect", "Start the ended session again (your command: run it again)", "restart retry rerun", false, ["enter"];
     ShellClose => Shell, "close", "close", "Close the ended session", "", false, ["escape"];
+    // Shell scroll mode (the pager's keys scroll, copy and leave)
+    ShellScrollSearch => ShellScroll, "search", "search", "Search the session's scrollback", "find", true, ["/"];
+    ShellScrollNext => ShellScroll, "next-match", "next", "The next match (down)", "find search", true, ["n"];
+    ShellScrollPrevious => ShellScroll, "previous-match", "previous", "The previous match (up)", "find search", true, ["shift+n"];
 
     // Port forwards
     ForwardStop => PortForwards, "stop", "stop", "Stop the port-forward", "kill delete end", true, ["x", "delete"];

@@ -863,6 +863,7 @@ fn validate(config: &Config) -> Result<(), ConfigError> {
 
 /// A commented starter config for `b9s config init`.
 #[must_use]
+#[allow(clippy::too_many_lines)] // one TOML document, every section commented
 pub const fn starter_config() -> &'static str {
     r#"# b9s configuration. Clusters, users and contexts come from your
 # kubeconfig; this file adds what kubectl has no place for.
@@ -912,6 +913,7 @@ pub const fn starter_config() -> &'static str {
 # bcode = "~/bin/bcode"        # an installed Bcode (else --bcode or BCODE_BIN)
 # instructions = "Namespaces ending in -canary take 5% of traffic."
 # instructions_file = "~/notes/clusters.md"
+# show_exec = true             # show its exec_command live in a read-only Shell pane tab
 # [assistant.tools]            # Bcode's own tools beside b9s's
 # file_reads = true
 # file_writes = false
@@ -930,6 +932,7 @@ pub const fn starter_config() -> &'static str {
 # node_shell_image = "busybox:1.36"  # the node shell's image (not from project files)
 # node_shell_namespace = "default"   # where its pod runs (not from project files)
 # auto_port_forwards = false         # `f` starts what k9scli.io/auto-port-forwards declares
+# shell_scrollback = 5000            # rows of history a terminal pane keeps (shift+pageup scrolls)
 
 # Columns per kind, in order; HEADER:jsonpath adds one (|R right, |N numeric,
 # |W wide only, |H hidden).
@@ -959,13 +962,14 @@ pub const fn starter_config() -> &'static str {
 # menus. Variables: {context} {namespace} {name} {kind} {group} {version}
 # {resource} {uid} {labels.<key>} {selection} (an argument that is exactly
 # {selection} becomes one argument per marked row). The command gets
-# KUBECONFIG, B9S_CONTEXT and B9S_NAMESPACE. Not read from project files.
+# KUBECONFIG, B9S_CONTEXT and B9S_NAMESPACE (alt+u lists background runs).
+# Not read from project files.
 # [commands.top-pod]
 # key = "ctrl+t"                 # optional, in the resources scope
 # kinds = ["pods"]               # "*" (the default): every kind
 # description = "kubectl top for the pod"
 # command = ["kubectl", "top", "pod", "{name}", "-n", "{namespace}", "--context", "{context}"]
-# mode = "background"            # or "foreground" (the default): b9s steps aside
+# mode = "background"            # "foreground" (default: b9s steps aside), or "pane" (inside b9s)
 # confirm = false                # the default asks first; false also runs read-only
 # protected = "typed"            # or "deny" in protected contexts
 

@@ -33,4 +33,4 @@
 │                        ││                                  ││                                                        │
 ╰────────────────────────╯╰──────────────────────────────────╯╰────────────────────────────────────────────────────────╯
  staging · shop                                                                                             theme vault
-  ^]  back to b9s   alt+o  pop out
+  ^]  back to b9s   shift+pageup  scrollback   alt+o  pop out

@@ -981,6 +981,7 @@ dependencies = [
  "bmux_clipboard",
  "bmux_keyboard",
  "bmux_markdown",
+ "bmux_pty",
  "bmux_syntax_render",
  "bmux_tui",
  "bmux_tui_components",
@@ -11715,6 +11716,8 @@ version = "0.5.0"
 source = "git+https://github.com/MoosicBox/MoosicBox?branch=master#49d616f405963e07b625aab6f2da7e074377351a"
 dependencies = [
  "libc",
+ "switchy_simulation",
+ "switchy_thread",
  "windows-sys 0.61.2",
 ]
 

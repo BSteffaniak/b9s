@@ -746,6 +746,8 @@ pub struct App {
     /// Shell sessions (`None`: none), in the detail pane's Shell tab or
     /// popped out into their own pane.
     pub shell: Option<crate::shell::ShellPane>,
+    /// Your background commands' past runs (in memory only), oldest first.
+    pub command_runs: Vec<crate::usercmd::PastRun>,
     /// Port-forwards started from b9s (they outlive screens).
     pub forwards: crate::forwards::Forwards,
     /// The last stream, session or forward id handed out.
@@ -842,6 +844,7 @@ impl App {
             logs: None,
             popped_logs: None,
             shell: None,
+            command_runs: Vec::new(),
             forwards: crate::forwards::Forwards::default(),
             streams: 0,
             terminal: Arc::new(OnceLock::new()),

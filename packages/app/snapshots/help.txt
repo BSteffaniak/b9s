@@ -30,7 +30,7 @@
 │           │  u            Uncordon the node (schedulable again)                                          │           │
 │           │  alt+d        Drain the node: cordon it and evict its pods                                   │           │
 │           │  alt+e        Evict the pod (its disruption budgets allowing)                                │           │
-│           │   j  scroll   ^D  page   q  close                                                     88/274 │           │
+│           │   j  scroll   ^D  page   q  close                                                     88/280 │           │
 ╰───────────╰──────────────────────────────────────────────────────────────────────────────────────────────╯───────────╯
  staging · shop                                                                                             theme vault
 

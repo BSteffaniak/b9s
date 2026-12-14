@@ -54,7 +54,8 @@ pub enum PaneId {
     PortForwards,
     /// Logs popped out of the detail (on the resources screen, beside it).
     Logs,
-    /// Shell sessions popped out of the detail (beside it).
+    /// Terminal sessions: shells popped out of the detail, your commands'
+    /// panes and the assistant's execs (every screen, while it has any).
     Shell,
     /// The overview's cluster summary: nodes, pods, usage.
     Cluster,
@@ -330,12 +331,9 @@ impl App {
                 if open(PaneId::ResourceDetail) {
                     panes.push(PaneId::ResourceDetail);
                 }
-                // Logs and shells popped out of the detail sit beside it.
+                // Logs popped out of the detail sit beside it.
                 if self.popped_logs.is_some() {
                     panes.push(PaneId::Logs);
-                }
-                if !self.popped_sessions().is_empty() {
-                    panes.push(PaneId::Shell);
                 }
                 PaneId::Resources
             }
@@ -356,6 +354,12 @@ impl App {
                 PaneId::Problems
             }
         };
+        // The Shell pane (shells popped out of the detail, your commands'
+        // panes, the assistant's execs) is on every screen while it has
+        // sessions: they keep running whatever is shown.
+        if !self.popped_sessions().is_empty() {
+            panes.push(PaneId::Shell);
+        }
         // The assistant docks on the right of every screen (as in bdag).
         if self.assistant.open && body.width >= 70 {
             panes.push(PaneId::Assistant);

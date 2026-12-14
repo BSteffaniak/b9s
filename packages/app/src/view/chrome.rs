@@ -714,21 +714,48 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                 hints.push((A::Help, "help"));
                 hints
             }
-            (Screen::Resources, Focus::Shell) => {
-                let running = app
+            (_, Focus::Shell) if app.shell_scrolling() => {
+                let mut hints = vec![(A::PagerClose, "back"), (A::ScrollPageUp, "page up")];
+                hints.push((A::ShellScrollSearch, "search"));
+                if A::ShellScrollNext.available(app) {
+                    hints.extend([
+                        (A::ShellScrollNext, "next"),
+                        (A::ShellScrollPrevious, "previous"),
+                    ]);
+                }
+                hints.extend([(A::PagerCopy, "copy"), (A::Help, "help")]);
+                hints
+            }
+            (_, Focus::Shell) => {
+                let session = app
                     .focused_session()
-                    .and_then(|i| app.shell.as_ref()?.sessions.get(i))
-                    .is_some_and(crate::shell::ShellSession::running);
-                let pop = if app.focus == Focus::Shell {
+                    .and_then(|i| app.shell.as_ref()?.sessions.get(i));
+                let running = session.is_some_and(crate::shell::ShellSession::running);
+                let takes_keys = session.is_some_and(crate::shell::ShellSession::takes_keys);
+                let local = session.is_some_and(|s| s.plan().is_none());
+                let pop = if local {
+                    "maximize"
+                } else if app.focus == Focus::Shell {
                     "pop in"
                 } else {
                     "pop out"
                 };
-                let mut hints = if running {
+                let mut hints = if takes_keys {
                     vec![(A::ShellRelease, "back to b9s")]
+                } else if running {
+                    vec![(A::NextPane, "focus")]
                 } else {
-                    vec![(A::ShellReconnect, "reconnect"), (A::ShellClose, "close")]
+                    let again = match session.map(|s| &s.source) {
+                        Some(crate::shell::SessionSource::Command(_)) => Some("run again"),
+                        Some(crate::shell::SessionSource::Exec(_)) => None,
+                        _ => Some("reconnect"),
+                    };
+                    let mut hints: Vec<(A, &str)> =
+                        again.map(|a| (A::ShellReconnect, a)).into_iter().collect();
+                    hints.push((A::ShellClose, "close"));
+                    hints
                 };
+                hints.push((A::ShellScroll, "scrollback"));
                 if app.focused_sessions().len() > 1 {
                     hints.push((A::ShellNextSession, "next session"));
                 }

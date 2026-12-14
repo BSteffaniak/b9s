@@ -207,15 +207,18 @@ fn logs_shell_attach_and_forward_act_on_the_rows_container() {
         .sessions
         .last()
         .unwrap();
-    assert_eq!(session.plan.pod, "web-7d9f-abcde");
-    assert_eq!(session.plan.container.as_deref(), Some("cache"));
+    assert_eq!(session.plan().unwrap().pod, "web-7d9f-abcde");
+    assert_eq!(session.plan().unwrap().container.as_deref(), Some("cache"));
     // a: attach to another (the shell keeps every key but ctrl+]).
     app.focus = Focus::List;
     select(&mut app, "mesh");
     press(&mut app, &ch('a'));
     let session = app.shell.as_ref().unwrap().sessions.last().unwrap();
-    assert_eq!(session.plan.kind, crate::streams::SessionKind::Attach);
-    assert_eq!(session.plan.container.as_deref(), Some("mesh"));
+    assert_eq!(
+        session.plan().unwrap().kind,
+        crate::streams::SessionKind::Attach
+    );
+    assert_eq!(session.plan().unwrap().container.as_deref(), Some("mesh"));
     // f: the dialog offers that container's ports only.
     app.focus = Focus::List;
     select(&mut app, "mesh");

@@ -72,6 +72,7 @@ pub mod graph_view;
 pub mod helm;
 pub mod hotkeys;
 pub mod keymap;
+pub mod local_pty;
 pub mod log_layout;
 pub mod logs;
 mod marks;
@@ -88,6 +89,7 @@ mod program;
 pub mod rbac_ui;
 pub mod saved_files;
 pub mod saved_filters;
+mod scrollback;
 pub mod session;
 pub mod shell;
 pub mod source;
@@ -189,6 +191,8 @@ mod live_preview;
 mod node_shell_tests;
 #[cfg(test)]
 mod overview_tests;
+#[cfg(test)]
+mod pane_tests;
 #[cfg(test)]
 mod snapshots;
 #[cfg(test)]

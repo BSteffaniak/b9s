@@ -115,6 +115,10 @@ impl App {
         // their own.
         let in_detail = self.focus == Focus::Detail;
         let mut scopes = match (self.tab, self.keys_focus()) {
+            // Scroll mode: the pager's keys, then the session's.
+            (_, Focus::Shell) if self.shell_scrolling() => {
+                vec![Scope::ShellScroll, Scope::Pager, Scope::Shell]
+            }
             (Screen::Resources, Focus::List) if self.graph_active() => {
                 vec![Scope::Graph, Scope::Resources]
             }
@@ -124,7 +128,7 @@ impl App {
             (Screen::Resources, Focus::Shell) if in_detail => {
                 vec![Scope::Shell, Scope::Resources]
             }
-            (Screen::Resources, Focus::Shell) => vec![Scope::Shell],
+            (_, Focus::Shell) => vec![Scope::Shell],
             (Screen::PortForwards, _) => vec![Scope::PortForwards],
             (Screen::Overview, Focus::List) => vec![Scope::Overview],
             _ => Vec::new(),
@@ -445,7 +449,11 @@ impl App {
             | Action::ShellNextSession
             | Action::ShellPreviousSession
             | Action::ShellReconnect
+            | Action::ShellScroll
             | Action::ShellClose => self.shell_action(action),
+            Action::ShellScrollSearch | Action::ShellScrollNext | Action::ShellScrollPrevious => {
+                self.shell_scroll_action(action)
+            }
             Action::ForwardStop
             | Action::ForwardRestart
             | Action::ForwardCopyUrl
@@ -534,6 +542,18 @@ impl App {
             | Action::MenuClose => self.menu_action(action),
             Action::MenuDelete => self.delete_highlighted_conversation(),
             Action::MenuEffort => self.picker_effort(),
+            Action::ScrollUp
+            | Action::ScrollDown
+            | Action::ScrollPageUp
+            | Action::ScrollPageDown
+            | Action::ScrollTop
+            | Action::ScrollBottom
+            | Action::PagerCopy
+            | Action::PagerClose
+                if self.modal.is_none() && self.shell_scrolling() =>
+            {
+                self.shell_scroll_action(action)
+            }
             Action::ScrollUp
             | Action::ScrollDown
             | Action::ScrollPageUp
@@ -856,7 +876,18 @@ impl App {
             Some(Modal::Help { scroll }) => (scroll, help_len, None),
             Some(Modal::Text { scroll, lines, .. }) => {
                 let len = lines.len();
-                (scroll, len, Some(lines.join("\n")))
+                let text = lines
+                    .iter()
+                    .map(|l| {
+                        if crate::ansi::has_escapes(l) {
+                            crate::ansi::strip(l)
+                        } else {
+                            l.clone()
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                (scroll, len, Some(text))
             }
             _ => return Update::none(),
         };

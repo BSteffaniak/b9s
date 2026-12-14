@@ -85,6 +85,8 @@ pub enum PromptFor {
     WhatCan,
     /// Can I (asks the server).
     CanI,
+    /// What to find in a terminal session's scrollback (its id).
+    ShellSearch(u64),
 }
 
 /// What an object is fetched whole for.
@@ -142,8 +144,6 @@ pub struct Writes {
     pub editing: Option<EditSession>,
     /// Where edits are written, when not [`writes::edit_dir`] (tests).
     pub edit_dir: Option<PathBuf>,
-    /// The last background command's title and output.
-    pub last_output: Option<(String, Vec<String>)>,
     /// The assistant's calls waiting for a forward to start, by its id.
     pub forward_replies: BTreeMap<u64, Vec<b9s_assistant_models::Reply>>,
 }
@@ -539,7 +539,8 @@ impl App {
         let Some(Modal::Prompt { field, purpose, .. }) = self.modal.as_ref() else {
             return Update::none();
         };
-        let answer = field.value().trim().to_owned();
+        let raw = field.value().to_owned();
+        let answer = raw.trim().to_owned();
         let purpose = purpose.clone();
         if matches!(
             purpose,
@@ -549,6 +550,11 @@ impl App {
         }
         let kind = match purpose {
             PromptFor::WhoCan | PromptFor::WhatCan | PromptFor::CanI => return Update::none(),
+            PromptFor::ShellSearch(id) => {
+                self.modal = None;
+                // Search as typed (spaces count).
+                return self.search_scrollback(id, &raw);
+            }
             PromptFor::SaveLogs(slot) => {
                 self.modal = None;
                 if answer.is_empty() {

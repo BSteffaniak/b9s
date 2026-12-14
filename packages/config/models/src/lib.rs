@@ -260,7 +260,7 @@ pub enum BcodeRuntime {
 }
 
 /// Assistant settings (`[assistant]`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AssistantConfig {
     /// Turn the assistant off entirely.
@@ -280,6 +280,23 @@ pub struct AssistantConfig {
     pub instructions_file: Option<String>,
     /// Which of Bcode's own tools the assistant may use beside b9s's.
     pub tools: AssistantTools,
+    /// Show each `exec_command` the assistant runs live in a read-only
+    /// tab of the Shell pane (display only: every exec still asks).
+    pub show_exec: bool,
+}
+
+impl Default for AssistantConfig {
+    fn default() -> Self {
+        Self {
+            disabled: false,
+            runtime: BcodeRuntime::default(),
+            bcode: None,
+            instructions: None,
+            instructions_file: None,
+            tools: AssistantTools::default(),
+            show_exec: true,
+        }
+    }
 }
 
 /// Groups of Bcode's tools the assistant may use (`[assistant.tools]`).
@@ -376,6 +393,9 @@ pub struct UiConfig {
     /// The command a shell pane runs in a container (`kubectl exec -it …
     /// -- <shell>`): bash where the image has it, else sh.
     pub shell: Vec<String>,
+    /// Rows of history a terminal pane keeps (pod shells, your commands'
+    /// panes, the assistant's execs).
+    pub shell_scrollback: usize,
     /// CPU use (of a request, a limit, or a node's allocatable) at or above
     /// this percentage is tinted as a warning; at or above 100, as an error.
     pub cpu_warn: u8,
@@ -402,6 +422,9 @@ pub const DEFAULT_NODE_SHELL_IMAGE: &str = "busybox:1.36";
 /// The default [`UiConfig::log_lines`].
 pub const DEFAULT_LOG_LINES: usize = 50_000;
 
+/// The default [`UiConfig::shell_scrollback`].
+pub const DEFAULT_SHELL_SCROLLBACK: usize = 5_000;
+
 /// The default [`UiConfig::shell`].
 #[must_use]
 pub fn default_shell() -> Vec<String> {
@@ -424,6 +447,7 @@ impl Default for UiConfig {
             notify: true,
             log_lines: DEFAULT_LOG_LINES,
             shell: default_shell(),
+            shell_scrollback: DEFAULT_SHELL_SCROLLBACK,
             cpu_warn: 70,
             mem_warn: 90,
             metrics_history: 60,

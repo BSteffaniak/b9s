@@ -895,7 +895,8 @@ fn several_sessions_are_tabs() {
     assert_eq!(pane.sessions.len(), 2);
     let shown = |app: &App| {
         app.shell.as_ref().unwrap().sessions[app.tab_session().unwrap()]
-            .plan
+            .plan()
+            .unwrap()
             .clone()
     };
     assert_eq!(shown(&app).kind, SessionKind::Attach);

@@ -942,6 +942,8 @@ pub enum ChoicePurpose {
     UsedBy(Vec<crate::used_by_ui::Jump>),
     /// The saved files, by row.
     SavedFiles(Vec<std::path::PathBuf>),
+    /// Your background commands' past runs, by row (their ids).
+    CommandRuns(Vec<u64>),
 }
 
 /// A menu of choices (containers, presets).
@@ -1463,6 +1465,9 @@ impl App {
                 .map_or_else(Update::redraw, |revision| self.diff_release_with(*revision)),
             ChoicePurpose::UsedBy(jumps) => self.used_by_jump(index, &jumps),
             ChoicePurpose::SavedFiles(_) => Update::redraw(),
+            ChoicePurpose::CommandRuns(ids) => ids
+                .get(index)
+                .map_or_else(Update::redraw, |id| self.show_command_run(*id)),
         }
     }
 

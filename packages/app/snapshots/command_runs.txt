@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 4 · N ago  ───────────────┤ ▾ ⤢ ├╮╭ ≡ api-5c4b-xyz12 ──────────────────────╮
+│   all namespaces       ││ NAME               READY  STATUS                 ││  Describe  YAML  Events  Logs  Shell   │
+│   default              ││ api-5c4b-xyz12     0/1    Pending                ││                                        │
+│   kube-system          ││ web-7d9f-abcde     1/1    Running                ││ ⠋ Loading…                             │
+│   payments             ││ web-7d9f-fghij     0/1    CrashLoopBackOff       ││                                        │
+│ ● shop                 ││ worker-6b8c-klmno  0/1    Completed              ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                    ╭  Command runs · 3  ────────────────────────────────────────────────────────╮                    │
+│                    │  › echo  hh:mm:ss · N ago   · 0.0s · done                                  │▐                   │
+│                    │  › rollout · shop/deployment/web +1  hh:mm:ss · N ago  · 10m 5s · exited 1 │▐                   │
+│                    │  › top-pod · shop/pod/web-7d9f-abcde  hh:mm:ss · N ago   · 1.4s · done     │▐                   │
+│                    │  enter  choose   esc  cancel                                               │▐                   │
+│                    ╰────────────────────────────────────────────────────────────────────────────╯▐                   │
+│                     ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀                   │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+ staging · shop                                                                                             theme vault
+

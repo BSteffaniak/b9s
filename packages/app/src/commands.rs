@@ -59,7 +59,7 @@ impl Action {
             Self::TabPortForwards => app.tab != Screen::PortForwards,
             Self::TabOverview => app.tab != Screen::Overview,
             Self::ProblemOpen | Self::ProblemGraph => app.problem_selected(),
-            Self::CommandOutput => app.writes.last_output.is_some(),
+            Self::CommandOutput => !app.command_runs.is_empty(),
             Self::WhoCan | Self::WhatCan => {
                 app.cluster.live() && crate::rbac_ui::feed_kinds(&app.cluster.resources).len() == 4
             }
@@ -266,6 +266,17 @@ impl Action {
                 .is_some_and(|l| l.only_matching || !l.query.is_empty()),
             Self::ShellRelease => app.keys_focus() == Focus::Shell,
             Self::ShellPopOut => app.focused_session().is_some(),
+            Self::ShellScroll => {
+                app.keys_focus() == Focus::Shell && app.focused_session().is_some()
+            }
+            Self::ShellScrollSearch => app.shell_scrolling(),
+            Self::ShellScrollNext | Self::ShellScrollPrevious => {
+                app.shell_scrolling()
+                    && app
+                        .focused_session()
+                        .and_then(|i| app.shell.as_ref()?.sessions.get(i)?.scrollback.as_ref())
+                        .is_some_and(|s| !s.matches.is_empty())
+            }
             Self::ShellNextSession | Self::ShellPreviousSession => app.focused_sessions().len() > 1,
             Self::ForwardStop | Self::ForwardRestart | Self::ForwardCopyUrl | Self::ForwardOpen => {
                 app.has_selected_forward()
@@ -282,6 +293,7 @@ impl Action {
             Scope::Graph => app.graph_active(),
             Scope::Logs => app.keys_focus() == Focus::Logs,
             Scope::Shell => app.keys_focus() == Focus::Shell,
+            Scope::ShellScroll => app.shell_scrolling(),
             Scope::PortForwards => app.tab == Screen::PortForwards,
             Scope::Overview => app.tab == Screen::Overview,
             _ => false,
@@ -298,7 +310,8 @@ impl App {
         }
         match self.tab {
             Screen::Resources if self.keys_focus() == Focus::Logs => Scope::Logs,
-            Screen::Resources if self.keys_focus() == Focus::Shell => Scope::Shell,
+            _ if self.shell_scrolling() => Scope::ShellScroll,
+            _ if self.keys_focus() == Focus::Shell => Scope::Shell,
             Screen::Resources if self.graph_active() => Scope::Graph,
             Screen::Resources => Scope::Resources,
             Screen::PortForwards => Scope::PortForwards,
