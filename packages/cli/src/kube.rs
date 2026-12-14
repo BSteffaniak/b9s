@@ -162,16 +162,21 @@ pub async fn doctor(cli: &Cli, loaded: &Loaded) -> Result<()> {
             resolved.cluster_name, resolved.cluster.server, resolved.user_name
         );
         let client = Client::from_context(resolved)?;
+        let sign_in = loaded
+            .config
+            .sign_in(&loaded.config.context_settings(&name));
+        client.set_sign_in_command(sign_in.command);
         Ok((client, detail))
     })
     .await?;
+    crate::sign_in::doctor_sso(&client);
     if client.insecure() {
         eprintln!(
             "  {RED}!{RESET} TLS verification is off for this cluster (insecure-skip-tls-verify)"
         );
     }
     step("server version", || async {
-        let version = client.version().await?;
+        let version = crate::sign_in::retrying(loaded, &client, || client.version()).await?;
         Ok(((), format!("{} (includes signing in)", version.git_version)))
     })
     .await?;
@@ -245,8 +250,8 @@ pub async fn apply(cli: &Cli, loaded: &Loaded, args: &ApplyArgs) -> Result<()> {
         args.dry_run,
         args.confirm_context.as_deref(),
     )?;
-    let client = Client::from_kubeconfig(&config, &name)?;
-    let resources = client.discover().await?;
+    let client = crate::sign_in::client(loaded, &config, &name)?;
+    let resources = crate::sign_in::retrying(loaded, &client, || client.discover()).await?;
     let namespace = cli
         .namespace
         .clone()
@@ -336,8 +341,8 @@ where
 pub async fn get(cli: &Cli, loaded: &Loaded, args: &GetArgs) -> Result<()> {
     let config = kubeconfig()?;
     let name = context_name(cli, loaded, &config)?;
-    let client = Client::from_kubeconfig(&config, &name)?;
-    let resources = client.discover().await?;
+    let client = crate::sign_in::client(loaded, &config, &name)?;
+    let resources = crate::sign_in::retrying(loaded, &client, || client.discover()).await?;
     let resource = b9s_kube::discovery::find(&resources, &args.resource, &loaded.config.aliases)
         .ok_or_else(|| anyhow!("the server has no resource type `{}`", args.resource))?;
     let namespace = if !resource.namespaced || args.all_namespaces {

@@ -416,6 +416,7 @@ fn hidden_kinds_and_the_detail_of_any_kind() {
         status: crate::source::FeedStatus::Live,
         snapshot: Some(Snapshot::Graph(snapshot)),
         at: app.now(),
+        sign_in: None,
     })));
     let text = screen(&mut app, W, H);
     assert!(text.contains("2 kinds hidden"), "{text}");

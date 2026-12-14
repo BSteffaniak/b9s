@@ -9,6 +9,8 @@
 //!
 //! * [`kubeconfig`]: loading and merging kubeconfig files as kubectl does
 //! * [`auth`]: tokens, token files, basic auth and exec credential plugins
+//! * [`sign_in`]: recognizing an exec plugin's expired sign-in, and the command to sign in
+//! * [`aws_sso`]: when an AWS SSO session expires (read from the AWS CLI's files)
 //! * [`tls`]: CA bundles, client certificates, `tls-server-name`, insecure mode
 //! * [`discovery`]: aggregated and legacy discovery documents
 //! * [`Client`]: one context's API client (`version`, `discover`, `list`, `list_table`,
@@ -38,6 +40,7 @@
 
 pub mod apply;
 pub mod auth;
+pub mod aws_sso;
 pub mod backoff;
 pub mod builtin;
 pub mod channel;
@@ -50,6 +53,7 @@ pub mod logs;
 pub mod metrics;
 pub mod portforward;
 pub mod reflector;
+pub mod sign_in;
 pub mod tls;
 pub mod watch;
 pub mod write;
@@ -69,6 +73,7 @@ pub use portforward::{
 pub use reflector::{
     Reflector, ReflectorHandle, ReflectorParams, ReflectorStatus, ReflectorUpdate,
 };
+pub use sign_in::SignInRequired;
 pub use watch::WatchStream;
 pub use write::{
     DeleteOptions, DrainOptions, DrainPlan, DrainPod, DrainReport, DrainSkip, PatchKind,

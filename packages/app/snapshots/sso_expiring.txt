@@ -1,0 +1,36 @@
+ ◆ b9s   staging  ns shop   ⚠ SSO expires in 12m                                               ● v1.31.2   ☰ commands
+ 1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
+─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
+╭ Namespaces ────────────╮╭ ◇ pods · shop · 4 · N ago  ───────────────┤ ▾ ⤢ ├╮╭ ≡ api-5c4b-xyz12 ──────────────────────╮
+│                        ││ NAME               READY  STATUS                 ││  Describe  YAML  Events  Logs  Shell   │
+│                        ││ api-5c4b-xyz12     0/1    Pending                ││                                        │
+│                        ││ web-7d9f-abcde     1/1    Running                ││ ⠋ Loading…                             │
+│                        ││ web-7d9f-fghij     0/1    CrashLoopBackOff       ││                                        │
+│                        ││ worker-6b8c-klmno  0/1    Completed              ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│           ▦            ││                                                  ││                                        │
+│     No namespaces      ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│    Listing them (or    ││                                                  ││                                        │
+│    not allowed to)     ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+│                        ││                                                  ││                                        │
+╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+ staging · shop                                                                                             theme vault
+  /  filter   :  kind   d  describe   Y  yaml   l  logs   s  shell   f  forward   N  namespace   C  context   ?  help

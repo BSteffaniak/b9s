@@ -234,6 +234,8 @@ pub struct FeedUpdate {
     pub snapshot: Option<Snapshot>,
     /// When it was taken.
     pub at: Timestamp,
+    /// The context's sign-in expired (the error behind a failing status says so).
+    pub sign_in: Option<b9s_kube::SignInRequired>,
 }
 
 /// The least time between two updates of a feed.
@@ -284,6 +286,7 @@ impl FeedSpec {
             status,
             snapshot,
             at: Timestamp::now(),
+            sign_in: update.status.error().and_then(|e| e.sign_in()).cloned(),
         }
     }
 }
@@ -361,6 +364,9 @@ fn graph_update(
 ) -> FeedUpdate {
     let mut listing = false;
     let mut trouble = None;
+    let sign_in = updates
+        .values()
+        .find_map(|u| u.status.error().and_then(|e| e.sign_in()).cloned());
     for (i, kind) in spec.graph.iter().enumerate() {
         match updates.get(&i) {
             None => listing = true,
@@ -385,6 +391,7 @@ fn graph_update(
         status,
         snapshot: snapshot.map(Snapshot::Graph),
         at: Timestamp::now(),
+        sign_in,
     }
 }
 
@@ -598,6 +605,7 @@ pub async fn first_update(spec: &FeedSpec) -> FeedUpdate {
         status: FeedStatus::Failed("the reflector stopped".to_owned()),
         snapshot: None,
         at: Timestamp::now(),
+        sign_in: None,
     })
 }
 

@@ -4,6 +4,10 @@
 //! Exec plugins run on the async runtime's blocking pool. Their credential is cached until
 //! 30 seconds before `expirationTimestamp` (forever without one); the client calls
 //! [`Authenticator::invalidate`] after a 401 and retries once.
+//!
+//! A plugin whose sign-in expired ([`AuthError::SignInRequired`], see [`crate::sign_in`]) is
+//! not run again until [`Authenticator::invalidate`] (after signing in): every request gets
+//! the same error at once, so reflectors backing off do not start the plugin each time.
 
 use std::{
     path::{Path, PathBuf},
@@ -18,6 +22,7 @@ use switchy_async::sync::Mutex;
 
 use crate::{
     kubeconfig::{Cluster, ExecConfig, User},
+    sign_in::SignInRequired,
     tls::Identity,
 };
 
@@ -80,6 +85,9 @@ pub enum AuthError {
     /// A legacy `auth-provider` is configured; these were removed from client-go.
     #[error("auth-provider `{0}` is not supported; configure an exec plugin instead")]
     UnsupportedAuthProvider(String),
+    /// The exec plugin's sign-in expired: run the command, then retry.
+    #[error("{}; sign in again with `{}`", .0.message, .0.command_line())]
+    SignInRequired(Box<SignInRequired>),
 }
 
 /// An `ExecCredential` as printed by a plugin.
@@ -192,6 +200,10 @@ enum Renew {
 pub struct Authenticator {
     source: Source,
     cache: Mutex<Option<Cached>>,
+    /// The plugin's sign-in expired: requests fail with this until [`Self::invalidate`].
+    needs_sign_in: std::sync::Mutex<Option<SignInRequired>>,
+    /// The sign-in command configured for this context (`[sign_in] command`).
+    sign_in_command: std::sync::Mutex<Option<Vec<String>>>,
 }
 
 impl Authenticator {
@@ -233,7 +245,36 @@ impl Authenticator {
         Ok(Self {
             source,
             cache: Mutex::new(None),
+            needs_sign_in: std::sync::Mutex::new(None),
+            sign_in_command: std::sync::Mutex::new(None),
         })
+    }
+
+    /// Use `command` to sign in when the exec plugin fails (see
+    /// [`crate::sign_in::sign_in_command`]); `None`: only the AWS CLI's own.
+    pub fn set_sign_in_command(&self, command: Option<Vec<String>>) {
+        *lock(&self.sign_in_command) = command;
+    }
+
+    /// Signed in again: the next request runs the plugin (a credential still cached is
+    /// used until it expires or is rejected).
+    pub fn signed_in(&self) {
+        *lock(&self.needs_sign_in) = None;
+    }
+
+    /// The sign-in the plugin is waiting for, if its sign-in expired.
+    #[must_use]
+    pub fn needs_sign_in(&self) -> Option<SignInRequired> {
+        lock(&self.needs_sign_in).clone()
+    }
+
+    /// The exec plugin, when credentials come from one.
+    #[must_use]
+    pub const fn exec(&self) -> Option<&ExecConfig> {
+        match &self.source {
+            Source::Exec { config, .. } => Some(config),
+            _ => None,
+        }
     }
 
     /// Whether credentials can change, so a 401 is worth a retry after [`Self::invalidate`].
@@ -242,9 +283,11 @@ impl Authenticator {
         matches!(self.source, Source::Exec { .. } | Source::TokenFile(_))
     }
 
-    /// Forget the cached credential so the next request fetches a new one.
+    /// Forget the cached credential so the next request fetches a new one (and runs a
+    /// plugin whose sign-in had expired again).
     pub async fn invalidate(&self) {
         *self.cache.lock().await = None;
+        *lock(&self.needs_sign_in) = None;
     }
 
     /// The credentials for the next request.
@@ -290,13 +333,32 @@ impl Authenticator {
                 if let Some(cached) = cache.as_ref().filter(|c| is_fresh(c.renew_at)) {
                     return Ok(cached.credentials.clone());
                 }
+                if let Some(sign_in) = self.needs_sign_in() {
+                    return Err(AuthError::SignInRequired(Box::new(sign_in)));
+                }
                 let config_owned = config.clone();
                 let cluster = cluster.clone();
-                let credential = switchy_async::task::spawn_blocking(move || {
+                let ran = switchy_async::task::spawn_blocking(move || {
                     run_exec(&config_owned, cluster.as_ref())
                 })
                 .await
-                .map_err(|e| AuthError::Join(e.to_string()))??;
+                .map_err(|e| AuthError::Join(e.to_string()))?;
+                let credential = match ran {
+                    Ok(credential) => credential,
+                    Err(error) => {
+                        let configured = lock(&self.sign_in_command).clone();
+                        let error = crate::sign_in::classify(config, error, configured.as_deref());
+                        if let AuthError::SignInRequired(sign_in) = &error {
+                            log::info!(
+                                "exec plugin `{}`: signing in again is needed (`{}`)",
+                                config.command,
+                                sign_in.command_line()
+                            );
+                            *lock(&self.needs_sign_in) = Some(sign_in.as_ref().clone());
+                        }
+                        return Err(error);
+                    }
+                };
                 let renew_at = credential.expiration().map(Renew::At);
                 let status = credential.status.unwrap_or_default();
                 let identity = match (status.client_certificate_data, status.client_key_data) {
@@ -330,6 +392,12 @@ impl Authenticator {
             }
         }
     }
+}
+
+fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn is_fresh(renew: Option<Renew>) -> bool {

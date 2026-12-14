@@ -371,6 +371,78 @@ fn exec_plugin_credential_is_cached_and_retried_once() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A fake `aws` that fails as the AWS CLI does once the SSO session has expired, until
+/// `signed-in` exists; it counts its runs.
+#[cfg(unix)]
+#[test]
+fn expired_sign_in_stops_running_the_plugin_until_invalidated() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = b9s_test_support::TempDir::new();
+    let counter = dir.path().join("count");
+    let signed_in = dir.path().join("signed-in");
+    let plugin = dir.path().join("aws");
+    std::fs::write(
+        &plugin,
+        format!(
+            r#"#!/bin/sh
+n=$(($(cat {c} 2>/dev/null || echo 0)+1)); echo $n > {c}
+if [ ! -e {s} ]; then
+  echo "Error when retrieving token from sso: Token has expired and refresh failed" >&2
+  exit 255
+fi
+printf '{{"kind":"ExecCredential","apiVersion":"client.authentication.k8s.io/v1beta1","status":{{"token":"token-%s"}}}}' $n
+"#,
+            c = counter.display(),
+            s = signed_in.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&plugin, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let server = FakeServer::start(|_| (200, json!({"major": "1", "minor": "30"})));
+    let user = json!({"exec": {
+        "apiVersion": "client.authentication.k8s.io/v1beta1",
+        "command": plugin.display().to_string(),
+        "args": ["eks", "get-token", "--cluster-name", "web"],
+        "env": [{"name": "AWS_PROFILE", "value": "shop-dev"}]
+    }});
+    let client = Client::from_kubeconfig(&kubeconfig(server.port, &user), "dev").unwrap();
+    let runs = || std::fs::read_to_string(&counter).unwrap().trim().to_owned();
+    block_on(async {
+        let error = client.version().await.unwrap_err();
+        let sign_in = error.sign_in().expect("sign-in required");
+        assert_eq!(sign_in.command_line(), "aws sso login --profile shop-dev");
+        assert_eq!(
+            sign_in.env,
+            vec![("AWS_PROFILE".to_owned(), "shop-dev".to_owned())]
+        );
+        assert!(
+            error
+                .to_string()
+                .contains("sign in again with `aws sso login --profile shop-dev`"),
+            "{error}"
+        );
+        // Later requests fail at once, without running the plugin again.
+        for _ in 0..3 {
+            assert!(client.version().await.unwrap_err().sign_in().is_some());
+        }
+        assert_eq!(runs(), "1");
+        assert!(client.needs_sign_in().is_some());
+
+        // Signed in: invalidated, the plugin runs again.
+        std::fs::write(&signed_in, "").unwrap();
+        client.invalidate_credentials().await;
+        assert!(client.needs_sign_in().is_none());
+        client.version().await.unwrap();
+    });
+    assert_eq!(runs(), "2");
+    assert!(
+        server
+            .requests()
+            .iter()
+            .all(|r| r.header("authorization") == Some("Bearer token-2"))
+    );
+}
+
 #[test]
 fn static_token_401_is_not_retried() {
     let server = FakeServer::start(|_| status(401, "Unauthorized", "Unauthorized"));

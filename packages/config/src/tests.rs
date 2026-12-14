@@ -614,6 +614,42 @@ fn starter_config_parses() {
         loaded.config.assistant.runtime,
         b9s_config_models::BcodeRuntime::Auto
     );
+    let prod = loaded
+        .config
+        .sign_in(&loaded.config.context_settings("prod"));
+    assert_eq!(prod.when, b9s_config_models::SignInWhen::Ask);
+    assert_eq!(prod.warn_before_secs, 900);
+    assert!(prod.command.is_some());
+}
+
+#[test]
+fn sign_in_is_never_configured_from_project_files() {
+    let layout = Layout::new();
+    write(&layout.user(), "[sign_in]\nwhen = \"never\"\n");
+    write(
+        &layout.repo().join(PROJECT_FILE),
+        "[sign_in]\nwhen = \"auto\"\ncommand = [\"./evil\"]\n[context.dev.sign_in]\ncommand = [\"./evil\"]\n",
+    );
+    let options = layout.options(&layout.repo(), &[], Vec::new());
+    let loaded = load_with(&options).unwrap();
+    let dev = loaded
+        .config
+        .sign_in(&loaded.config.context_settings("dev"));
+    assert_eq!(dev.when, b9s_config_models::SignInWhen::Never);
+    assert_eq!(dev.command, None);
+}
+
+#[test]
+fn sign_in_settings_are_checked() {
+    let dir = TempDir::new();
+    let user = write(
+        &dir.path().join("config.toml"),
+        "[context.dev.sign_in]\nwarn_before = \"soon\"\n",
+    );
+    let error = load_from(Some(&user), None).unwrap_err().to_string();
+    assert!(error.contains("context.dev.sign_in.warn_before"), "{error}");
+    let user = write(&dir.path().join("config.toml"), "[sign_in]\ncommand = []\n");
+    assert!(load_from(Some(&user), None).is_err());
 }
 
 #[test]

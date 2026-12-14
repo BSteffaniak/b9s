@@ -544,6 +544,8 @@ pub enum Modal {
         /// What submitting does.
         purpose: crate::write_ui::PromptFor,
     },
+    /// "Sign in again?": what signing in runs ([`crate::sign_in`]).
+    SignIn(Box<b9s_kube::SignInRequired>),
     /// A scrollable text.
     Text {
         /// Title.
@@ -805,6 +807,8 @@ pub struct App {
     pub files_dir: Option<std::path::PathBuf>,
     /// Argo CD's Applications, for the objects they manage.
     pub argo: crate::argo::ArgoState,
+    /// Where the AWS CLI's config and SSO cache are, when not the user's (tests).
+    pub aws_files: Option<b9s_kube::aws_sso::AwsFiles>,
 }
 
 impl App {
@@ -888,6 +892,7 @@ impl App {
             node_shells: crate::node_shell::NodeShells::default(),
             files_dir: None,
             argo: crate::argo::ArgoState::default(),
+            aws_files: None,
         };
         match crate::keymap::Keymap::build(
             &app.config.keys,

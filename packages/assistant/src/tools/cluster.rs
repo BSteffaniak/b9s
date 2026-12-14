@@ -76,6 +76,16 @@ pub trait Cluster: Send + Sync {
 #[must_use]
 #[allow(clippy::needless_pass_by_value)] // Used as `map_err(kube_error)`.
 pub fn kube_error(error: b9s_kube::Error) -> ToolError {
+    if let Some(sign_in) = error.sign_in() {
+        return tool_error(
+            "SIGN_IN_REQUIRED",
+            format!(
+                "The context's sign-in expired (an AWS SSO session). b9s asks the user to sign \
+                 in again with `{}`; retry once they have. Do not run it yourself.",
+                sign_in.command_line()
+            ),
+        );
+    }
     let code = match &error {
         b9s_kube::Error::NotFound(_) => "NOT_FOUND",
         b9s_kube::Error::Forbidden(_) | b9s_kube::Error::Unauthorized(_) => "FORBIDDEN",
@@ -636,5 +646,28 @@ pub(crate) mod fake {
             let allowed = spec.pointer("/resourceAttributes/verb") == Some(&json!("get"));
             Box::pin(async move { Ok(json!({"status": {"allowed": allowed}})) })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_expired_sign_in_says_so() {
+        let error = b9s_kube::Error::Auth(b9s_kube::auth::AuthError::SignInRequired(Box::new(
+            b9s_kube::SignInRequired {
+                message: "Token has expired and refresh failed".to_owned(),
+                command: ["aws", "sso", "login", "--profile", "shop-dev"]
+                    .map(str::to_owned)
+                    .to_vec(),
+                profile: Some("shop-dev".to_owned()),
+                env: vec![("AWS_PROFILE".to_owned(), "hunter2".to_owned())],
+            },
+        )));
+        let tool = kube_error(error);
+        assert_eq!(tool.code, "SIGN_IN_REQUIRED");
+        assert!(tool.message.contains("aws sso login --profile shop-dev"));
+        assert!(!tool.message.contains("hunter2"));
     }
 }

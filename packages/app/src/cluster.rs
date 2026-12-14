@@ -32,6 +32,8 @@ pub struct ConnectError {
     pub message: String,
     /// What to try (empty when there is nothing specific).
     pub hint: String,
+    /// The exec plugin's sign-in expired: what signing in again runs.
+    pub sign_in: Option<b9s_kube::SignInRequired>,
 }
 
 /// What a successful connection found.
@@ -60,6 +62,10 @@ pub struct Cluster {
     pub resources: Vec<ApiResource>,
     /// Every context in the kubeconfig (for the context picker).
     pub contexts: Vec<String>,
+    /// The context's sign-in expired: signing in again is needed ([`crate::sign_in`]).
+    pub sign_in: Option<crate::sign_in::SignInNeeded>,
+    /// When the AWS SSO sign-in behind the exec plugin expires, as last read.
+    pub sso: Option<b9s_kube::aws_sso::SsoExpiry>,
 }
 
 impl Cluster {
@@ -86,8 +92,9 @@ impl Cluster {
     }
 }
 
-/// Connect to `context`: kubeconfig, client, version, discovery.
-pub async fn connect(context: String, generation: u64) -> Msg {
+/// Connect to `context`: kubeconfig, client, version, discovery. `sign_in` is the
+/// configured sign-in command (`[sign_in] command`).
+pub async fn connect(context: String, generation: u64, sign_in: Option<Vec<String>>) -> Msg {
     let loaded = switchy_async::task::spawn_blocking(Kubeconfig::load).await;
     let config = match loaded {
         Ok(Ok(config)) => config,
@@ -98,6 +105,7 @@ pub async fn connect(context: String, generation: u64) -> Msg {
                 result: Err(ConnectError {
                     message: format!("kubeconfig: {e}"),
                     hint: "Set $KUBECONFIG or create ~/.kube/config".to_owned(),
+                    sign_in: None,
                 }),
             };
         }
@@ -108,6 +116,7 @@ pub async fn connect(context: String, generation: u64) -> Msg {
                 result: Err(ConnectError {
                     message: e.to_string(),
                     hint: String::new(),
+                    sign_in: None,
                 }),
             };
         }
@@ -119,6 +128,7 @@ pub async fn connect(context: String, generation: u64) -> Msg {
         .collect();
     let result = async {
         let client = Client::from_kubeconfig(&config, &context)?;
+        client.set_sign_in_command(sign_in);
         let version = client.version().await?;
         let resources = client.discover().await?;
         Ok::<_, b9s_kube::Error>(Connected {
@@ -141,6 +151,16 @@ pub async fn connect(context: String, generation: u64) -> Msg {
 #[must_use]
 pub fn explain(error: &b9s_kube::Error) -> ConnectError {
     use b9s_kube::Error as E;
+    if let Some(sign_in) = error.sign_in() {
+        return ConnectError {
+            message: sign_in.message.clone(),
+            hint: format!(
+                "Sign in again with `{}`, then retry (an expired AWS SSO session)",
+                sign_in.command_line()
+            ),
+            sign_in: Some(sign_in.clone()),
+        };
+    }
     let hint = match error {
         E::Auth(_) => {
             "Signing in failed: sign in again with your provider's tools (an expired SSO \
@@ -160,5 +180,6 @@ pub fn explain(error: &b9s_kube::Error) -> ConnectError {
     ConnectError {
         message: error.to_string(),
         hint: hint.to_owned(),
+        sign_in: None,
     }
 }

@@ -557,6 +557,56 @@ assistant cannot start one. The pod (labelled `b9s.dev/node-shell=true`)
 is deleted when the shell ends or closes, and when b9s exits (best effort:
 `kubectl get pods -A -l b9s.dev/node-shell=true` finds a leftover).
 
+**Signing in.** Contexts that sign in through an exec plugin (EKS's
+`aws eks get-token` with `AWS_PROFILE` in the kubeconfig user's `env`) stop
+working when the AWS SSO session expires. b9s recognizes the AWS CLI's
+message ("Token has expired and refresh failed", "The SSO session
+associated with this profile has expired", "Error loading SSO Token", …)
+and stops running the failing plugin until you have signed in, so the
+reconnecting tables don't start it on every retry. Then, once per expiry:
+
+* **The question.** "Sign in again?" says which context and AWS profile,
+  what failed, and what signing in runs (`aws sso login --profile <the
+  plugin's profile>`). `enter` signs in, `esc` is "not now", `alt+a` signs
+  in and says how never to be asked (`when = "auto"`; b9s writes nothing).
+* **The pane.** The command runs in a tab of the Shell pane (`⟲ sign in ·
+  dev · aws sso login …`), as an argv without a shell, with your
+  environment plus the plugin's `env` (so `AWS_PROFILE` matches), so the
+  device code, the URL and any prompt are visible. When it exits 0, b9s
+  runs the plugin again, reconnects (or restarts its tables), says "Signed
+  in to dev", and closes the tab after 2 s unless you are scrolling it.
+  Otherwise the tab keeps its status line (`enter` signs in again) and the
+  badge stays. Signing in is not a cluster write: it works read-only and
+  in protected contexts without typing the name.
+* **The badge.** Until then the header shows `⚠ sign in` (a click, the
+  palette's "sign in" or `W` asks again), and "Can't reach" and failing
+  tables get a Sign in button.
+* **Before it expires.** Once a minute b9s reads when the profile's SSO
+  sign-in expires (`~/.aws/config` or `$AWS_CONFIG_FILE`: the profile's
+  `sso_session`, or a legacy `sso_start_url`; then `expiresAt` only from
+  `~/.aws/sso/cache/<sha1 of the session name or start URL>.json`, never the
+  token). Within `warn_before` the header says `⚠ SSO expires in 12m`;
+  past it, signing in is needed before the plugin fails. A session with a
+  refresh token (every `sso_session` profile) renews its access token
+  itself until the session ends, and that end is not recorded locally, so
+  b9s shows nothing for it and relies on the plugin's failure; `b9s
+  doctor` prints what is known either way.
+
+```toml
+[sign_in]                 # every context (not from project files)
+when = "ask"              # "ask", "auto" (sign in at once) or "never" (only say how)
+warn_before = "15m"       # "0" turns the warning off
+
+[context.prod.sign_in]    # per context; patterns work as for the other settings
+command = ["aws", "sso", "login", "--sso-session", "shop-prod"]
+```
+
+A configured `command` replaces `aws sso login`; for a plugin other than
+the AWS CLI (whose failures b9s can't read) any plugin failure then offers
+it. `b9s get`, `apply` and `doctor` do the same on a terminal (`ask`
+asks `[Y/n]`, `auto` signs in, then they retry once); without a terminal,
+or with `never`, they print the error, which names the command.
+
 **Writes and protected contexts.** Delete (`ctrl+d`, `alt+k` to force),
 edit in `$EDITOR` (`e`), scale (`alt+s`), rollout restart (`R`), set image
 (`i`), label and annotate (`alt+l`, `alt+a`), trigger a CronJob (`t`),
@@ -737,7 +787,7 @@ filters, the selected row).
 | Command | What |
 |---|---|
 | `b9s contexts` | the kubeconfig's contexts, the one b9s opens marked `*` (`--json`) |
-| `b9s doctor` | which Bcode the assistant uses, the kubeconfig overrides given, then each step of reaching the cluster: kubeconfig, the context's cluster and user, sign-in, version, discovery |
+| `b9s doctor` | which Bcode the assistant uses, the kubeconfig overrides given, then each step of reaching the cluster: kubeconfig, the context's cluster and user, when its AWS SSO sign-in expires, sign-in, version, discovery |
 | `b9s get <kind> [name]` | like `kubectl get`: `-A`, `-l app=web`, `--field-selector`, `-o table\|wide\|json\|yaml\|name` |
 | `b9s apply <path>` | server-side apply as b9s after printing the dry run (create, configure with its diff, unchanged); `--dry-run` stops there, `--force-conflicts` takes other managers' fields; `--read-only` refuses, and a protected context needs `--confirm-context <name>` |
 | `b9s filters` | saved filters for the context (`--all`, `--json`) |

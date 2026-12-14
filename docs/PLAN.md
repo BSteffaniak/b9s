@@ -34,6 +34,16 @@ paths relative to the file that names them.
 credential plugin (`client.authentication.k8s.io/v1` and `v1beta1`; this is
 how EKS, GKE and AKS contexts sign in), cached until shortly before it
 expires and refreshed once on a 401, and in-cluster service accounts.
+A plugin whose sign-in expired (the AWS CLI's SSO messages, or any failure
+of another plugin with `[sign_in] command` set) becomes
+`AuthError::SignInRequired` with the command to run (`aws sso login
+--profile <the plugin's>`, an argv) and the plugin's `env`; the plugin is
+not run again until `Client::signed_in` / `invalidate` (`b9s_kube::sign_in`).
+`b9s_kube::aws_sso` reads when the profile's SSO sign-in expires: an
+in-house INI reader over `~/.aws/config`, then `expiresAt` (only) from
+`~/.aws/sso/cache/<sha1>.json`, hashed from the sso-session name, else the
+legacy start URL, as AWS CLI v2's `SSOTokenLoader._generate_cache_key`
+does; a cache with a refresh token has no known end.
 Legacy `auth-provider` entries are reported as unsupported.
 
 **TLS.** rustls with the kubeconfig's CA (or the platform verifier), client
@@ -105,7 +115,10 @@ filters, and `[assistant]` with each context's `assistant` access level
 (neither from project files), `[views."<kind>"]` custom columns (project
 files may set them), and `[hotkeys]` (not from project files; neither are
 `[ui] node_shell_image` and `node_shell_namespace`). Values keep their origin (file, environment, profile) for
-`b9s config show --origins` and located errors. State is in the `AppDirs`
+`b9s config show --origins` and located errors. `[sign_in]` (`when` =
+`ask`/`auto`/`never`, `command`, `warn_before`) and each context's
+`sign_in` (patterns first, the most specific key wins) are not read from
+project files. State is in the `AppDirs`
 state dir (`~/.local/state/b9s`).
 
 ## UX
@@ -246,7 +259,10 @@ pane, as shells have) is later.
 
 - `b9s_yaml`: the supported YAML, round trips, error positions.
 - `b9s_kube`: kubeconfig and auth units, and a fake API server for lists,
-  watches (including 410s), streams and token expiry.
+  watches (including 410s), streams and token expiry; a fake `aws` exec
+  plugin (a `sh` script counting its runs) for an expired SSO sign-in, and
+  fixture AWS config and cache files under a temp home (never the real
+  `~/.aws`, never a real AWS command).
 - `b9s_app`: headless frames and styled snapshots, as in bdag.
 - `b9s_graph`: layout snapshots; a performance baseline at about 3k
   objects (`packages/app/tests/graph_perf.rs`).
@@ -348,6 +364,19 @@ pane, as shells have) is later.
    `argo_app`, `rollouts` and the host-confirmed `argo_refresh`,
    `argo_sync`, `argo_rollback`, `argo_autosync`, `rollout_promote`,
    `rollout_abort`, `rollout_retry`, `rollout_pause`, `rollout_resume`.
+8g. ✓ Signing in again: an exec plugin's expired AWS SSO sign-in is
+   recognized once (the auth layer stops running the plugin until signed
+   in) and, per `[sign_in] when`, asked about ("Sign in again?", `enter`,
+   `esc`, `alt+a`), started at once, or only named in the error. The
+   sign-in (`aws sso login --profile …` or `[sign_in] command`) runs in a
+   tab of the Shell pane on a local terminal with the plugin's `env`; exit
+   0 lets the plugin run again and reconnects. It is not a cluster write
+   (no `actions.rs`, allowed read-only and protected). The header's `⚠
+   sign in` badge (and `W`, the palette, the error notices' button) asks
+   again; `⚠ SSO expires in 12m` warns within `warn_before` for sessions
+   without a refresh token. `b9s get/apply/doctor` ask on a terminal and
+   retry once; `doctor` prints the SSO session's expiry. The assistant's
+   tools return `SIGN_IN_REQUIRED` and never sign in themselves.
 9. Later: Helm hooks on rollback and uninstall; kustomize. Argo: diffing
    an app against git (needs Argo CD's API server and its auth; the CRD
    has only per-object sync status), sync windows in the sync preview

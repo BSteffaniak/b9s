@@ -53,7 +53,7 @@ fn live_preview() {
     let runtime = switchy_async::Builder::new().build().expect("runtime");
     let _ = app.connect();
     let generation = app.cluster.generation;
-    let msg = runtime.block_on(crate::cluster::connect(context, generation));
+    let msg = runtime.block_on(crate::cluster::connect(context, generation, None));
     let _ = app.on_message(msg);
     if let crate::cluster::Reach::Error(e) = app.cluster.reach.clone() {
         println!("{}", crate::render_to_text(&mut app, W, H).join("\n"));

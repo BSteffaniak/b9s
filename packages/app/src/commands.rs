@@ -66,6 +66,7 @@ impl Action {
             Self::CanI => app.cluster.live(),
             Self::Assistant => !matches!(app.assistant.status, crate::assistant::Status::Off(_)),
             Self::Apply => app.cluster.live() && !app.read_only(),
+            Self::SignIn => app.sign_in_available(),
             Self::HelmHistory | Self::HelmValues | Self::HelmManifest | Self::HelmDiff => {
                 resources && app.release_target().is_some()
             }

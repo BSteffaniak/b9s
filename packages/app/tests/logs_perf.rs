@@ -161,6 +161,7 @@ fn measure() -> Measures {
         status: FeedStatus::Live,
         snapshot: Some(Snapshot::Table(table())),
         at: app.now(),
+        sign_in: None,
     })));
     let _ = app.on_event(&key(KeyCode::Char('l')));
     let stream = app.logs.as_ref().expect("the Logs tab").stream;

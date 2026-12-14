@@ -12,6 +12,7 @@ mod args;
 mod commands;
 mod crash;
 mod kube;
+mod sign_in;
 
 use std::process::ExitCode;
 

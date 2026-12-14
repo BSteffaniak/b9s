@@ -184,6 +184,7 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         Some(Modal::FilterEditor(_)) => return super::favorites::editor(app, cx, stage),
         Some(Modal::Choice(_)) => return choice(app, cx, stage),
         Some(Modal::Forward(_)) => return forward(app, cx, stage),
+        Some(Modal::SignIn(_)) => return sign_in(app, cx, stage),
         _ => {}
     }
     let theme = app.theme;
@@ -202,7 +203,8 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
         | Modal::Favorites(_)
         | Modal::FilterEditor(_)
         | Modal::Choice(_)
-        | Modal::Forward(_) => {}
+        | Modal::Forward(_)
+        | Modal::SignIn(_) => {}
         Modal::Confirm(confirm) => {
             let protected = confirm.typed.is_some();
             let body = confirm_body(confirm, tick);
@@ -1007,6 +1009,67 @@ fn forward(app: &mut App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
             (Action::MenuDown, "port"),
             (Action::DialogNextField, "next field"),
             (Action::MenuClose, "cancel"),
+        ],
+        overlay,
+    );
+}
+
+/// "Sign in again?": what expired, what signing in runs, and the answers.
+fn sign_in(app: &App, cx: &mut PaintCx<'_, '_>, stage: Rect) {
+    let Some(Modal::SignIn(sign_in)) = app.modal.as_ref() else {
+        return;
+    };
+    let theme = app.theme;
+    let overlay = color(theme.overlay);
+    pointer::backdrop(cx, stage);
+    let width = 84.min(stage.width.saturating_sub(4));
+    let text_w = usize::from(width.saturating_sub(4)).max(10);
+    let rows: Vec<(String, LineTone)> = crate::sign_in::prompt_lines(app, sign_in)
+        .into_iter()
+        .flat_map(|line| {
+            let wrapped = ui::wrap(&line.text, text_w);
+            let wrapped = if wrapped.is_empty() {
+                vec![String::new()]
+            } else {
+                wrapped
+            };
+            wrapped.into_iter().map(move |row| (row, line.tone))
+        })
+        .collect();
+    let h = u16::try_from(rows.len() + 4)
+        .unwrap_or(u16::MAX)
+        .min(stage.height.saturating_sub(2))
+        .max(7);
+    let area = ui::center(stage, width, h);
+    ui::shadow(cx, area, &theme);
+    app.regions.borrow_mut().modal = Some(area);
+    let inner = frame(cx, area, &theme, " Sign in again? ");
+    let visible = usize::from(inner.height).saturating_sub(2);
+    for (i, (text, tone)) in rows.iter().take(visible).enumerate() {
+        let style = match tone {
+            LineTone::Muted => theme.muted(),
+            LineTone::Heading => strong(&theme),
+            _ => theme.text(),
+        }
+        .bg(overlay);
+        let y = inner.y + u16::try_from(i).unwrap_or(u16::MAX);
+        ui::put_str(cx, inner.x, y, inner.width, text, style);
+    }
+    let footer = Rect::new(
+        inner.x.saturating_sub(1),
+        inner.bottom().saturating_sub(1),
+        inner.width,
+        1,
+    );
+    ui::fill(cx, footer, Style::new().bg(overlay));
+    super::chrome::action_hints(
+        app,
+        cx,
+        footer,
+        &[
+            (Action::SignInConfirm, "sign in"),
+            (Action::SignInLater, "not now"),
+            (Action::SignInAlways, "always for this context"),
         ],
         overlay,
     );

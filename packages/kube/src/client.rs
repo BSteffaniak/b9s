@@ -180,6 +180,36 @@ impl Client {
         &self.inner.namespace
     }
 
+    /// Use `command` to sign in when the exec plugin fails (`[sign_in] command`); `None`:
+    /// only the AWS CLI's own `aws sso login`. See [`crate::sign_in`].
+    pub fn set_sign_in_command(&self, command: Option<Vec<String>>) {
+        self.inner.auth.set_sign_in_command(command);
+    }
+
+    /// The sign-in the exec plugin is waiting for, once its sign-in expired.
+    #[must_use]
+    pub fn needs_sign_in(&self) -> Option<crate::SignInRequired> {
+        self.inner.auth.needs_sign_in()
+    }
+
+    /// Signed in again: the exec plugin runs again on the next request that needs a
+    /// credential (unlike [`Self::invalidate_credentials`], one still cached is kept).
+    pub fn signed_in(&self) {
+        self.inner.auth.signed_in();
+    }
+
+    /// Forget the cached credentials (after signing in again): the next request runs the
+    /// exec plugin again.
+    pub async fn invalidate_credentials(&self) {
+        self.inner.auth.invalidate().await;
+    }
+
+    /// The exec credential plugin this context signs in with, if any.
+    #[must_use]
+    pub fn exec_config(&self) -> Option<&crate::kubeconfig::ExecConfig> {
+        self.inner.auth.exec()
+    }
+
     /// Whether `insecure-skip-tls-verify` is on: the UI should warn.
     #[must_use]
     pub fn insecure(&self) -> bool {

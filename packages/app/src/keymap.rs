@@ -117,7 +117,9 @@
 //!   `ctrl+s` saves the filter here) and `ctrl+x` (`:dumps`, `:sd`) lists
 //!   what was saved (`enter` views, `o` pages, `x` deletes, `y` copies the
 //!   path). `[hotkeys]` add global keys that run a palette command.
-//! * `r` refreshes now, and retries after an error.
+//! * `r` refreshes now, and retries after an error. `W` signs in again
+//!   (an expired AWS SSO session: "Sign in again?", where `enter` signs in,
+//!   `esc` is not now and `alt+a` signs in and says how not to be asked).
 //! * `V` switches between the table and the graph. In the graph, as in
 //!   bdag: `hjkl` move to the nearest object, `HJKL` pan, `+`/`-` zoom,
 //!   `0` fits (in the graph, not every namespace), `.` focuses, `F` fits the
@@ -168,6 +170,8 @@ pub enum Scope {
     Confirm,
     /// Every confirmation (typed ones too): a write's options, scrolling.
     ConfirmOptions,
+    /// "Sign in again?" (an expired AWS SSO session).
+    SignIn,
     /// Dialogs with several fields (the port-forward dialog).
     Dialog,
     /// Scrollable text (help, descriptions).
@@ -194,7 +198,7 @@ pub enum Scope {
 
 impl Scope {
     /// Every scope, in help order.
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::Global,
         Self::Navigation,
         Self::Resources,
@@ -210,6 +214,7 @@ impl Scope {
         Self::ListMenu,
         Self::Confirm,
         Self::ConfirmOptions,
+        Self::SignIn,
         Self::Dialog,
         Self::Pager,
         Self::Appearance,
@@ -242,6 +247,7 @@ impl Scope {
             Self::ListMenu => "list-menu",
             Self::Confirm => "confirm",
             Self::ConfirmOptions => "confirm-options",
+            Self::SignIn => "sign-in",
             Self::Dialog => "dialog",
             Self::Pager => "pager",
             Self::Appearance => "appearance",
@@ -275,6 +281,7 @@ impl Scope {
             Self::ListMenu => "Menus without a text box",
             Self::Confirm => "Confirmations",
             Self::ConfirmOptions => "Confirmation options (typed confirmations too)",
+            Self::SignIn => "Sign in again (an expired AWS SSO session)",
             Self::Dialog => "Dialogs",
             Self::Pager => "Scrollable text",
             Self::Appearance => "Appearance picker",
@@ -441,6 +448,7 @@ actions! {
     CanI => Global, "can-i", "can I", "Can I: ask the server what you may do (kubectl auth can-i)", "rbac access permissions self review authorization", true, ["alt+i"];
     Assistant => Global, "assistant", "ask", "Open or close the assistant (Bcode, with b9s's tools)", "ask chat ai agent bcode llm", true, ["ctrl+k"];
     SavedFiles => Global, "saved-files", "saved files", "Saved files: the tables and logs saved (view, open, delete)", "dumps sd screen dumps csv logs exports", true, ["ctrl+x"];
+    SignIn => Global, "sign-in", "sign in", "Sign in again: run the context's sign-in (aws sso login) in a terminal pane, then reconnect", "login sso aws expired session credentials reauthenticate", true, ["shift+w"];
     Apply => Global, "apply", "apply", "Apply a manifest file or directory (server-side apply as b9s)", "kubectl apply manifest yaml create update", true, ["shift+a"];
 
     // Navigation
@@ -629,6 +637,9 @@ actions! {
     ConfirmApplyOnly => ConfirmOptions, "apply-only", "apply only", "An Argo CD sync: apply only, without hooks", "", false, ["alt+a"];
     ConfirmHard => ConfirmOptions, "hard", "hard", "An Argo CD refresh: hard (the manifests generated again)", "", false, ["alt+h"];
     ConfirmRevision => ConfirmOptions, "revision", "revision", "An Argo CD sync: the revision to sync to", "", false, ["alt+v"];
+    SignInConfirm => SignIn, "confirm", "sign in", "Sign in now (in a terminal pane)", "", false, ["enter", "y"];
+    SignInLater => SignIn, "later", "not now", "Not now (the header's ⚠ sign in badge stays)", "", false, ["escape", "n"];
+    SignInAlways => SignIn, "always", "always", "Sign in now, and say how to sign in without asking (when = \"auto\")", "", false, ["alt+a"];
     DialogNextField => Dialog, "next-field", "next field", "The next field", "", false, ["tab"];
     DialogPreviousField => Dialog, "previous-field", "previous field", "The previous field", "", false, ["shift+tab"];
 

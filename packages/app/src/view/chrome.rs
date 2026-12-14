@@ -74,6 +74,18 @@ pub fn header(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
         x += namespace_w + 2;
     }
 
+    // Signing in: needed (or running), or the SSO session expires soon. A
+    // click asks "Sign in again?".
+    if let Some((text, tone)) = app.sign_in_badge() {
+        let line = Line::from_spans(vec![ui::badge(&text, theme.badge(tone))]);
+        let w = ui::line_width(&line);
+        if x + w < top.right() {
+            ui::put(cx, x, top.y, w, &line);
+            press(app, cx, Action::SignIn, Rect::new(x, top.y, w, 1));
+            x += w + 2;
+        }
+    }
+
     // At the right: reachability and the server's version, then the
     // palette button.
     let mut right: Vec<Span> = Vec::new();
@@ -747,6 +759,7 @@ pub fn hints(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
                 } else {
                     let again = match session.map(|s| &s.source) {
                         Some(crate::shell::SessionSource::Command(_)) => Some("run again"),
+                        Some(crate::shell::SessionSource::SignIn(_)) => Some("sign in again"),
                         Some(crate::shell::SessionSource::Exec(_)) => None,
                         _ => Some("reconnect"),
                     };

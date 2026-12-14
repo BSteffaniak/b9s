@@ -384,6 +384,7 @@ fn a_connect_error_says_why_and_r_retries() {
             message: "exec plugin `aws` failed (exit status: 255): the SSO session has expired"
                 .to_owned(),
             hint: "Signing in failed: sign in again, then retry".to_owned(),
+            sign_in: None,
         }),
     });
     let text = screen(&mut app, 140, 36);
@@ -406,6 +407,7 @@ fn stale_results_are_dropped() {
         status: crate::source::FeedStatus::Live,
         snapshot: Some(Snapshot::Table(fixtures::pods())),
         at: b9s_kube::models::Timestamp::now(),
+        sign_in: None,
     })));
     assert!(app.resources.table.is_none());
 }

@@ -70,6 +70,7 @@ fn measure() -> Measures {
         status: FeedStatus::Live,
         snapshot: Some(Snapshot::Graph(snapshot)),
         at: app.now(),
+        sign_in: None,
     }));
     // The graph's arrival lays it out (inline: no runtime here).
     let start = Instant::now();

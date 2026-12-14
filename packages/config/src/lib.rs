@@ -68,8 +68,9 @@ use std::path::{Path, PathBuf};
 pub use b9s_config_models::{
     AssistantAccess, AssistantConfig, AssistantTools, BcodeRuntime, ColorMode, ColumnSpec,
     CommandMode, Config, ContextSettings, DeclaredFilters, FilterScreen, GlyphMode, Hotkey,
-    LogFormatKind, LogFormatRule, LogsConfig, ProtectedPolicy, SavedFilter, UiConfig, UserCommand,
-    ViewSettings, WrapMode, commands, filters, glob_matches, is_pattern, views,
+    LogFormatKind, LogFormatRule, LogsConfig, ProtectedPolicy, SavedFilter, SignIn, SignInSettings,
+    SignInWhen, UiConfig, UserCommand, ViewSettings, WrapMode, commands, filters, glob_matches,
+    is_pattern, parse_duration, views,
 };
 pub use bmux_config_composition::{AppDirs, Platform};
 use bmux_config_composition::{
@@ -846,6 +847,30 @@ pub fn hotkey_warnings(config: &Config) -> Vec<String> {
 }
 
 fn validate(config: &Config) -> Result<(), ConfigError> {
+    let sign_ins = std::iter::once(("sign_in".to_owned(), &config.sign_in)).chain(
+        config
+            .context
+            .iter()
+            .map(|(name, settings)| (format!("context.{name}.sign_in"), &settings.sign_in)),
+    );
+    for (at, sign_in) in sign_ins {
+        if let Some(warn) = &sign_in.warn_before
+            && parse_duration(warn).is_none()
+        {
+            return Err(ConfigError::Invalid(format!(
+                "{at}.warn_before: `{warn}` is not a duration (15m, 1h, 90s, 0)"
+            )));
+        }
+        if sign_in
+            .command
+            .as_ref()
+            .is_some_and(|c| c.first().is_none_or(|p| p.trim().is_empty()))
+        {
+            return Err(ConfigError::Invalid(format!(
+                "{at}.command: name the program first"
+            )));
+        }
+    }
     if let Some(problem) = config.filters.invalid_labels().first() {
         return Err(ConfigError::Invalid(format!("saved filter {problem}")));
     }
@@ -903,6 +928,15 @@ pub const fn starter_config() -> &'static str {
 # the exact entry, and a guard a pattern turns on stays on.
 # [context."*prod*"]
 # protected = true
+
+# Signing in again when a context's exec plugin says its sign-in expired (an
+# AWS SSO session behind `aws eks get-token`): b9s asks, runs the command in a
+# terminal pane, then reconnects. Per context too; not read from project files.
+# [sign_in]
+# when = "ask"          # "ask", "auto" (sign in at once) or "never" (only say how)
+# warn_before = "15m"   # warn in the header before an SSO sign-in expires; "0": never
+# [context.prod.sign_in]
+# command = ["aws", "sso", "login", "--sso-session", "shop-prod"]  # else aws sso login --profile <the plugin's>
 
 # The assistant (ctrl+k): Bcode conversations with b9s's Kubernetes tools.
 # Reads go straight to the cluster (Secret values never reach the model);

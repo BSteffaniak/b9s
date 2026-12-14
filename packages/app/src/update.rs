@@ -112,6 +112,8 @@ impl App {
                 }
                 update
             }
+            Msg::SsoExpiry { generation, expiry } => self.on_sso_expiry(generation, expiry),
+            Msg::SignInPaneDone { session } => self.sign_in_pane_done(session),
             Msg::Object { key, result } => self.on_object(&key, result),
             Msg::GraphLayout { graph, layout } => self.graph_layout_done(graph, layout),
             Msg::ObjectEvents { key, result } => self.on_object_events(&key, result),
@@ -216,7 +218,7 @@ impl App {
             } else {
                 Update::none()
             };
-        let update = update.merge(self.writes_tick());
+        let update = update.merge(self.writes_tick()).merge(self.sign_in_tick());
         // In the background: keep animations going only.
         if !self.terminal_focused {
             return update;

@@ -153,6 +153,7 @@ fn measure() -> Measures {
         status: FeedStatus::Live,
         snapshot: Some(Snapshot::Table(table())),
         at: app.now(),
+        sign_in: None,
     }));
     let start = Instant::now();
     let (allocs, bytes, _) = work(|| app.on_message(update));

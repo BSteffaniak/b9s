@@ -289,6 +289,7 @@ fn snapshot_connect_error() {
             hint: "Signing in failed: sign in again with your provider's tools (an expired SSO \
                    session is the usual cause), then retry"
                 .to_owned(),
+            sign_in: None,
         }),
     });
     check("connect_error", &mut app);

@@ -388,6 +388,7 @@ pub fn feed(app: &mut App, feed: Feed, snapshot: Snapshot) {
         status: FeedStatus::Live,
         snapshot: Some(snapshot),
         at: app.now(),
+        sign_in: None,
     })));
 }
 

@@ -39,6 +39,8 @@
 //! * [`writes`], [`write_ui`]: writes: the requests behind them (the seam
 //!   to the cluster, a trait tests fake), their dry runs and results, the
 //!   editor round trip, following rollouts, revealing Secrets.
+//! * [`sign_in`]: signing in again when the context's AWS SSO session expired (the
+//!   question, the sign-in's terminal pane, reconnecting), and warning before it does.
 //! * [`usercmd`]: your commands (`[commands]`): expanding, confirming,
 //!   running in the background or the foreground.
 //! * [`assistant`], `assistant_backend`, [`assistant_pick`],
@@ -97,6 +99,7 @@ pub mod saved_filters;
 mod scrollback;
 pub mod session;
 pub mod shell;
+pub mod sign_in;
 pub mod source;
 pub mod state;
 pub mod streams;
@@ -200,6 +203,8 @@ mod node_shell_tests;
 mod overview_tests;
 #[cfg(test)]
 mod pane_tests;
+#[cfg(test)]
+mod sign_in_tests;
 #[cfg(test)]
 mod snapshots;
 #[cfg(test)]

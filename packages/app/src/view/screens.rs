@@ -235,6 +235,14 @@ impl Notice {
         }
     }
 
+    /// With a `Sign in` button first, while the context's sign-in has expired.
+    fn signing_in(mut self, app: &App) -> Self {
+        if app.cluster.sign_in.is_some() {
+            self.actions.insert(0, (Action::SignIn, "sign in"));
+        }
+        self
+    }
+
     /// Paint it centered in `area`, with its actions on the bottom row.
     pub fn paint(self, app: &App, cx: &mut PaintCx<'_, '_>, area: Rect, pane: PaneId) {
         let theme = app.theme;
@@ -307,11 +315,14 @@ fn blocked(app: &App, pane: PaneId) -> Option<Notice> {
             &format!("Connecting to {context}"),
             "Asking for the server's version and its kinds",
         )),
-        Reach::Error(error) if main => Some(Notice::error(
-            &format!("Can't reach {context}"),
-            &error.message,
-            &error.hint,
-        )),
+        Reach::Error(error) if main => Some(
+            Notice::error(
+                &format!("Can't reach {context}"),
+                &error.message,
+                &error.hint,
+            )
+            .signing_in(app),
+        ),
         Reach::Error(_) => Some(Notice::plain("·", "Not connected", "See the error beside")),
         Reach::Live => live_blocked(app, pane),
     }
@@ -336,7 +347,7 @@ fn live_blocked(app: &App, pane: PaneId) -> Option<Notice> {
             }
             match (&app.resources.table, &app.resources.status) {
                 (None, Some(FeedStatus::Failed(e) | FeedStatus::Reconnecting(e))) => Some(
-                    Notice::error(&format!("Can't list {kind}"), e, &list_hint(e)),
+                    Notice::error(&format!("Can't list {kind}"), e, &list_hint(e)).signing_in(app),
                 ),
                 (None, _) => Some(Notice::plain(
                     ui::spinner(app.tick),
@@ -358,7 +369,7 @@ fn live_blocked(app: &App, pane: PaneId) -> Option<Notice> {
         }
         PaneId::Events => match (&app.events.fetched, &app.events.status) {
             (None, Some(FeedStatus::Failed(e) | FeedStatus::Reconnecting(e))) => {
-                Some(Notice::error("Can't list events", e, &list_hint(e)))
+                Some(Notice::error("Can't list events", e, &list_hint(e)).signing_in(app))
             }
             (None, _) => Some(Notice::plain(
                 ui::spinner(app.tick),
@@ -385,7 +396,7 @@ fn live_blocked(app: &App, pane: PaneId) -> Option<Notice> {
                 Some(FeedStatus::Failed(e) | FeedStatus::Reconnecting(e))
                     if pane == PaneId::Problems =>
                 {
-                    Some(Notice::error("Can't read the cluster", e, &list_hint(e)))
+                    Some(Notice::error("Can't read the cluster", e, &list_hint(e)).signing_in(app))
                 }
                 _ if app.overview_kinds().is_empty() => Some(Notice::plain(
                     "◎",
@@ -425,11 +436,9 @@ fn graph_blocked(app: &App) -> Option<Notice> {
         return None;
     }
     match &view.status {
-        Some(FeedStatus::Failed(e) | FeedStatus::Reconnecting(e)) => Some(Notice::error(
-            "Can't list the graph's kinds",
-            e,
-            &list_hint(e),
-        )),
+        Some(FeedStatus::Failed(e) | FeedStatus::Reconnecting(e)) => {
+            Some(Notice::error("Can't list the graph's kinds", e, &list_hint(e)).signing_in(app))
+        }
         _ if app.graph_kinds().is_empty() => Some(Notice::plain(
             "◇",
             "Nothing to graph",
@@ -447,6 +456,8 @@ fn graph_blocked(app: &App) -> Option<Notice> {
 fn list_hint(error: &str) -> String {
     if error.starts_with("forbidden") {
         "Your user may not list these: check its RBAC permissions".to_owned()
+    } else if error.contains("; sign in again with `") {
+        "The sign-in expired: sign in again, then b9s reconnects".to_owned()
     } else if error.starts_with("unauthorized") {
         "The cluster rejected the credentials: sign in again, then retry".to_owned()
     } else {

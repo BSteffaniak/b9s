@@ -329,10 +329,14 @@ impl App {
         self.cluster.reach = Reach::Connecting;
         self.cluster.client = None;
         let generation = self.cluster.generation;
+        let sign_in = self.sign_in_settings().command;
         cancel
             .merge(Update::redraw())
+            .cancel_subscription(bmux_tui_runtime::SubscriptionKey::new(
+                crate::sign_in::SSO_EXPIRY,
+            ))
             .with_command(Command::replace(CommandKey::new(CONNECT), async move {
-                Some(crate::cluster::connect(context, generation).await)
+                Some(crate::cluster::connect(context, generation, sign_in).await)
             }))
     }
 
@@ -352,8 +356,11 @@ impl App {
         let connected = match result {
             Ok(connected) => *connected,
             Err(error) => {
+                let sign_in = error.sign_in.clone();
                 self.cluster.reach = Reach::Error(error);
-                return Update::redraw();
+                return sign_in
+                    .map_or_else(Update::none, |sign_in| self.note_sign_in(&sign_in))
+                    .merge(Update::redraw());
             }
         };
         if !self.namespace_chosen {
@@ -371,9 +378,23 @@ impl App {
         self.cluster.resources = connected.resources;
         crate::synthetic::add(&mut self.cluster.resources);
         self.cluster.reach = Reach::Live;
+        // The plugin ran: whatever sign-in was needed is done (one still running goes on).
+        if self
+            .cluster
+            .sign_in
+            .as_ref()
+            .is_some_and(|n| n.running.is_none())
+        {
+            self.cluster.sign_in = None;
+            if matches!(self.modal, Some(crate::state::Modal::SignIn(_))) {
+                self.modal = None;
+            }
+        }
         self.resolve_kind();
         self.assistant_env_changed();
-        self.sync_feeds().merge(Update::redraw())
+        self.sync_feeds()
+            .merge(self.watch_sso())
+            .merge(Update::redraw())
     }
 
     /// Find the kind asked for among the discovered ones (pods when it is
@@ -660,10 +681,18 @@ impl App {
     }
 
     /// A feed has news.
-    pub fn on_feed(&mut self, update: FeedUpdate) -> Update<Msg> {
+    pub fn on_feed(&mut self, mut update: FeedUpdate) -> Update<Msg> {
         if self.feeds.get(&update.feed) != Some(&update.identity) {
             return Update::none();
         }
+        if let Some(sign_in) = update.sign_in.take() {
+            return self.note_sign_in(&sign_in).merge(self.on_feed_news(update));
+        }
+        self.on_feed_news(update)
+    }
+
+    /// A current feed's news.
+    fn on_feed_news(&mut self, update: FeedUpdate) -> Update<Msg> {
         match update.feed {
             Feed::Table => {
                 self.resources.status = Some(update.status);

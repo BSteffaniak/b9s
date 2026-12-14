@@ -45,6 +45,7 @@ pub fn title(app: &App) -> String {
             }
             format!("{title} · {state}")
         }
+        SessionSource::SignIn(run) => format!("{} · {state}", run.label()),
         SessionSource::Exec(run) => format!(
             "✦ assistant · {}/{}{} · {} · {state}",
             run.namespace,
@@ -202,6 +203,11 @@ pub fn render(
                 SessionSource::Exec(run) => {
                     format!("{} running in {}…", ui::spinner(app.tick), run.pod)
                 }
+                SessionSource::SignIn(run) => format!(
+                    "{} starting {}…",
+                    ui::spinner(app.tick),
+                    b9s_kube::sign_in::command_line(&run.argv)
+                ),
             },
             theme.muted().bg(bg),
         );

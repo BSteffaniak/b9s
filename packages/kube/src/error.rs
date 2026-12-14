@@ -179,6 +179,15 @@ impl Error {
         matches!(self, Self::Conflict(_))
     }
 
+    /// The sign-in that would fix this: the exec plugin's sign-in expired.
+    #[must_use]
+    pub fn sign_in(&self) -> Option<&crate::SignInRequired> {
+        match self {
+            Self::Auth(AuthError::SignInRequired(sign_in)) => Some(sign_in),
+            _ => None,
+        }
+    }
+
     /// Whether this is a 404.
     #[must_use]
     pub const fn is_not_found(&self) -> bool {

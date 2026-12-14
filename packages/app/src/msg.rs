@@ -26,6 +26,19 @@ pub enum Msg {
     },
     /// A feed has news.
     Feed(Box<crate::source::FeedUpdate>),
+    /// When the AWS SSO sign-in behind the context's exec plugin expires (for
+    /// connection `generation`; `None`: not known).
+    SsoExpiry {
+        /// The connection it is for.
+        generation: u64,
+        /// The expiry, as the AWS CLI's files say.
+        expiry: Option<Box<b9s_kube::aws_sso::SsoExpiry>>,
+    },
+    /// A finished sign-in's tab may close now.
+    SignInPaneDone {
+        /// Its session.
+        session: u64,
+    },
     /// The selected object, fetched whole (keyed by its uid).
     Object {
         /// Which object.

@@ -55,6 +55,7 @@ impl App {
                 scopes.extend([Scope::ConfirmOptions, Scope::Input]);
             }
             Some(Modal::Confirm(_)) => scopes.extend([Scope::Confirm, Scope::ConfirmOptions]),
+            Some(Modal::SignIn(_)) => scopes.push(Scope::SignIn),
             Some(Modal::Choice(choice))
                 if matches!(choice.purpose, crate::logs::ChoicePurpose::SavedFiles(_)) =>
             {
@@ -246,6 +247,7 @@ impl App {
         let action = match &self.modal {
             Some(Modal::FilterEditor(_)) => return self.editor_cancel(),
             Some(Modal::Confirm(_)) => return self.cancel_action(),
+            Some(Modal::SignIn(_)) => return self.sign_in_later(),
             Some(Modal::Prompt { .. } | Modal::Forward(_)) => {
                 self.modal = None;
                 return Update::redraw();
@@ -309,6 +311,10 @@ impl App {
             Action::CommandOutput => self.show_command_output(),
             Action::WhoCan | Action::WhatCan | Action::CanI => self.rbac_action(action),
             Action::Apply => self.open_palette_with("apply "),
+            Action::SignIn => self.sign_in_action(),
+            Action::SignInConfirm => self.sign_in_confirm(false),
+            Action::SignInAlways => self.sign_in_confirm(true),
+            Action::SignInLater => self.sign_in_later(),
             Action::Assistant => self.toggle_assistant(),
             Action::AssistantSend
             | Action::AssistantEscape

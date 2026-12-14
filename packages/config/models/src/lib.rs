@@ -78,6 +78,11 @@ pub struct Config {
     /// from project files.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub hotkeys: BTreeMap<String, Hotkey>,
+    /// Signing in again when a context's exec plugin says its sign-in expired (an AWS
+    /// SSO session), for every context; `[context.<name>.sign_in]` overrides it. Not
+    /// read from project files (it runs a command).
+    #[serde(skip_serializing_if = "SignInSettings::is_empty")]
+    pub sign_in: SignInSettings,
 }
 
 /// A key that jumps somewhere (`[hotkeys.<name>]`).
@@ -128,6 +133,7 @@ impl Config {
                 out.namespace.clone_from(&settings.namespace);
             }
             out.node_shell |= settings.node_shell;
+            out.sign_in.overlay(&settings.sign_in);
             for parent in &settings.extends {
                 if !out.extends.contains(parent) {
                     out.extends.push(parent.clone());
@@ -136,6 +142,134 @@ impl Config {
         }
         out
     }
+
+    /// How `context` (its settings, from [`Self::context_settings`]) signs in again:
+    /// `[sign_in]`, then the context's own `sign_in`, then the defaults (ask, warn 15
+    /// minutes before).
+    #[must_use]
+    pub fn sign_in(&self, context: &ContextSettings) -> SignIn {
+        let mut settings = self.sign_in.clone();
+        settings.overlay(&context.sign_in);
+        SignIn {
+            when: settings.when.unwrap_or_default(),
+            command: settings.command.filter(|c| !c.is_empty()),
+            warn_before_secs: settings
+                .warn_before
+                .as_deref()
+                .and_then(parse_duration)
+                .unwrap_or(DEFAULT_WARN_BEFORE_SECS),
+        }
+    }
+}
+
+/// How long before an SSO session expires b9s warns, unless `warn_before` says.
+pub const DEFAULT_WARN_BEFORE_SECS: u64 = 15 * 60;
+
+/// When to sign in again.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SignInWhen {
+    /// Ask first ("Sign in again?").
+    #[default]
+    Ask,
+    /// Start signing in at once (once per expiry).
+    Auto,
+    /// Never: report the failure, with the command to run.
+    Never,
+}
+
+impl SignInWhen {
+    /// `ask`, `auto` or `never`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Ask => "ask",
+            Self::Auto => "auto",
+            Self::Never => "never",
+        }
+    }
+}
+
+/// Signing in again (`[sign_in]`, `[context.<name>.sign_in]`): each key unset falls
+/// back to the wider table.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SignInSettings {
+    /// `ask` (the default), `auto` or `never`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub when: Option<SignInWhen>,
+    /// The command that signs in: the program, then its arguments (no shell). Unset,
+    /// `aws sso login --profile <the plugin's profile>` when the AWS CLI reports an
+    /// expired SSO sign-in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<Vec<String>>,
+    /// How long before the AWS SSO sign-in expires the header warns (`15m`, `1h`,
+    /// `90s`; `0` turns the warning off).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warn_before: Option<String>,
+}
+
+impl SignInSettings {
+    /// Whether nothing is set.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Take what `other` sets.
+    pub fn overlay(&mut self, other: &Self) {
+        if other.when.is_some() {
+            self.when = other.when;
+        }
+        if other.command.is_some() {
+            self.command.clone_from(&other.command);
+        }
+        if other.warn_before.is_some() {
+            self.warn_before.clone_from(&other.warn_before);
+        }
+    }
+}
+
+/// How a context signs in again, resolved ([`Config::sign_in`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignIn {
+    /// Ask, start at once, or never.
+    pub when: SignInWhen,
+    /// The configured command (`None`: the plugin's own, `aws sso login`).
+    pub command: Option<Vec<String>>,
+    /// Warn this many seconds before the SSO session expires (0: never).
+    pub warn_before_secs: u64,
+}
+
+/// Seconds in a duration such as `15m`, `1h30m`, `90s`, `2d` or `0` (a bare number is
+/// seconds). `None` when it is not one.
+#[must_use]
+pub fn parse_duration(text: &str) -> Option<u64> {
+    let text = text.trim();
+    if text.is_empty() {
+        return None;
+    }
+    if let Ok(seconds) = text.parse::<u64>() {
+        return Some(seconds);
+    }
+    let mut total: u64 = 0;
+    let mut number = String::new();
+    for c in text.chars() {
+        if c.is_ascii_digit() {
+            number.push(c);
+            continue;
+        }
+        let unit = match c {
+            's' => 1,
+            'm' => 60,
+            'h' => 3600,
+            'd' => 86_400,
+            _ => return None,
+        };
+        let n: u64 = std::mem::take(&mut number).parse().ok()?;
+        total = total.checked_add(n.checked_mul(unit)?)?;
+    }
+    number.is_empty().then_some(total)
 }
 
 /// Whether a `[context]` key is a name pattern (has `*` or `?`).
@@ -206,6 +340,10 @@ pub struct ContextSettings {
     /// `nodeShell` feature gate). Off by default.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub node_shell: bool,
+    /// Signing in again here, over `[sign_in]` (see [`SignInSettings`]). Patterns
+    /// apply first; the most specific entry that sets a key wins.
+    #[serde(skip_serializing_if = "SignInSettings::is_empty")]
+    pub sign_in: SignInSettings,
 }
 
 impl ContextSettings {
@@ -502,6 +640,47 @@ mod tests {
         assert!(config.default_context.is_none());
         assert!(config.context.is_empty());
         assert_eq!(config.context_settings("dev"), ContextSettings::default());
+    }
+
+    #[test]
+    fn sign_in_settings_layer() {
+        let config: Config = toml::from_str(
+            r#"
+            [sign_in]
+            when = "auto"
+            warn_before = "1h"
+            [context."*prod*".sign_in]
+            when = "ask"
+            [context.prod.sign_in]
+            command = ["aws", "sso", "login", "--sso-session", "shop-prod"]
+            warn_before = "0"
+            "#,
+        )
+        .unwrap();
+        let dev = config.sign_in(&config.context_settings("dev"));
+        assert_eq!(dev.when, SignInWhen::Auto);
+        assert_eq!(dev.command, None);
+        assert_eq!(dev.warn_before_secs, 3600);
+        let prod = config.sign_in(&config.context_settings("prod"));
+        assert_eq!(prod.when, SignInWhen::Ask);
+        assert_eq!(prod.command.unwrap()[4], "shop-prod");
+        assert_eq!(prod.warn_before_secs, 0);
+        let defaults = Config::default().sign_in(&ContextSettings::default());
+        assert_eq!(defaults.when, SignInWhen::Ask);
+        assert_eq!(defaults.warn_before_secs, DEFAULT_WARN_BEFORE_SECS);
+    }
+
+    #[test]
+    fn parses_durations() {
+        assert_eq!(parse_duration("0"), Some(0));
+        assert_eq!(parse_duration("15m"), Some(900));
+        assert_eq!(parse_duration("1h30m"), Some(5400));
+        assert_eq!(parse_duration(" 90s "), Some(90));
+        assert_eq!(parse_duration("2d"), Some(172_800));
+        assert_eq!(parse_duration("15"), Some(15));
+        for bad in ["", "m", "15x", "1h30", "-5m"] {
+            assert_eq!(parse_duration(bad), None, "{bad}");
+        }
     }
 
     #[test]

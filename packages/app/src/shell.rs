@@ -66,6 +66,8 @@ pub enum SessionSource {
     Command(Box<CommandRun>),
     /// The assistant's `exec_command`, shown as it runs (read-only).
     Exec(ExecRun),
+    /// Signing in again (`aws sso login`), on a local terminal ([`crate::sign_in`]).
+    SignIn(Box<crate::sign_in::SignInRun>),
 }
 
 /// A search match in a session's history.
@@ -178,6 +180,7 @@ impl ShellSession {
                 label
             }
             SessionSource::Command(run) => format!("❯ {}", run.name),
+            SessionSource::SignIn(run) => run.label(),
             SessionSource::Exec(run) => format!(
                 "✦ {}{}: {}",
                 run.pod,
@@ -566,6 +569,7 @@ impl App {
             }
             return Update::none();
         };
+        let sign_in = matches!(session.source, SessionSource::SignIn(_));
         match event {
             ShellEvent::Opened(io) => {
                 let (cols, rows) = session.terminal.size();
@@ -579,12 +583,18 @@ impl App {
                 session.terminal.finish(TerminalStatus::Exited(code));
                 session.state = SessionState::Exited { code, message };
                 session.io = None;
+                if sign_in {
+                    return self.sign_in_ended(id, code);
+                }
                 return self.node_shell_session_done(id).merge(Update::redraw());
             }
             ShellEvent::Failed(error) => {
                 session.terminal.finish(TerminalStatus::Exited(None));
                 session.state = SessionState::Failed(error);
                 session.io = None;
+                if sign_in {
+                    return self.sign_in_ended(id, None);
+                }
                 return self.node_shell_session_done(id).merge(Update::redraw());
             }
         }
@@ -719,7 +729,21 @@ impl App {
                         run.rerun_of = Some(session.id);
                         return self.request_action(AppAction::Command(Box::new(run)), None);
                     }
-                    SessionSource::Command(_) | SessionSource::Exec(_) => {
+                    // Signing in again, in its tab.
+                    SessionSource::SignIn(run) if !session.running() => {
+                        let id = session.id;
+                        let fallback = b9s_kube::SignInRequired {
+                            message: String::new(),
+                            command: run.argv.clone(),
+                            profile: None,
+                            env: run.env.clone(),
+                        };
+                        let sign_in = self.sign_in_now().unwrap_or(fallback);
+                        return self.start_sign_in(&sign_in, Some(id));
+                    }
+                    SessionSource::Command(_)
+                    | SessionSource::Exec(_)
+                    | SessionSource::SignIn(_) => {
                         return Update::none();
                     }
                 };
@@ -792,6 +816,14 @@ impl App {
             return Update::none();
         }
         let session = pane.sessions.remove(index);
+        if let Some(needed) = &mut self.cluster.sign_in
+            && needed.running == Some(session.id)
+        {
+            needed.running = None;
+        }
+        let Some(pane) = self.shell.as_mut() else {
+            return Update::none();
+        };
         if pane.active > index {
             pane.active -= 1;
         }
@@ -854,6 +886,10 @@ impl App {
             ),
             SessionSource::Command(_) => format!(
                 "{} to run it again, {close} to close",
+                key(Action::ShellReconnect, "reconnect")
+            ),
+            SessionSource::SignIn(_) => format!(
+                "{} to sign in again, {close} to close",
                 key(Action::ShellReconnect, "reconnect")
             ),
             SessionSource::Exec(_) => format!("{close} to close"),

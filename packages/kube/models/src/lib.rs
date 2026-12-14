@@ -17,6 +17,7 @@
 //! * [`argo`]: Argo CD Applications (summaries, tracking, the operations b9s writes)
 //! * [`rollouts`]: Argo Rollouts (status, steps, analysis, the CLI's patches)
 //! * [`helm`]: Helm 3 releases from Helm's storage objects (metadata, decoding, encoding)
+//! * [`sha1`]: SHA-1, for the WebSocket handshake and the AWS CLI's SSO cache names
 
 pub mod argo;
 pub mod base64;
@@ -27,6 +28,7 @@ pub mod object;
 pub mod quantity;
 pub mod resource;
 pub mod rollouts;
+pub mod sha1;
 pub mod status;
 pub mod table;
 pub mod time;
