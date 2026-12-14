@@ -369,7 +369,7 @@ fn live_blocked(app: &App, pane: PaneId) -> Option<Notice> {
                 "▤",
                 "No events",
                 &format!(
-                    "None in {} (events expire after an hour)",
+                    "None in {} (the API server keeps events for an hour by default)",
                     app.namespace_label()
                 ),
             )),

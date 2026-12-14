@@ -361,7 +361,7 @@ pub fn resource(app: &mut App, cx: &mut PaintCx<'_, '_>, area: Rect, focused: bo
                     app,
                     cx,
                     body,
-                    "No events (they expire after an hour)",
+                    "No events (the API server keeps them for an hour by default)",
                     Tone::Muted,
                 );
             }
