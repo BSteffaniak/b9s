@@ -30,6 +30,8 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use b9s_graph::{EdgeKind, Health, Layout, Node};
+
+use crate::source::FeedStatus;
 use b9s_theme::{Rgb, Theme, Tone, color};
 use bmux_tui::chrome::BorderSet;
 use bmux_tui::geometry::Rect;
@@ -466,6 +468,22 @@ pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, canvas: Rect, _focused: b
         return message(cx, canvas, &theme, &text, theme.accent());
     }
     if layout.nodes.is_empty() {
+        // Still listing, or a newer layout is on its way: say so instead of
+        // flashing "nothing" before the objects arrive.
+        let view = &app.resources.graph;
+        let listing = matches!(view.status, None | Some(FeedStatus::Listing));
+        if listing || view.pending.is_some() || view.sync_at.is_some() {
+            let text = if listing {
+                format!(
+                    "{}  Listing what the graph relates in {}",
+                    ui::spinner(app.tick),
+                    app.namespace_label()
+                )
+            } else {
+                format!("{}  Laying out…", ui::spinner(app.tick))
+            };
+            return message(cx, canvas, &theme, &text, theme.accent());
+        }
         let problems = !app.resources.graph.problems.is_empty();
         let text = match app.keymap.key(Action::Escape) {
             Some(k) if !app.resources.list.filter.is_empty() => {

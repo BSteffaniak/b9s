@@ -512,6 +512,23 @@ fn a_live_relayout_without_a_selection_keeps_the_camera() {
     assert!((sx - f64::from(x)).abs() < 1.5 && (sy - f64::from(y)).abs() < 1.5);
 }
 
+#[test]
+fn an_empty_graph_still_listing_says_so_instead_of_nothing() {
+    let mut app = graph_app();
+    // A newer feed (another namespace or kind set) is listing: the old
+    // graph has nothing for it yet.
+    app.resources.graph.status = Some(crate::source::FeedStatus::Listing);
+    app.resources.graph.members.clear();
+    app.resources.graph.build();
+    let text = screen(&mut app, W, H);
+    assert!(!text.contains("Nothing to show"), "{text}");
+    assert!(text.contains("Listing what the graph relates"), "{text}");
+    // Listed and truly empty: now it says there is nothing.
+    app.resources.graph.status = Some(crate::source::FeedStatus::Live);
+    let text = screen(&mut app, W, H);
+    assert!(!text.contains("Listing what the graph relates"), "{text}");
+}
+
 /// Draw the shop's graph with the camera at `zoom` over `key` (the middle
 /// of the graph when `None`).
 pub fn shop_frame(app: &mut App, key: Option<&NodeKey>, zoom: f64, w: u16, h: u16) -> String {
