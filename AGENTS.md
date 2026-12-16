@@ -164,10 +164,9 @@ Every crate root starts with:
    `cargo build -p b9s_app --no-default-features`: the build without the
    assistant)
 2. `cargo nextest run --no-fail-fast` (or `cargo test --workspace`)
-3. `cargo fmt --all -- --check`
-4. `taplo fmt --check`
-5. `bash scripts/check-workspace-dependencies.sh`
-6. `cargo deny check`
+3. `clippier fmt`
+4. `bash scripts/check-workspace-dependencies.sh`
+5. `cargo deny check`
 
 Report as `command - PASS/FAIL`. For UI changes, also run the headless
 frame tests and look at the frames; `B9S_PREVIEW_CONTEXT=<ctx> cargo test -p
