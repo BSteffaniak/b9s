@@ -208,16 +208,12 @@ mod tests {
             );
         });
         update(&path, |f| {
-            f.panes.closed.insert(crate::panes::PaneId::Namespaces);
+            f.panes = crate::panes::Panes::default().saved();
         });
         let file = read(&path);
         assert_eq!(file.sessions["staging"].tab, Some(Screen::Events));
         assert_eq!(file.sessions["staging"].namespace.as_deref(), Some("shop"));
-        assert!(
-            file.panes
-                .closed
-                .contains(&crate::panes::PaneId::Namespaces)
-        );
+        assert_eq!(file.panes, crate::panes::Panes::default().saved());
     }
 
     #[test]
@@ -227,7 +223,7 @@ mod tests {
         let launch = || crate::state::Launch {
             context: Some("staging".to_owned()),
             panes: Some(crate::panes::Panes::new(
-                SavedPanes::default(),
+                &SavedPanes::default(),
                 Some(path.clone()),
             )),
             ..crate::state::Launch::default()

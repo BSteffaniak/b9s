@@ -49,13 +49,12 @@ fn note(
 
 /// Render the panel into `area`.
 #[allow(clippy::too_many_lines)] // the panel's states, transcript and composer in one place
-pub fn render(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
-    super::pane_region(app, crate::state::Focus::Assistant, area);
+/// The dock's title: the model and the cost so far.
+pub fn title(app: &App) -> Line {
     let theme = app.theme;
     let bg = panel_bg(&theme);
-    let focused = app.focus == Focus::Assistant;
     let panel = &app.assistant;
-    let mut title = vec![Span::styled("✦ Assistant", theme.title().bg(bg))];
+    let mut title = vec![Span::styled(" ✦ Assistant", theme.title().bg(bg))];
     if let Some(model) = panel
         .model_choice()
         .map(|m| m.label)
@@ -66,14 +65,17 @@ pub fn render(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect) {
     if let Some(cost) = panel.transcript.as_ref().and_then(|t| t.cost.clone()) {
         title.push(Span::styled(format!("  {cost}"), theme.muted().bg(bg)));
     }
-    let inner = ui::panel(
-        cx,
-        area,
-        &theme,
-        Some(&Line::from_spans(title)),
-        focused,
-        bg,
-    );
+    title.push(Span::styled(" ", theme.muted().bg(bg)));
+    Line::from_spans(title)
+}
+
+/// Paint the dock inside its border (`area` with the border, `inner`
+/// without).
+pub fn render(app: &App, cx: &mut PaintCx<'_, '_>, area: Rect, inner: Rect) {
+    super::pane_region(app, crate::state::Focus::Assistant, area);
+    let theme = app.theme;
+    let bg = panel_bg(&theme);
+    let panel = &app.assistant;
     if inner.height < 4 {
         return;
     }

@@ -66,8 +66,9 @@ repository's `master` branch; `Cargo.lock` pins the verified revision.
   rebinds everything. Palette availability lives in `commands.rs`.
 - Anything clickable records its rectangle in `Regions` while drawing;
   key hints and buttons record the action they run.
-- Panels are panes (`b9s_app::panes`), laid out by BMUX
-  `panel_group`/`panel_window`; a view paints only inside the rectangle it gets.
+- Panels are panes (`b9s_app::panes`), laid out by a BMUX `panel_layout`
+  per screen (its component draws the chrome and handles window controls,
+  dividers and drags); a view paints only inside the rectangle it gets.
 - Every write goes through `b9s_app::actions`: preview → confirm modal →
   execute. Protected contexts need the context name typed; `--read-only`
   refuses writes. The CLI's `b9s apply` follows the same rules

@@ -1,36 +1,36 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ ▦ Namespaces · 4 ──────╮╭ ◇ releases · shop · 1 · N ago  ──────────────────╮╭ ≡ web ────────────────────────┤ ▾ ⤢ × ├╮
-│   all namespaces       ││ NAME    REVISION  STATUS    CHART  APP VERSION   ││  Summary  History  Values  Manifest    │
-│   default              ││ web     2         deployed  web-…  2.0           ││                                        │
-│   kube-system          ││                                                  ││ REV STATUS     UPDATED CHART     APP … │
-│   payments             ││                                                  ││ 2   deployed   9d      web-1.2.0 2.0 … │
-│ ● shop                 ││                                                  ││ 1   superseded 10d     web-1.1.0 1.0 … │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+┌ ▦ Namespaces · 4 ──────┐┌ ◇ releases · shop · 1 · N ago  ─────────────────┐┌ ≡ web ────────────────────────┤ ▾ ⤢ × ├─┐
+│   all namespaces       ││ NAME    REVISION  STATUS    CHART  APP VERSION  ││  Summary  History  Values  Manifest     │
+│   default              ││ web     2         deployed  web-…  2.0          ││                                         │
+│   kube-system          ││                                                 ││ REV STATUS     UPDATED CHART     APP D… │
+│   payments             ││                                                 ││ 2   deployed   9d      web-1.2.0 2.0 U… │
+│ ● shop                 ││                                                 ││ 1   superseded 10d     web-1.1.0 1.0 I… │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+└────────────────────────┘└─────────────────────────────────────────────────┘└─────────────────────────────────────────┘
  staging · shop                                                                                             theme vault
   esc  back   d  summary   alt+h  history   v  values   M  manifest   D  diff   alt+r  rollback   X  uninstall

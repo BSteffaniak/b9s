@@ -10,10 +10,10 @@
 
 [output]
 edges                      = 5045
-"frame_0.01_painted_cells" = 1370
-"frame_0.1_painted_cells"  = 4100
-"frame_0.3_painted_cells"  = 2541
-"frame_1.0_painted_cells"  = 1963
+"frame_0.01_painted_cells" = 1371
+"frame_0.1_painted_cells"  = 4152
+"frame_0.3_painted_cells"  = 2526
+"frame_1.0_painted_cells"  = 1955
 nodes                      = 2992
 regions                    = 529
 route_points               = 10090

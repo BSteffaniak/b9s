@@ -1,122 +1,91 @@
-// Copied from bdag (packages/app/src/view/panes.rs); keep in sync until the shared shell is extracted.
-//! Painting panes: each pane's content in its rectangle, minimized panes as
-//! strips, and the window controls on title rows.
+//! Painting panes: each pane's content in the rectangle its layout gives it,
+//! then the layout's chrome over them (borders, titles, tabs, minimized
+//! strips, window controls, where a dragged pane would go).
 
-use b9s_theme::color;
+use std::cell::RefCell;
+
+use b9s_theme::{Theme, Tone, color};
+use bmux_tui::composition::Column;
 use bmux_tui::geometry::Rect;
 use bmux_tui::paint::PaintCx;
 use bmux_tui::style::{Modifier, Style};
-use bmux_tui_components::panel_window::{PanelShape, WindowControl};
+use bmux_tui_components::pane::PaneStyles;
+use bmux_tui_components::panel_layout::{
+    PanelChrome, PanelContent, PanelFeatures, PanelKeymap, PanelLayout, PanelLayoutComponent,
+};
 
 use super::{panel_bg, screens};
-use crate::panes::{PaneFrame, PaneId};
+use crate::panes::PaneId;
 use crate::state::App;
-use crate::ui;
-use crate::view::pointer;
 
-/// Lay out and paint every pane of the current screen in `body`.
+/// Lay out and paint every pane of the current screen in `body`: the
+/// layout's chrome, then each pane's content inside its border. While a pane
+/// is dragged the chrome goes on top instead, so where it would go shows
+/// (the chrome clears the panes' insides).
 pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
-    let frames = app.layout_panes(body);
-    if !frames
-        .iter()
-        .any(|f| f.id == PaneId::Namespaces && f.rect.width > 0)
-    {
+    app.sync_panes(body);
+    let frames = app.panes.frames();
+    if !frames.iter().any(|f| f.id == PaneId::Namespaces) {
         app.sidebar_rows = 0;
     }
-    for frame in &frames {
-        if frame.rect.width == 0 || frame.rect.height == 0 {
-            continue;
-        }
-        if frame.shape.minimized() {
-            strip(app, cx, *frame);
-            continue;
-        }
-        screens::pane(app, cx, *frame);
+    let dragging = app.panes.current().borrow().dragging().is_some();
+    if !dragging {
+        paint_chrome(app, cx, body);
     }
     for frame in &frames {
-        controls(app, cx, *frame);
+        if frame.rect.width > 2 && frame.rect.height > 2 && !frame.shape.minimized() {
+            screens::pane(app, cx, *frame);
+        }
     }
-    // Divider handles take the resize pointer.
-    let dividers = app.panes.dividers.clone();
-    for divider in dividers {
-        cx.push_hit(
-            bmux_tui::hit::HitRegion::new(format!("b9s.divider.{}", divider.index), divider.rect)
-                .role(bmux_tui::hit::HitRole::ResizeHandle),
-        );
+    if dragging {
+        paint_chrome(app, cx, body);
     }
 }
 
-/// A minimized pane: a strip with its restore control and its name down it.
-fn strip(app: &App, cx: &mut PaintCx<'_, '_>, frame: PaneFrame) {
-    let theme = app.theme;
-    let bg = panel_bg(&theme);
-    let rect = frame.rect;
-    let _ = ui::panel(cx, rect, &theme, None, false, bg);
-    let glyph = app.panes.controls(frame.id).glyph(WindowControl::Minimize);
-    let x = rect.x + rect.width / 2;
-    ui::put_str(cx, x, rect.y, 1, glyph, theme.accent().bg(bg));
-    let style = theme.muted().bg(bg).add_modifier(Modifier::BOLD);
-    for (i, c) in frame.id.name().chars().enumerate() {
-        let y = rect.y + 2 + u16::try_from(i).unwrap_or(u16::MAX);
-        if y + 1 >= rect.bottom() {
-            break;
-        }
-        ui::put_str(cx, x, y, 1, c.encode_utf8(&mut [0; 4]), style);
-    }
-    app.regions.borrow_mut().strips.push((frame.id, rect));
-    pointer::action(cx, rect);
+/// The layout's chrome.
+fn paint_chrome(app: &App, cx: &mut PaintCx<'_, '_>, body: Rect) {
+    cx.paint_component(&panes_component(app, app.panes.current()), body);
 }
 
-/// The window controls on a pane's title row (the focused pane, the pane
-/// under the pointer), plus the title row itself for double clicks.
-fn controls(app: &App, cx: &mut PaintCx<'_, '_>, frame: PaneFrame) {
-    let rect = frame.rect;
-    if rect.width < 24 || rect.height < 3 || frame.shape.minimized() {
-        return;
-    }
-    let title_row = Rect::new(rect.x + 1, rect.y, rect.width.saturating_sub(2), 1);
-    app.regions.borrow_mut().titles.push((frame.id, title_row));
-    let alone = app.panes.frames.iter().filter(|f| f.rect.width > 0).count() <= 1
-        && frame.shape != PanelShape::Maximized;
-    let focused = app.focused_pane() == Some(frame.id);
-    let hovered = app.panes.hover.filter(|(pane, _)| *pane == frame.id);
-    if alone || !(focused || hovered.is_some()) {
-        return;
-    }
-    let theme = app.theme;
-    let bg = panel_bg(&theme);
-    let controls = app.panes.controls(frame.id);
-    let list = controls.painted();
-    if list.is_empty() {
-        return;
-    }
-    let widths: Vec<u16> = list
-        .iter()
-        .map(|c| ui::width_of(controls.glyph(*c)))
-        .collect();
-    let cluster: u16 = widths.iter().sum::<u16>() + u16::try_from(list.len() - 1).unwrap_or(0);
-    // `┤ ▾ ⤢ × ├` one cell in from the corner.
-    let total = cluster + 4;
-    let start = rect.right().saturating_sub(total + 1);
+/// The component drawing (and driving) `layout`: titles from the app, the
+/// app's colors, and no keys of its own (the app's keymap runs pane
+/// commands). Pane contents are painted beneath it.
+pub fn panes_component<'a>(
+    app: &'a App,
+    layout: &'a RefCell<PanelLayout<PaneId>>,
+) -> PanelLayoutComponent<'a, PaneId> {
+    PanelLayoutComponent::new("b9s.panes", layout)
+        .contents(|pane| {
+            PanelContent::new(screens::title(app, *pane), Column::new()).tab(pane.name())
+        })
+        .features(PanelFeatures::all().keyboard(false))
+        .keymap(PanelKeymap::empty())
+        .chrome(chrome(&app.theme))
+}
+
+/// Pane chrome in the theme's colors, over the panel background.
+fn chrome(theme: &Theme) -> PanelChrome {
+    let bg = panel_bg(theme);
     let border = Style::new().fg(color(theme.border)).bg(bg);
-    ui::fill(cx, Rect::new(start, rect.y, total, 1), Style::new().bg(bg));
-    ui::put_str(cx, start, rect.y, 2, "┤ ", border);
-    ui::put_str(cx, start + 2 + cluster, rect.y, 2, " ├", border);
-    let mut x = start + 2;
-    for (control, w) in list.iter().zip(widths) {
-        let hover = hovered.and_then(|(_, c)| c) == Some(*control);
-        let style = match (control, hover) {
-            (WindowControl::Close, true) => theme.tone_text(b9s_theme::Tone::Error).bg(bg),
-            (_, true) => theme.accent().bg(bg).add_modifier(Modifier::BOLD),
-            _ => theme.muted().bg(bg),
-        };
-        ui::put_str(cx, x, rect.y, w, controls.glyph(*control), style);
-        let r = Rect::new(x, rect.y, w, 1);
-        app.regions
-            .borrow_mut()
-            .window_controls
-            .push((frame.id, *control, r));
-        pointer::action(cx, r);
-        x += w + 1;
+    let focused = Style::new().fg(color(theme.accent)).bg(bg);
+    PanelChrome {
+        pane: PaneStyles {
+            background: Some(Style::new().bg(bg).fg(color(theme.text))),
+            border,
+            focused_border: focused,
+            title: theme.muted().bg(bg).add_modifier(Modifier::BOLD),
+            focused_title: theme.title().bg(bg),
+        },
+        control: theme.muted().bg(bg),
+        control_hover: theme.accent().bg(bg).add_modifier(Modifier::BOLD),
+        close_hover: theme.tone_text(Tone::Error).bg(bg),
+        tab: theme.muted().bg(bg),
+        active_tab: theme.title().bg(bg),
+        divider: border,
+        divider_hover: focused,
+        divider_active: focused.add_modifier(Modifier::BOLD),
+        drop: Style::new().bg(color(theme.selection)),
+        minimized_name: theme.muted().bg(bg).add_modifier(Modifier::BOLD),
+        ..PanelChrome::default()
     }
 }

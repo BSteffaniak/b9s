@@ -25,6 +25,7 @@ use bmux_tui::geometry::Rect;
 use bmux_tui::paint::PaintCx;
 use bmux_tui::style::{Color, Modifier, Style};
 
+pub use panes::panes_component;
 pub use screens::ago;
 
 use crate::state::{App, Focus};

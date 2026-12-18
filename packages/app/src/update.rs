@@ -229,6 +229,12 @@ impl App {
     /// Handle a terminal event. Returns `None` to quit.
     pub fn on_event(&mut self, event: &Event) -> Option<Update<Msg>> {
         match event {
+            // Escape drops a pane being dragged where it was.
+            Event::Key(key)
+                if key.key == bmux_keyboard::KeyCode::Escape && self.panes.cancel_drag() =>
+            {
+                Some(Update::redraw())
+            }
             Event::Key(key) => self.on_key(*key),
             Event::Paste(text) => Some(self.on_paste(text)),
             // A right click opens a context menu (again, at a new spot).
@@ -399,7 +405,7 @@ impl App {
     pub(crate) fn cycle_focus(&mut self, forward: bool) -> Update<Msg> {
         let order: Vec<Focus> = self
             .panes
-            .frames
+            .frames()
             .iter()
             .filter(|f| f.rect.width > 0 && !f.shape.minimized())
             .map(|f| f.id.focus())

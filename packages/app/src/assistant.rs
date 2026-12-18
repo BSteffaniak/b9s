@@ -452,9 +452,7 @@ impl App {
                     _ => DetailTab::Describe,
                 };
                 self.resources.detail.tab = tab;
-                self.panes
-                    .closed
-                    .remove(&crate::panes::PaneId::ResourceDetail);
+                self.open_pane(crate::panes::PaneId::ResourceDetail);
                 update.merge(self.sync_detail()).merge(Update::redraw())
             }
             Target::Graph { selection } => {

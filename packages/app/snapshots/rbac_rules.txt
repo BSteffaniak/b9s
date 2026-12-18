@@ -1,36 +1,36 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ ▦ Namespaces · 4 ──────╮╭ ◇ rbac · shop · 3 · N ago  ───────────────┤ ▾ ⤢ ├╮╭ ≡ cluster-admin ───────────────────────╮
-│   all namespaces       ││ NAME           KIND  API GROUPS  RESOURCES       ││ d Describe  Y YAML  E Events           │
-│   default              ││ cluster-admin  Clu…  *           *               ││                                        │
-│   kube-system          ││ view           Clu…  core        pods, services  ││ ⠋ Loading…                             │
-│   payments             ││ web-deployer   Role  apps        deployments, …  ││                                        │
-│ ● shop                 ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+┌ ▦ Namespaces · 4 ──────┐┌ ◇ rbac · shop · 3 · N ago  ─────────────┤ ▾ ⤢ ├─┐┌ ≡ cluster-admin ────────────────────────┐
+│   all namespaces       ││ NAME           KIND  API GROUPS  RESOURCES      ││ d Describe  Y YAML  E Events            │
+│   default              ││ cluster-admin  Clu…  *           *              ││                                         │
+│   kube-system          ││ view           Clu…  core        pods, servic…  ││ ⠋ Loading…                              │
+│   payments             ││ web-deployer   Role  apps        deployments,…  ││                                         │
+│ ● shop                 ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+└────────────────────────┘└─────────────────────────────────────────────────┘└─────────────────────────────────────────┘
  staging · shop                                                                                             theme vault
   /  filter   :  kind   d  describe   Y  yaml   E  events   o  sort   N  namespace   C  context   ?  help

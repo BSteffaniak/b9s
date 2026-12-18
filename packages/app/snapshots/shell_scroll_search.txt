@@ -1,36 +1,36 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 4 · N ago  ──────────────────────╮╭ ≡ web-7d9f-abcde · shell web ·┤ ▾ ⤢ × ├╮
-│   all namespaces       ││ NAME               READY  STATUS                 ││  Describe  YAML  Events  Logs  Shell   │
-│   default              ││ api-5c4b-xyz12     0/1    Pending                ││                                        │
-│   kube-system          ││ web-7d9f-abcde     1/1    Running                ││ GET /api/cart/68 200 0ms               │
-│   payments             ││ web-7d9f-fghij     0/1    CrashLoopBackOff       ││ GET /api/cart/69 200 1ms               │
-│ ● shop                 ││ worker-6b8c-klmno  0/1    Completed              ││ GET /api/cart/70 200 2ms               │
-│                        ││                                                  ││ GET /api/cart/71 200 3ms               │
-│                        ││                                                  ││ GET /api/cart/72 200 4ms               │
-│                        ││                                                  ││ GET /api/cart/73 200 5ms               │
-│                        ││                                                  ││ GET /api/cart/74 200 6ms               │
-│                        ││                                                  ││ GET /api/cart/75 200 7ms               │
-│                        ││                                                  ││ GET /api/cart/76 200 8ms               │
-│                        ││                                                  ││ GET /api/cart/77 200 9ms               │
-│                        ││                                                  ││ GET /api/cart/78 200 10ms              │
-│                        ││                                                  ││ GET /api/cart/79 200 11ms              │
-│                        ││                                                  ││ GET /api/cart/80 200 12ms              │
-│                        ││                                                  ││ GET /api/checkout 500 timeout          │
-│                        ││                                                  ││ GET /health 200 1ms                    │
-│                        ││                                                  ││ GET /health 200 2ms                    │
-│                        ││                                                  ││ GET /health 200 3ms                    │
-│                        ││                                                  ││ GET /health 200 4ms                    │
-│                        ││                                                  ││ GET /health 200 5ms                    │
-│                        ││                                                  ││ GET /health 200 6ms                    │
-│                        ││                                                  ││ GET /health 200 7ms                    │
-│                        ││                                                  ││ GET /health 200 8ms                    │
-│                        ││                                                  ││ GET /health 200 9ms                    │
-│                        ││                                                  ││ GET /health 200 10ms                   │
-│                        ││                                                  ││ GET /health 200 11ms                   │
-│                        ││                                                  ││ GET /health 200 12ms                   │
-│                        ││                                                  ││  scrollback · match 1 of 1 for “chec…  │
-╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+┌ ▦ Namespaces · 4 ──────┐┌ ◇ pods · shop · 4 · N ago  ─────────────────────┐┌ ≡ web-7d9f-abcde · shell we…──┤ ▾ ⤢ × ├─┐
+│   all namespaces       ││ NAME               READY  STATUS                ││  Describe  YAML  Events  Logs  Shell    │
+│   default              ││ api-5c4b-xyz12     0/1    Pending               ││                                         │
+│   kube-system          ││ web-7d9f-abcde     1/1    Running               ││ GET /api/cart/68 200 0ms                │
+│   payments             ││ web-7d9f-fghij     0/1    CrashLoopBackOff      ││ GET /api/cart/69 200 1ms                │
+│ ● shop                 ││ worker-6b8c-klmno  0/1    Completed             ││ GET /api/cart/70 200 2ms                │
+│                        ││                                                 ││ GET /api/cart/71 200 3ms                │
+│                        ││                                                 ││ GET /api/cart/72 200 4ms                │
+│                        ││                                                 ││ GET /api/cart/73 200 5ms                │
+│                        ││                                                 ││ GET /api/cart/74 200 6ms                │
+│                        ││                                                 ││ GET /api/cart/75 200 7ms                │
+│                        ││                                                 ││ GET /api/cart/76 200 8ms                │
+│                        ││                                                 ││ GET /api/cart/77 200 9ms                │
+│                        ││                                                 ││ GET /api/cart/78 200 10ms               │
+│                        ││                                                 ││ GET /api/cart/79 200 11ms               │
+│                        ││                                                 ││ GET /api/cart/80 200 12ms               │
+│                        ││                                                 ││ GET /api/checkout 500 timeout           │
+│                        ││                                                 ││ GET /health 200 1ms                     │
+│                        ││                                                 ││ GET /health 200 2ms                     │
+│                        ││                                                 ││ GET /health 200 3ms                     │
+│                        ││                                                 ││ GET /health 200 4ms                     │
+│                        ││                                                 ││ GET /health 200 5ms                     │
+│                        ││                                                 ││ GET /health 200 6ms                     │
+│                        ││                                                 ││ GET /health 200 7ms                     │
+│                        ││                                                 ││ GET /health 200 8ms                     │
+│                        ││                                                 ││ GET /health 200 9ms                     │
+│                        ││                                                 ││ GET /health 200 10ms                    │
+│                        ││                                                 ││ GET /health 200 11ms                    │
+│                        ││                                                 ││ GET /health 200 12ms                    │
+│                        ││                                                 ││  scrollback · match 1 of 1 for “check…  │
+└────────────────────────┘└─────────────────────────────────────────────────┘└─────────────────────────────────────────┘
  staging · shop                                                                                             theme vault
   q  back   ^U  page up   /  search   n  next   N  previous   y  copy   ?  help

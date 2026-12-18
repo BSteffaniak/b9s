@@ -1,7 +1,7 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ ◇ pods · shop · 4 · N ago  ───────────────────────────────────────────────────────────────────────────────────┤ ▾ ⤡ ├╮
+┌ ◇ pods · shop · 4 · N ago  ──────────────────────────────────────────────────────────────────────────────────┤ ▾ ⤡ ├─┐
 │ NAME               READY    IMAGE                                    TEAM    RESTARTS  AGE                           │
 │ api-5c4b-xyz12     0/1      example.com/app:0,example.com/proxy:2    cart           0  2m                            │
 │ web-7d9f-abcde     1/1      example.com/app:1,example.com/proxy:2    shop           0  3d                            │
@@ -31,6 +31,6 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
  staging · shop                                                                                             theme vault
   /  filter   :  kind   d  describe   Y  yaml   l  logs   s  shell   f  forward   N  namespace   C  context   ?  help

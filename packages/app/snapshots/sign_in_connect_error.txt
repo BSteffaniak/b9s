@@ -1,36 +1,36 @@
  ◆ b9s   staging  ns shop   ⚠ sign in                                                      ● unreachable   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ Namespaces ────────────╮╭ ◇ pods · shop ────────────────────────────┤ ▾ ⤢ ├╮╭ ≡ Detail ──────────────────────────────╮
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                        ✗                         ││                                        │
-│                        ││               Can't reach staging                ││                                        │
-│                        ││                                                  ││                                        │
-│           ·            ││   exec plugin `aws` failed (exit status: 255):   ││                   ·                    │
-│     Not connected      ││   Error when retrieving token from sso: Token    ││             Not connected              │
-│                        ││     has expired and refresh failed (the AWS      ││                                        │
-│     See the error      ││               sign-in has expired)               ││          See the error beside          │
-│         beside         ││   Sign in again with `aws sso login --profile    ││                                        │
-│                        ││    shop-dev`, then retry (an expired AWS SSO     ││                                        │
-│                        ││                     session)                     ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││   W  sign in   r  retry                          ││                                        │
-╰────────────────────────╯╰────────────────────────────── • Not signed in: ⚠ sign in in the header signs in later (W) ─╯
+┌ Namespaces ────────────┐┌ ◇ pods · shop ──────────────────────────┤ ▾ ⤢ ├─┐┌ ≡ Detail ───────────────────────────────┐
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                        ✗                        ││                                         │
+│                        ││               Can't reach staging               ││                                         │
+│                        ││                                                 ││                                         │
+│           ·            ││     exec plugin `aws` failed (exit status:      ││                    ·                    │
+│     Not connected      ││   255): Error when retrieving token from sso:   ││              Not connected              │
+│                        ││    Token has expired and refresh failed (the    ││                                         │
+│     See the error      ││            AWS sign-in has expired)             ││          See the error beside           │
+│         beside         ││   Sign in again with `aws sso login --profile   ││                                         │
+│                        ││    shop-dev`, then retry (an expired AWS SSO    ││                                         │
+│                        ││                    session)                     ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││   W  sign in   r  retry                         ││                                         │
+└────────────────────────┘└────────────────────────────── • Not signed in: ⚠ sign in in the header signs in later (W) ─┘
  staging · shop                                                                                             theme vault
   /  filter   :  kind   d  describe   Y  yaml   E  events   o  sort   N  namespace   C  context   ?  help

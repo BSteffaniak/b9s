@@ -1,15 +1,15 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 1 of 4 · N ago  ──────────┤ ▾ ⤢ ├╮╭ ≡ web-7d9f-fghij ──────────────────────╮
-│   all namespaces       ││ NAME            READY  STATUS        RESTARTS    ││  Describe  YAML  Events  Logs  Shell   │
-│   default              ││ web-7d9f-fghij  0/1    CrashLoopBa…  7 (N ago )  ││                                        │
-│   kube-system          ││                                                  ││ ⠋ Loading…                             │
-│   payments             ││                                                  ││                                        │
-│ ● shop                 ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
+┌ ▦ Namespaces · 4 ──────┐┌ ◇ pods · shop · 1 of 4 · N ago  ────────┤ ▾ ⤢ ├─┐┌ ≡ web-7d9f-fghij ───────────────────────┐
+│   all namespaces       ││ NAME            READY  STATUS        RESTARTS   ││  Describe  YAML  Events  Logs  Shell    │
+│   default              ││ web-7d9f-fghij  0/1    CrashLoopBa…  7 (2m ag…  ││                                         │
+│   kube-system          ││                                                 ││ ⠋ Loading…                              │
+│   payments             ││                                                 ││                                         │
+│ ● shop                 ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
 │           ╭  Saved resources filters  ───────────────────────────────────────────────────────────────────╮           │
 │           │    ★ crashing  pods that keep restarting                                 ✎ view   declared   │▐          │
 │           │      status:crashloop                                                                        │▐          │
@@ -21,16 +21,16 @@
 │           │   enter  apply   e  edit   n  new   d  delete   esc  close                                   │▐          │
 │           ╰──────────────────────────────────────────────────────────────────────────────────────────────╯▐          │
 │            ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀          │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                         ✓ Saved ★ web  │
-╰────────────────────────╯╰──────────────────────────────────────────────────╯╰───────────── ✓ Saved ★ restarting web ─╯
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                          ✓ Saved ★ web  │
+└────────────────────────┘└─────────────────────────────────────────────────┘└────────────── ✓ Saved ★ restarting web ─┘
  /  @web restarts:>0   ★ restarting web                                                                     theme vault
 

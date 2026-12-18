@@ -1,15 +1,15 @@
  ◆ b9s   staging  ns argocd                                                                    ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ ▦ Namespaces · 4 ──────╮╭ ◇ applications · argocd · 3 · N ago  ────────────╮╭ ≡ web ────────────────────────┤ ▾ ⤢ × ├╮
-│   all namespaces       ││ NAME    SYNC  HEALTH  REVISION  LAST SYNC  AGE   ││  Summary  Resources  History           │
-│   default              ││ api     Syn…  Healt…  api 1.4…  30m        30d   ││                                        │
-│   kube-system          ││ cart    Out…  Degra…  4f2a9c1   30m        30d   ││   KIND                   NAMESPACE/NAM │
-│   payments             ││ web     Out…  Healt…  4f2a9c1   30m        30d   ││   Deployment             shop/web    … │
-│   shop                 ││                                                  ││   Service                shop/web    … │
-│                        ││                                                  ││   ConfigMap              shop/web-fla… │
-│                        ││                                                  ││ ✓ ConfigMap              shop/web-old… │
-│           ╭  Sync application/web  ──────────────────────────────────────────────────────────────────────╮p/web-mig… │
+┌ ▦ Namespaces · 4 ──────┐┌ ◇ applications · argocd · 3 · N ago  ───────────┐┌ ≡ web ────────────────────────┤ ▾ ⤢ × ├─┐
+│   all namespaces       ││ NAME    SYNC  HEALTH  REVISION  AGE             ││  Summary  Resources  History  Describe  │
+│   default              ││ api     Syn…  Healt…  api 1.4…  30d             ││                                         │
+│   kube-system          ││ cart    Out…  Degra…  4f2a9c1   30d             ││   KIND                   NAMESPACE/NAME │
+│   payments             ││ web     Out…  Healt…  4f2a9c1   30d             ││   Deployment             shop/web     … │
+│   shop                 ││                                                 ││   Service                shop/web     … │
+│                        ││                                                 ││   ConfigMap              shop/web-flag… │
+│                        ││                                                 ││ ✓ ConfigMap              shop/web-old … │
+│           ╭  Sync application/web  ──────────────────────────────────────────────────────────────────────╮/web-migr… │
 │           │ context: staging                                                                             │▐          │
 │           │ prune: off · dry run: off · apply only: off · force: off                                     │▐          │
 │           │ revision: the target revision · 1 selected resource                                          │▐          │
@@ -23,14 +23,14 @@
 │           │  y  confirm   n  cancel   alt+r  prune   alt+d  dry run   alt+a  apply only                  │▐          │
 │           ╰──────────────────────────────────────────────────────────────────────────────────────────────╯▐          │
 │            ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀          │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+└────────────────────────┘└─────────────────────────────────────────────────┘└─────────────────────────────────────────┘
  staging · argocd                                                                                           theme vault
 

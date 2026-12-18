@@ -5,7 +5,6 @@
 use b9s_theme::Tone;
 use bmux_tui::geometry::Rect;
 use bmux_tui::paint::PaintCx;
-use bmux_tui::style::Modifier;
 use bmux_tui::text::{Line, Span};
 use bmux_tui_components::empty_state::{EmptyStateComponent, EmptyStatePolicy, EmptyStateStyles};
 
@@ -32,7 +31,15 @@ pub const fn feed_note(status: Option<&FeedStatus>) -> Option<&'static str> {
 }
 
 /// The pane's title.
-fn title(app: &App, pane: PaneId) -> String {
+pub fn title(app: &App, pane: PaneId) -> Line {
+    if pane == PaneId::Assistant {
+        return super::assistant::title(app);
+    }
+    Line::from(format!(" {} ", title_text(app, pane)))
+}
+
+/// The pane's title as text.
+fn title_text(app: &App, pane: PaneId) -> String {
     match pane {
         PaneId::Resources if app.graph_active() => super::graph::title(app),
         PaneId::Resources => {
@@ -90,7 +97,6 @@ fn title(app: &App, pane: PaneId) -> String {
         PaneId::PortForwards => super::forwards::title(app),
         PaneId::Cluster => super::overview::cluster_title(app),
         PaneId::Problems => super::overview::problems_title(app),
-        PaneId::Assistant => "✦ Assistant".to_owned(),
         other => other.name().to_owned(),
     }
 }
@@ -125,25 +131,16 @@ fn detail_title(app: &App) -> String {
     parts.join(" · ")
 }
 
-/// Paint one pane.
+/// Paint one pane's content inside its border (the layout draws the
+/// border and the title).
 pub fn pane(app: &mut App, cx: &mut PaintCx<'_, '_>, frame: PaneFrame) {
+    let rect = frame.rect;
+    // Inside the border, a cell in from each side.
+    let inner = ui::inset(rect, 2, 1);
     if frame.id == PaneId::Assistant {
-        return super::assistant::render(app, cx, frame.rect);
+        return super::assistant::render(app, cx, rect, inner);
     }
-    let theme = app.theme;
-    let bg = panel_bg(&theme);
     let focused = app.focused_pane() == Some(frame.id);
-    let title_style = if focused {
-        theme.title().bg(bg)
-    } else {
-        theme.muted().bg(bg).add_modifier(Modifier::BOLD)
-    };
-    let text = ui::ellipsize(
-        &title(app, frame.id),
-        usize::from(frame.rect.width.saturating_sub(6)),
-    );
-    let title = Line::from_spans(vec![Span::styled(text, title_style)]);
-    let inner = ui::panel(cx, frame.rect, &theme, Some(&title), focused, bg);
     pane_region(app, frame.id.focus(), frame.rect);
     let rows = usize::from(inner.height);
     match frame.id {

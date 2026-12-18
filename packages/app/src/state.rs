@@ -612,16 +612,6 @@ pub struct Regions {
     pub lists: Vec<ListRegion>,
     /// The open modal's frame (a press outside closes it).
     pub modal: Option<Rect>,
-    /// Window controls on title rows.
-    pub window_controls: Vec<(
-        crate::panes::PaneId,
-        bmux_tui_components::panel_window::WindowControl,
-        Rect,
-    )>,
-    /// Pane title rows (double-click maximizes).
-    pub titles: Vec<(crate::panes::PaneId, Rect)>,
-    /// Minimized panes (a click restores).
-    pub strips: Vec<(crate::panes::PaneId, Rect)>,
     /// The text box with the keyboard (a click moves its cursor).
     pub field: Option<FieldRegion>,
     /// Table column headers (a click sorts by the column).

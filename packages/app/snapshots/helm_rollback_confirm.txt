@@ -1,8 +1,8 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━╭  Roll back shop/web to revision 1  ──────────────────────────────────────────────────────────╮────────────
-╭ ▦ Namespac│ context: staging                                                                             │▐──────────╮
-│   all name│ The server's dry run:                                                                        │▐nifest    │
+┌ ▦ Namespac│ context: staging                                                                             │▐──────────┐
+│   all name│ The server's dry run:                                                                        │▐ifest     │
 │   default │ revision 2 (deployed) → 3: a copy of revision 1 (web-1.1.0)                                  │▐          │
 │   kube-sys│ applied server-side as b9s, taking fields other managers hold (as Helm's update does)        │▐          │
 │   payments│ hooks are not run (as helm rollback --no-hooks)                                              │▐          │
@@ -11,10 +11,10 @@
 │           │      name: web                                                                               │▐          │
 │           │      namespace: shop                                                                         │▐          │
 │           │   +  annotations:                                                                            │▐          │
-│           │   +    meta.helm.sh/release-name: web                                                        │▐:00:00Z … │
-│           │   +    meta.helm.sh/release-namespace: shop                                                  │▐00:00Z (… │
+│           │   +    meta.helm.sh/release-name: web                                                        │▐00:00Z (… │
+│           │   +    meta.helm.sh/release-namespace: shop                                                  │▐0:00Z (9… │
 │           │      labels:                                                                                 │▐          │
-│           │        app: web                                                                              │▐kept)     │
+│           │        app: web                                                                              │▐ept)      │
 │           │   +    app.kubernetes.io/managed-by: Helm                                                    │▐          │
 │           │        tier: front                                                                           │▐          │
 │           │    spec:                                                                                     │▐          │
@@ -31,6 +31,6 @@
 │           │                                                                                              │▐          │
 │           │  y  confirm   n  cancel                                                                      │▐          │
 │           ╰──────────────────────────────────────────────────────────────────────────────────────────────╯▐          │
-╰────────────▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀──────────╯
+└────────────▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀──────────┘
  staging · shop                                                                                             theme vault
 

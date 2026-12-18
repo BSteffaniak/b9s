@@ -1,7 +1,7 @@
  ◆ b9s   staging  ns shop                                                                    ⠋ ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━╭  Who can list pods -n shop  ─────────────────────────────────────────────────────────────────────────────────╮────
-╭ ▦ │ Who can list pods -n shop: in shop (its RoleBindings and every ClusterRoleBinding)                           │───╮
+┌ ▦ │ Who can list pods -n shop: in shop (its RoleBindings and every ClusterRoleBinding)                           │───┐
 │   │                                                                                                              │   │
 │   │ SUBJECT                  BINDING                    ROLE                       RULE                          │   │
 │   │ Group ops                ClusterRoleBinding/admins  ClusterRole/cluster-admin  * *: *                        │   │
@@ -31,6 +31,6 @@
 │   │                                                                                                              │   │
 │   │   j  scroll   y  copy   q  close                                                                       10/10 │   │
 │   ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────╯   │
-╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+└────────────────────────┘└─────────────────────────────────────────────────┘└─────────────────────────────────────────┘
  staging · shop                                                                                             theme vault
 

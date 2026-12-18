@@ -31,12 +31,11 @@ impl Action {
         let graph = app.graph_active();
         let laid_out = graph && app.resources.graph.layout.is_some();
         let on_node = laid_out && app.graph_selected().is_some();
-        let panes = app.panes.frames.iter().filter(|f| f.rect.width > 0).count() > 1
-            || app
-                .panes
-                .frames
+        let frames = app.panes.frames();
+        let panes = frames.len() > 1
+            || frames
                 .iter()
-                .any(|f| f.shape != bmux_tui_components::panel_window::PanelShape::Normal);
+                .any(|f| f.shape != bmux_tui_components::panel_chrome::PanelShape::Normal);
         match self {
             Self::Help
             | Self::Appearance
@@ -157,14 +156,28 @@ impl Action {
             | Self::PaneMinimize
             | Self::PaneWider
             | Self::PaneNarrower
+            | Self::PaneTaller
+            | Self::PaneShorter
             | Self::PaneLeft
-            | Self::PaneRight => panes,
+            | Self::PaneRight
+            | Self::PaneUp
+            | Self::PaneDown => panes,
+            Self::PaneNextTab => app
+                .focused_pane()
+                .and_then(|pane| {
+                    app.panes
+                        .current()
+                        .borrow()
+                        .arrangement()?
+                        .panel(&pane)
+                        .cloned()
+                })
+                .is_some_and(|placed| placed.tabs.len() > 1),
             Self::PaneClose => app
                 .focused_pane()
                 .is_some_and(crate::panes::PaneId::closable),
 
-            // Every arrangement is side by side, so taller and shorter never
-            // apply; movement, menus and editing are not palette commands.
+            // Movement, menus and editing are not palette commands.
             _ => false,
         }
     }

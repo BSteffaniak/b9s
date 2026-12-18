@@ -1632,9 +1632,7 @@ impl App {
         if self.tab != Screen::Resources {
             return Update::none();
         }
-        if self.panes.closed.remove(&PaneId::ResourceDetail) {
-            self.panes.save();
-        }
+        self.open_pane(PaneId::ResourceDetail);
         let changed = self.resources.detail.tab != tab;
         let mut update = if changed && self.resources.detail.tab == DetailTab::Logs {
             self.close_logs_in(crate::logs::LogsSlot::Tab)

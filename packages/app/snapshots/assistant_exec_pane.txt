@@ -1,36 +1,36 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ ▦ Namespaces · 4 ──────╮╭ ◇ deployments · shop ·… ──╮╭ ≡ api ───────────────────╮╭ ✦ assistant · shop/web-1 ┤ ▾ ⤢ × ├╮
-│   all namespaces       ││ NAME    READY    AGE      ││  Describe  YAML  Events  ││ search shop.svc.cluster.local svc │
-│   default              ││ api     1/1      3d       ││                          ││ .cluster.local cluster.local      │
-│   kube-system          ││ web     1/1      3d       ││ ⠙ Loading…               ││ nameserver 10.96.0.10             │
-│   payments             ││                           ││                          ││ options ndots:5                   │
-│ ● shop                 ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││  exited (code 0) — esc to close   │
-╰────────────────────────╯╰───────────────────────────╯╰─────────── • Running shop/web-1 (app): cat /etc/resolv.conf… ─╯
+┌ ▦ Namespaces · 4 ──────┐┌ ◇ deployments · shop · 2 ·…─┐┌ ≡ api ───────────────────┐┌ ✦ assistant · shop/…──┤ ▾ ⤢ × ├─┐
+│   all namespaces       ││ NAME    READY    AGE        ││  Describe  YAML  Events  ││ search shop.svc.cluster.local s │
+│   default              ││ api     1/1      3d         ││                          ││ vc.cluster.local cluster.local  │
+│   kube-system          ││ web     1/1      3d         ││ ⠙ Loading…               ││ nameserver 10.96.0.10           │
+│   payments             ││                             ││                          ││ options ndots:5                 │
+│ ● shop                 ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││  exited (code 0)                │
+└────────────────────────┘└─────────────────────────────┘└───────── • Running shop/web-1 (app): cat /etc/resolv.conf… ─┘
  staging · shop                                                                                             theme vault
   esc  close   shift+pageup  scrollback   alt+o  maximize   tab  focus   ?  help

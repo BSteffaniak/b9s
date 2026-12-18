@@ -1,14 +1,14 @@
  ◆ b9s   staging  ns shop   ⚠ sign in                                                      ● unreachable   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ Namespaces ────────────╮╭ ◇ pods · shop ────────────────────────────┤ ▾ ⤢ ├╮╭ ≡ Detail ──────────────────────────────╮
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
+┌ Namespaces ────────────┐┌ ◇ pods · shop ──────────────────────────┤ ▾ ⤢ ├─┐┌ ≡ Detail ───────────────────────────────┐
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
 │                 ╭  Sign in again?  ────────────────────────────────────────────────────────────────╮                 │
 │                 │ The AWS SSO session for `shop-dev` has expired (staging).                        │▐                │
 │                 │ exec plugin `aws` failed (exit status: 255): Error when retrieving token from    │▐                │
@@ -17,20 +17,20 @@
 │           ·     │ Signing in runs `aws sso login --profile shop-dev` in a terminal pane (it may    │▐                │
 │     Not connecte│ open your browser and show a code), then reconnects.                             │▐ed              │
 │                 │ Set when = "auto" under [context.staging.sign_in] (or [sign_in]) to sign in      │▐                │
-│     See the erro│ without asking.                                                                  │▐beside          │
+│     See the erro│ without asking.                                                                  │▐eside           │
 │         beside  │                                                                                  │▐                │
 │                 │  y  sign in   n  not now   alt+a  always for this context                        │▐                │
 │                 ╰──────────────────────────────────────────────────────────────────────────────────╯▐                │
 │                  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀                │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││   W  sign in   r  retry                          ││                                        │
-╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││   W  sign in   r  retry                         ││                                         │
+└────────────────────────┘└─────────────────────────────────────────────────┘└─────────────────────────────────────────┘
  staging · shop                                                                                             theme vault
 

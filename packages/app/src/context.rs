@@ -106,14 +106,7 @@ impl App {
     /// Focus what is at `(x, y)` as a left click would, without opening it.
     fn select_at(&mut self, x: u16, y: u16) -> (Place, Update<Msg>) {
         let regions = self.regions.borrow().clone();
-        let title = regions
-            .window_controls
-            .iter()
-            .map(|(pane, _, r)| (*pane, *r))
-            .chain(regions.titles.iter().copied())
-            .chain(regions.strips.iter().copied())
-            .find(|(_, r)| contains(*r, x, y));
-        if let Some((pane, _)) = title {
+        if let Some(pane) = self.panes.title_at(x, y) {
             self.focus = pane.focus();
             return (Place::PaneTitle, Update::none());
         }

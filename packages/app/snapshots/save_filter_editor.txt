@@ -1,13 +1,13 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 1 of 4 · N ago  ──────────┤ ▾ ⤢ ├╮╭ ≡ web-7d9f-abcde ──────────────────────╮
-│   all namespaces       ││ NAME            READY  STATUS    RESTARTS  AGE   ││  Describe  YAML  Events  Logs  Shell   │
-│   default              ││ web-7d9f-abcde  1/1    Running   0         3d    ││                                        │
-│   kube-system          ││                                                  ││ ⠋ Loading…                             │
-│   payments             ││                                                  ││                                        │
-│ ● shop                 ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
+┌ ▦ Namespaces · 4 ──────┐┌ ◇ pods · shop · 1 of 4 · N ago  ────────┤ ▾ ⤢ ├─┐┌ ≡ web-7d9f-abcde ───────────────────────┐
+│   all namespaces       ││ NAME            READY  STATUS    RESTARTS       ││  Describe  YAML  Events  Logs  Shell    │
+│   default              ││ web-7d9f-abcde  1/1    Running   0              ││                                         │
+│   kube-system          ││                                                 ││ ⠋ Loading…                              │
+│   payments             ││                                                 ││                                         │
+│ ● shop                 ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
 │           ╭  New saved resources filter  ────────────────────────────────────────────────────────────────╮           │
 │           │  label        healthy web                                                                    │▐          │
 │           │                                                                                              │▐          │
@@ -23,14 +23,14 @@
 │           │   enter  save   tab  next field   esc  leave field                                           │▐          │
 │           ╰──────────────────────────────────────────────────────────────────────────────────────────────╯▐          │
 │            ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀          │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+└────────────────────────┘└─────────────────────────────────────────────────┘└─────────────────────────────────────────┘
  /  name:web-* !status:crashloop   ☆ save                                                                   theme vault
 

@@ -524,11 +524,7 @@ fn leaving_the_logs_tab_stops_its_stream() {
     press(&mut app, &ctrl('w'));
     press(&mut app, &ch('c'));
     assert!(app.logs.is_none());
-    assert!(
-        app.panes
-            .closed
-            .contains(&crate::panes::PaneId::ResourceDetail)
-    );
+    assert!(!app.pane_open(crate::panes::PaneId::ResourceDetail));
     let _ = app.on_message(Msg::LogsFollow);
     assert!(app.logs.is_none(), "a closed detail does not stream");
 }
@@ -658,14 +654,14 @@ fn popped_out_logs_stay_on_their_object() {
     let text = screen(&mut app, W, H);
     assert!(
         app.panes
-            .frames
+            .frames()
             .iter()
             .any(|f| f.id == crate::panes::PaneId::Logs),
         "{text}"
     );
     assert!(
         app.panes
-            .frames
+            .frames()
             .iter()
             .any(|f| f.id == crate::panes::PaneId::ResourceDetail),
         "beside the detail\n{text}"
@@ -701,7 +697,7 @@ fn popped_out_logs_stay_on_their_object() {
     let _ = screen(&mut app, W, H);
     assert!(
         !app.panes
-            .frames
+            .frames()
             .iter()
             .any(|f| f.id == crate::panes::PaneId::Logs)
     );
@@ -1015,7 +1011,7 @@ fn a_session_pops_out_and_back_in() {
     let _ = screen(&mut app, W, H);
     assert!(
         app.panes
-            .frames
+            .frames()
             .iter()
             .any(|f| f.id == crate::panes::PaneId::Shell)
     );

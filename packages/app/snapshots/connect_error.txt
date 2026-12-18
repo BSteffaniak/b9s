@@ -1,36 +1,36 @@
  ◆ b9s   staging  ns shop                                                                  ● unreachable   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ Namespaces ────────────╮╭ ◇ pods · shop ────────────────────────────┤ ▾ ⤢ ├╮╭ ≡ Detail ──────────────────────────────╮
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                        ✗                         ││                                        │
-│                        ││               Can't reach staging                ││                                        │
-│           ·            ││                                                  ││                   ·                    │
-│     Not connected      ││     exec plugin `example-login` failed (exit     ││             Not connected              │
-│                        ││       status: 1): the session has expired        ││                                        │
-│     See the error      ││    Signing in failed: sign in again with your    ││          See the error beside          │
-│         beside         ││   provider's tools (an expired SSO session is    ││                                        │
-│                        ││           the usual cause), then retry           ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││   r  retry                                       ││                                        │
-╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+┌ Namespaces ────────────┐┌ ◇ pods · shop ──────────────────────────┤ ▾ ⤢ ├─┐┌ ≡ Detail ───────────────────────────────┐
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                        ✗                        ││                                         │
+│                        ││               Can't reach staging               ││                                         │
+│           ·            ││                                                 ││                    ·                    │
+│     Not connected      ││    exec plugin `example-login` failed (exit     ││              Not connected              │
+│                        ││       status: 1): the session has expired       ││                                         │
+│     See the error      ││   Signing in failed: sign in again with your    ││          See the error beside           │
+│         beside         ││   provider's tools (an expired SSO session is   ││                                         │
+│                        ││          the usual cause), then retry           ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││   r  retry                                      ││                                         │
+└────────────────────────┘└─────────────────────────────────────────────────┘└─────────────────────────────────────────┘
  staging · shop                                                                                             theme vault
   /  filter   :  kind   d  describe   Y  yaml   E  events   o  sort   N  namespace   C  context   ?  help

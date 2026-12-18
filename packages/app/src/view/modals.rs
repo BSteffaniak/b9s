@@ -29,7 +29,7 @@ const NOTES: &[(Scope, &str, &str)] = &[
     (
         Scope::Global,
         "panes",
-        "drag a divider to resize · ┤ ▾ ⤢ × ├ on a title · double-click a title",
+        "drag a divider to resize · ┤ ▾ ⤢ × ├ on a title · double-click a title · drag a title to move, dock or stack a pane",
     ),
     (
         Scope::Global,

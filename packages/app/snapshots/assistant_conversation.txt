@@ -1,7 +1,7 @@
  ◆ b9s   staging  ns shop                                                              ● v1.31.2   ☰ commands   ✦ ask
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ ▦ Namespaces · 4 ──────╮╭ ◇ deployments · shop … ──╮╭ ≡ api ───────────────────╮╭ ✦ Assistant  Deep 2  $0.04┤ ▾ ⤢ × ├╮
+┌ ▦ Namespaces · 4 ──────┐┌ ◇ deployments · shop · …─┐┌ ≡ api ───────────────────┐┌ ✦ Assistant  Deep 2  $…──┤ ▾ ⤢ × ├─┐
 │   all namespaces       ││ NAME    READY    AGE     ││  Describe  YAML  Events  ││                                    │
 │   default              ││ api     1/1      3d      ││                          ││ › why is web crash-looping?        │
 │   kube-system          ││ web     1/1      3d      ││ ⠋ Loading…               ││   ✓ b9s.logs web                   │
@@ -31,6 +31,6 @@
 │                        ││                          ││                          ││ ────────────────────────────────── │
 │                        ││                          ││                          ││ › ask about what you see…▏         │
 │                        ││                          ││                          ││ embe…                              │
-╰────────────────────────╯╰──────────────────────────╯╰──────────────────────────╯╰────────────────────────────────────╯
+└────────────────────────┘└──────────────────────────┘└──────────────────────────┘└────────────────────────────────────┘
  staging · shop                                                                                             theme vault
   enter  send   esc  leave   alt+n  new   alt+h  history   alt+m  model   pgup  scroll

@@ -1,36 +1,36 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 4 · N ago  ──────────────────────╮╭ ≡ web-7d9f-abcde · following ·┤ ▾ ⤢ × ├╮
-│   all namespaces       ││ NAME               READY  STATUS                 ││  Describe  YAML  Events  Logs  Shell   │
-│   default              ││ api-5c4b-xyz12     0/1    Pending                ││                                        │
-│   kube-system          ││ web-7d9f-abcde     1/1    Running                ││ listening on :8080                     │
-│   payments             ││ web-7d9f-fghij     0/1    CrashLoopBackOff       ││ GET /api/cart 200 12ms                 │
-│ ● shop                 ││ worker-6b8c-klmno  0/1    Completed              ││ GET /health 200                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││  / search              3 lines · wrap  │
-╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+┌ ▦ Namespaces · 4 ──────┐┌ ◇ pods · shop · 4 · N ago  ─────────────────────┐┌ ≡ web-7d9f-abcde · followin…──┤ ▾ ⤢ × ├─┐
+│   all namespaces       ││ NAME               READY  STATUS                ││  Describe  YAML  Events  Logs  Shell    │
+│   default              ││ api-5c4b-xyz12     0/1    Pending               ││                                         │
+│   kube-system          ││ web-7d9f-abcde     1/1    Running               ││ listening on :8080                      │
+│   payments             ││ web-7d9f-fghij     0/1    CrashLoopBackOff      ││ GET /api/cart 200 12ms                  │
+│ ● shop                 ││ worker-6b8c-klmno  0/1    Completed             ││ GET /health 200                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││  / search               3 lines · wrap  │
+└────────────────────────┘└─────────────────────────────────────────────────┘└─────────────────────────────────────────┘
  staging · shop                                                                                             theme vault
   f  pause   /  search   w  wrap   t  times   p  previous   s  since   ^S  save   alt+o  pop out   ?  help

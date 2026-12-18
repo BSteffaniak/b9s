@@ -1,36 +1,36 @@
  ◆ b9s   staging  ns shop   ⟲ signing in                                                  ● reconnecting   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 4 · 0s… ──╮╭ ≡ api-5c4b-xyz12 ────────╮╭ ⟲ sign in · staging · sh ┤ ▾ ⤢ × ├╮
-│   all namespaces       ││ NAME                      ││  Describe  YAML  Events  ││ Open https://example.com/device a │
-│   default              ││ api-5c4b-xyz12            ││                          ││ nd enter the code: ABCD-EFGH      │
-│   kube-system          ││ web-7d9f-abcde            ││ ⠙ Loading…               ││ profile shop-dev                  │
-│   payments             ││ web-7d9f-fghij            ││                          ││                                   │
-│ ● shop                 ││ worker-6b8c-klmno         ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-│                        ││                           ││                          ││                                   │
-╰────────────────────────╯╰──────────────── • Signing in: finish in the browser (the pane shows the code and the URL) ─╯
+┌ ▦ Namespaces · 4 ──────┐┌ ◇ pods · shop · 4 · N ago …─┐┌ ≡ api-5c4b-xyz12 ────────┐┌ ⟲ sign in · staging…──┤ ▾ ⤢ × ├─┐
+│   all namespaces       ││ NAME                        ││  Describe  YAML  Events  ││ Open https://example.com/device │
+│   default              ││ api-5c4b-xyz12              ││                          ││  and enter the code: ABCD-EFGH  │
+│   kube-system          ││ web-7d9f-abcde              ││ ⠙ Loading…               ││ profile shop-dev                │
+│   payments             ││ web-7d9f-fghij              ││                          ││                                 │
+│ ● shop                 ││ worker-6b8c-klmno           ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+│                        ││                             ││                          ││                                 │
+└────────────────────────┘└──────────────── • Signing in: finish in the browser (the pane shows the code and the URL) ─┘
  staging · shop                                                                                             theme vault
   ^]  back to b9s   shift+pageup  scrollback   alt+o  maximize

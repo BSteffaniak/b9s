@@ -439,6 +439,9 @@ actions! {
     PaneShorter => Global, "pane-shorter", "shorter", "Make the focused pane shorter", "resize shrink", true, ["ctrl+w -"];
     PaneLeft => Global, "pane-left", "focus left", "Focus the pane to the left", "window move", true, ["ctrl+w h"];
     PaneRight => Global, "pane-right", "focus right", "Focus the pane to the right", "window move", true, ["ctrl+w l"];
+    PaneUp => Global, "pane-up", "focus up", "Focus the pane above", "window move", true, ["ctrl+w k"];
+    PaneDown => Global, "pane-down", "focus down", "Focus the pane below", "window move", true, ["ctrl+w j"];
+    PaneNextTab => Global, "pane-next-tab", "next tab", "Show the next tab of the focused pane's stack (logs, shells)", "window stack tabs", true, ["ctrl+w t"];
     SaveFilter => Global, "save-filter", "save filter", "Save the filter under a label (★)", "favorite bookmark star", true, ["ctrl+s"];
     SavedFilters => Global, "saved-filters", "saved filters", "Apply a saved filter (or save, or delete)", "favorites bookmarks stars", true, ["alt+f"];
     AllNamespaces => Global, "all-namespaces", "all namespaces", "Show every namespace", "ns scope cluster", true, ["0"];

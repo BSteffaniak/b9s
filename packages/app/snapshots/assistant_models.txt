@@ -1,7 +1,7 @@
  ◆ b9s   staging  ns shop                                                              ● v1.31.2   ☰ commands   ✦ ask
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━╭  Assistant model  ───────────────────────────────────────────────────────────────────────────────╮──────────
-╭ ▦ Namesp│ › ▏choose a model                                                                                │┤ ▾ ⤢ × ├╮
+┌ ▦ Namesp│ › ▏choose a model                                                                                │ ▾ ⤢ × ├─┐
 │   all na│                                                                                                  │         │
 │   defaul│ ›   Bcode's default                                                    whatever Bcode is set to  │e        │
 │   kube-s│ ›   Fast 1                                                              openai · $0.25/$2 per M  │vents,   │
@@ -31,6 +31,6 @@
 │                        ││                          ││                          ││ ────────────────────────────────── │
 │                        ││                          ││                          ││ › ask about what you see…▏         │
 │                        ││                          ││                          ││ embe…                              │
-╰────────────────────────╯╰──────────────────────────╯╰──────────────────────────╯╰────────────────────────────────────╯
+└────────────────────────┘└──────────────────────────┘└──────────────────────────┘└────────────────────────────────────┘
  staging · shop                                                                                             theme vault
 

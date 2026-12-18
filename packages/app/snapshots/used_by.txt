@@ -1,17 +1,17 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ ▦ Namespaces · 4 ──────╮╭ ◇ secrets · shop · 1 · N ago  ────────────┤ ▾ ⤢ ├╮╭ ≡ web-tls ─────────────────────────────╮
-│   all namespaces       ││ NAME     READY    AGE                            ││ d Describe  Y YAML  E Events           │
-│   default              ││ web-tls  1/1      3d                             ││                                        │
-│   kube-system          ││                                                  ││ ⠋ Loading…                             │
-│   payments             ││                                                  ││                                        │
-│ ● shop                 ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
+┌ ▦ Namespaces · 4 ──────┐┌ ◇ secrets · shop · 1 · N ago  ──────────┤ ▾ ⤢ ├─┐┌ ≡ web-tls ──────────────────────────────┐
+│   all namespaces       ││ NAME     READY    AGE                           ││ d Describe  Y YAML  E Events            │
+│   default              ││ web-tls  1/1      3d                            ││                                         │
+│   kube-system          ││                                                 ││ ⠋ Loading…                              │
+│   payments             ││                                                 ││                                         │
+│ ● shop                 ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
 │                        ││    ╭  Used by secret/web-tls · 2 users  ───────────────────╮                               │
 │                        ││    │  › ⇢ Show in the graph  +secret/web-tls: what uses it │▐                              │
 │                        ││    │  › pod/web-7d9f-abcde  volume                         │▐                              │
@@ -19,18 +19,18 @@
 │                        ││    │  enter  choose   esc  cancel                          │▐                              │
 │                        ││    ╰───────────────────────────────────────────────────────╯▐                              │
 │                        ││     ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀                              │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││                                        │
-╰────────────────────────╯╰──────────────────────────────────────────────────╯╰── • Finding what uses secret/web-tls… ─╯
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││                                         │
+└────────────────────────┘└─────────────────────────────────────────────────┘└─── • Finding what uses secret/web-tls… ─┘
  staging · shop                                                                                             theme vault
 

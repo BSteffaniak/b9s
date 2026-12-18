@@ -31,7 +31,7 @@ bmux_tui = { workspace = true, features = ["terminal-io"] }
 bmux_tui_components = { workspace = true, features = [
     "bar-chart",
     "empty-state",
-    "panel-window",
+    "panel-layout",
     "plane",
     "progress-bar",
     "sparkline",

@@ -1,36 +1,36 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 4 · N ago  ───────────────┤ ▾ ⤢ ├╮╭ ≡ web-7d9f-abcde ──────────────────────╮
-│   all namespaces       ││ NAME               READY  STATUS                 ││  Describe  YAML  Events  Logs  Shell   │
-│   default              ││ api-5c4b-xyz12     0/1    Pending                ││                                        │
-│   kube-system          ││ web-7d9f-abcde     1/1    Running                ││ Metadata                               │
-│   payments             ││ web-7d9f-fghij     0/1    CrashLoopBackOff       ││ Name: web-7d9f-abcde                   │
-│ ● shop                 ││ worker-6b8c-klmno  0/1    Completed              ││ Namespace: shop                        │
-│                        ││                                                  ││ Kind: Pod (v1)                         │
-│                        ││                                                  ││ Labels:                                │
-│                        ││                                                  ││   app=web                              │
-│                        ││                                                  ││   pod-template-hash=7d9f               │
-│                        ││                                                  ││ Annotations: <none>                    │
-│                        ││                                                  ││ Controlled By: ReplicaSet/web-7d9f     │
-│                        ││                                                  ││ Created: yyyy-mm-ddThh:mm:ssZ (60m ag… │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││ Status                                 │
-│                        ││                                                  ││ Phase: Running                         │
-│                        ││                                                  ││ Node: node-1                           │
-│                        ││                                                  ││ IP: 10.0.0.7                           │
-│                        ││                                                  ││ QoS Class: Burstable                   │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││ Containers                             │
-│                        ││                                                  ││ web                                    │
-│                        ││                                                  ││   Image: example.com/web:1.2           │
-│                        ││                                                  ││   State: Running for 59m               │
-│                        ││                                                  ││   Ready: true                          │
-│                        ││                                                  ││   Restarts: 0                          │
-│                        ││                                                  ││   Ports: 8080/TCP                      │
-│                        ││                                                  ││   Requests: cpu=100m, memory=128Mi     │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││ Conditions                             │
-╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+┌ ▦ Namespaces · 4 ──────┐┌ ◇ pods · shop · 4 · N ago  ─────────────┤ ▾ ⤢ ├─┐┌ ≡ web-7d9f-abcde ───────────────────────┐
+│   all namespaces       ││ NAME               READY  STATUS                ││  Describe  YAML  Events  Logs  Shell    │
+│   default              ││ api-5c4b-xyz12     0/1    Pending               ││                                         │
+│   kube-system          ││ web-7d9f-abcde     1/1    Running               ││ Metadata                                │
+│   payments             ││ web-7d9f-fghij     0/1    CrashLoopBackOff      ││ Name: web-7d9f-abcde                    │
+│ ● shop                 ││ worker-6b8c-klmno  0/1    Completed             ││ Namespace: shop                         │
+│                        ││                                                 ││ Kind: Pod (v1)                          │
+│                        ││                                                 ││ Labels:                                 │
+│                        ││                                                 ││   app=web                               │
+│                        ││                                                 ││   pod-template-hash=7d9f                │
+│                        ││                                                 ││ Annotations: <none>                     │
+│                        ││                                                 ││ Controlled By: ReplicaSet/web-7d9f      │
+│                        ││                                                 ││ Created: yyyy-mm-ddThh:mm:ssZ (N ago  ) │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││ Status                                  │
+│                        ││                                                 ││ Phase: Running                          │
+│                        ││                                                 ││ Node: node-1                            │
+│                        ││                                                 ││ IP: 10.0.0.7                            │
+│                        ││                                                 ││ QoS Class: Burstable                    │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││ Containers                              │
+│                        ││                                                 ││ web                                     │
+│                        ││                                                 ││   Image: example.com/web:1.2            │
+│                        ││                                                 ││   State: Running for 59m                │
+│                        ││                                                 ││   Ready: true                           │
+│                        ││                                                 ││   Restarts: 0                           │
+│                        ││                                                 ││   Ports: 8080/TCP                       │
+│                        ││                                                 ││   Requests: cpu=100m, memory=128Mi      │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││ Conditions                              │
+└────────────────────────┘└─────────────────────────────────────────────────┘└─────────────────────────────────────────┘
  staging · shop                                                                                             theme vault
   /  filter   :  kind   d  describe   Y  yaml   l  logs   s  shell   f  forward   N  namespace   C  context   ?  help

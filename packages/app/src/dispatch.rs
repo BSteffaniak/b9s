@@ -11,7 +11,8 @@
 use b9s_graph::EdgeKind;
 use b9s_theme::Tone;
 use bmux_keyboard::{KeyCode, KeyStroke};
-use bmux_tui_components::panel_window::WindowCommand;
+use bmux_tui_components::panel_group::PanelGroupAxis;
+use bmux_tui_components::panel_layout::{Direction, PanelCommand};
 use bmux_tui_components::plane::Heading;
 use bmux_tui_components::uniform_list::UniformListState;
 use bmux_tui_runtime::Update;
@@ -393,11 +394,13 @@ impl App {
             Action::NextPane => self.cycle_focus(true),
             Action::PreviousPane => self.cycle_focus(false),
             Action::Filter => self.start_filter(),
-            Action::PaneMaximize => self.on_focused_pane(WindowCommand::Maximize),
-            Action::PaneMinimize => self.on_focused_pane(WindowCommand::Minimize),
-            Action::PaneClose => self.on_focused_pane(WindowCommand::Close),
-            Action::PaneWider => self.on_focused_pane(WindowCommand::Grow),
-            Action::PaneNarrower => self.on_focused_pane(WindowCommand::Shrink),
+            Action::PaneMaximize => self.pane_command(PanelCommand::ToggleMaximize),
+            Action::PaneMinimize => self.pane_command(PanelCommand::ToggleMinimize),
+            Action::PaneClose => self.pane_command(PanelCommand::Close),
+            Action::PaneWider => self.resize_pane(PanelGroupAxis::Horizontal, true),
+            Action::PaneNarrower => self.resize_pane(PanelGroupAxis::Horizontal, false),
+            Action::PaneTaller => self.resize_pane(PanelGroupAxis::Vertical, true),
+            Action::PaneShorter => self.resize_pane(PanelGroupAxis::Vertical, false),
             Action::ContextMenu => self.open_context_menu_here(),
             Action::PaneLayout => {
                 self.modal = Some(Modal::Layout {
@@ -406,12 +409,11 @@ impl App {
                 Update::redraw()
             }
             Action::PaneReset => self.reset_panes(),
-            Action::PaneTaller | Action::PaneShorter => {
-                self.toast(Tone::Info, "No stacked panes here");
-                Update::redraw()
-            }
-            Action::PaneLeft => self.focus_pane(-1),
-            Action::PaneRight => self.focus_pane(1),
+            Action::PaneLeft => self.focus_pane(Direction::Left),
+            Action::PaneRight => self.focus_pane(Direction::Right),
+            Action::PaneUp => self.focus_pane(Direction::Up),
+            Action::PaneDown => self.focus_pane(Direction::Down),
+            Action::PaneNextTab => self.pane_command(PanelCommand::NextTab),
             Action::SaveFilter => self.prompt_save_filter(),
             Action::SavedFilters => self.open_saved_filters(),
             Action::SavedFilterEdit | Action::SavedFilterNew | Action::SavedFilterDelete => {
@@ -665,11 +667,6 @@ impl App {
         }
     }
 
-    fn on_focused_pane(&mut self, command: WindowCommand) -> Update<Msg> {
-        self.focused_pane()
-            .map_or_else(Update::none, |pane| self.window_command(pane, command))
-    }
-
     /// Start typing into the current screen's filter (the logs' search
     /// in the logs pane).
     fn start_filter(&mut self) -> Update<Msg> {
@@ -721,7 +718,11 @@ impl App {
 
     /// Left/right between the panes shown.
     fn navigate_side(&mut self, right: bool) -> Update<Msg> {
-        self.focus_pane(if right { 1 } else { -1 })
+        self.focus_pane(if right {
+            Direction::Right
+        } else {
+            Direction::Left
+        })
     }
 
     /// Open what the focused pane has selected: a namespace, or the

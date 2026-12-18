@@ -1,36 +1,36 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 4 · N ago  ───────────────┤ ▾ ⤢ ├╮╭ ≡ web-7d9f-abcde ──────────────────────╮
-│   all namespaces       ││ NAME               READY  STATUS                 ││  Describe  YAML  Events  Logs  Shell   │
-│   default              ││ api-5c4b-xyz12     0/1    Pending                ││                                        │
-│   kube-system          ││ web-7d9f-abcde     1/1    Running                ││ Metadata                               │
-│   payments             ││ web-7d9f-fghij     0/1    CrashLoopBackOff       ││ Name: web-7d9f-abcde                   │
-│ ● shop                 ││ worker-6b8c-klmno  0/1    Completed              ││ Namespace: shop                        │
-│                        ││                                                  ││ Kind: Pod (v1)                         │
-│                        ││                                                  ││ Labels:                                │
+┌ ▦ Namespaces · 4 ──────┐┌ ◇ pods · shop · 4 · N ago  ─────────────┤ ▾ ⤢ ├─┐┌ ≡ web-7d9f-abcde ───────────────────────┐
+│   all namespaces       ││ NAME               READY  STATUS                ││  Describe  YAML  Events  Logs  Shell    │
+│   default              ││ api-5c4b-xyz12     0/1    Pending               ││                                         │
+│   kube-system          ││ web-7d9f-abcde     1/1    Running               ││ Metadata                                │
+│   payments             ││ web-7d9f-fghij     0/1    CrashLoopBackOff      ││ Name: web-7d9f-abcde                    │
+│ ● shop                 ││ worker-6b8c-klmno  0/1    Completed             ││ Namespace: shop                         │
+│                        ││                                                 ││ Kind: Pod (v1)                          │
+│                        ││                                                 ││ Labels:                                 │
 │                       ╭  Port-forward service/web  ──────────────────────────────────────────╮                       │
-│                       │ service/web in shop · staging                                        │▐sh=7d9f               │
-│                       │                                                                      │▐e>                    │
-│                       │ Declared ports ───────────────────────────────────────────────────── │▐plicaSet/web-7d9f     │
-│                       │  ● 80    http · TCP                                                  │▐01Thh:mm:ssZ (60m ag… │
+│                       │ service/web in shop · staging                                        │▐h=7d9f                │
+│                       │                                                                      │▐>                     │
+│                       │ Declared ports ───────────────────────────────────────────────────── │▐licaSet/web-7d9f      │
+│                       │  ● 80    http · TCP                                                  │▐1Thh:mm:ssZ (N ago  ) │
 │                       │  ○ 9090  metrics · TCP                                               │▐                      │
 │                       │                                                                      │▐                      │
 │                       │ Remote port   80▏                                                    │▐                      │
 │                       │ Local port    80  (any free port if taken)                           │▐                      │
 │                       │ Address       127.0.0.1                                              │▐                      │
-│                       │                                                                      │▐ble                   │
+│                       │                                                                      │▐le                    │
 │                       │  enter  start   ^N  port   tab  next field   esc  cancel             │▐                      │
 │                       ╰──────────────────────────────────────────────────────────────────────╯▐                      │
 │                        ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀                      │
-│                        ││                                                  ││   Image: example.com/web:1.2           │
-│                        ││                                                  ││   State: Running for 59m               │
-│                        ││                                                  ││   Ready: true                          │
-│                        ││                                                  ││   Restarts: 0                          │
-│                        ││                                                  ││   Ports: 8080/TCP                      │
-│                        ││                                                  ││   Requests: cpu=100m, memory=128Mi     │
-│                        ││                                                  ││                                        │
-│                        ││                                                  ││ Conditions                             │
-╰────────────────────────╯╰──────────────────────────────────────────────────╯╰────────────────────────────────────────╯
+│                        ││                                                 ││   Image: example.com/web:1.2            │
+│                        ││                                                 ││   State: Running for 59m                │
+│                        ││                                                 ││   Ready: true                           │
+│                        ││                                                 ││   Restarts: 0                           │
+│                        ││                                                 ││   Ports: 8080/TCP                       │
+│                        ││                                                 ││   Requests: cpu=100m, memory=128Mi      │
+│                        ││                                                 ││                                         │
+│                        ││                                                 ││ Conditions                              │
+└────────────────────────┘└─────────────────────────────────────────────────┘└─────────────────────────────────────────┘
  staging · shop                                                                                             theme vault
 

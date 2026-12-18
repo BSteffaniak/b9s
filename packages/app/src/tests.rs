@@ -6,7 +6,7 @@ use b9s_config::{Config, ContextSettings};
 use bmux_keyboard::{KeyCode, KeyStroke, Modifiers};
 use bmux_tui::event::{Event, MouseButton, MouseEvent, MouseEventKind};
 use bmux_tui::geometry::Point;
-use bmux_tui_components::panel_window::PanelShape;
+use bmux_tui_components::panel_chrome::PanelShape;
 
 use crate::keymap::Action;
 use crate::panes::PaneId;
@@ -318,8 +318,8 @@ fn maximizing_a_pane_hides_the_others() {
     press(&mut app, &ch('o'));
     let _ = screen(&mut app, 140, 36);
     assert_eq!(app.panes.shape(PaneId::Resources), PanelShape::Maximized);
-    let shown = app.panes.frames.iter().filter(|f| f.rect.width > 0).count();
-    assert_eq!(shown, 1, "{:?}", app.panes.frames);
+    let shown = app.panes.frames().len();
+    assert_eq!(shown, 1, "{:?}", app.panes.frames());
 }
 
 #[test]
@@ -788,7 +788,8 @@ fn only_marked_rows_show_and_copy_names() {
     press(&mut app, &key(KeyCode::Char(' ')));
     press(&mut app, &ch('O'));
     assert_eq!(names(&app), ["api-5c4b-xyz12", "worker-6b8c-klmno"]);
-    let text = screen(&mut app, 140, 36);
+    // Wide enough for the whole title beside the window controls.
+    let text = screen(&mut app, 160, 36);
     assert!(text.contains("only marked"), "{text}");
     let _ = crate::outside::recorded();
     press(&mut app, &ch('y'));
@@ -849,7 +850,7 @@ fn saving_a_filter_previews_it_and_stars_the_filter_row() {
     let path = dir.path().join("state.toml");
     let launch = || Launch {
         panes: Some(crate::panes::Panes::new(
-            crate::panes::SavedPanes::default(),
+            &crate::panes::SavedPanes::default(),
             Some(path.clone()),
         )),
         ..launch("staging")
