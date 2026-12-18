@@ -1,7 +1,7 @@
  ◆ b9s   staging  ns shop                                                                ○ not connected   ☰ commands
  1 ◇ Resourc╭  Keys  ──────────────────────────────────────────────────────────────────────────────────────╮
 ─━━━━━━━━━━━│ Resources ────────────────────────────────────────────────────────────────────────────────── │────────────
-┌ Namespaces│  V            Switch between the table and the graph                                         │───────────┐
+╭ Namespaces│  V            Switch between the table and the graph                                         │───────────╮
 │           │  d            Describe the resource                                                          │           │
 │           │  Y            Show the resource's YAML                                                       │           │
 │           │  E            Show the resource's events                                                     │           │
@@ -31,6 +31,6 @@
 │           │  alt+d        Drain the node: cordon it and evict its pods                                   │           │
 │           │  alt+e        Evict the pod (its disruption budgets allowing)                                │           │
 │           │   j  scroll   ^D  page   q  close                                                     92/317 │           │
-└───────────╰──────────────────────────────────────────────────────────────────────────────────────────────╯───────────┘
+╰───────────╰──────────────────────────────────────────────────────────────────────────────────────────────╯───────────╯
  staging · shop                                                                                             theme vault
 

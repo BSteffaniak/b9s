@@ -1,7 +1,7 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-┌ ≡ web-7d9f-abcde · following · tail 1000 · E 3 · W 1 ──────────────────────────────────────────────────────┤ ▾ ⤡ × ├─┐
+╭ ≡ web-7d9f-abcde · following · tail 1000 · E 3 · W 1 ──────────────────────────────────────────────────────┤ ▾ ⤡ × ├─╮
 │ d Describe  Y YAML  E Events  l Logs  s Shell                                                                        │
 │                                                                                                                      │
 │ INF 12-13 hh:mm:ss.123456 Starting server on :8080 server.go:42                                                      │
@@ -31,6 +31,6 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │  / search                                                                             • Long lines wrap at the edge  │
-└───────────────────────────────────────────────────────────── • Long lines are cut (scroll sideways to see the rest) ─┘
+╰───────────────────────────────────────────────────────────── • Long lines are cut (scroll sideways to see the rest) ─╯
  staging · shop                                                                                             theme vault
   f  pause   /  search   }  next error   w  wrap   t  times   p  previous   s  since   ^S  save   alt+o  pop out

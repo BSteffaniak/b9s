@@ -49,17 +49,13 @@ const SCREENS: [Screen; 4] = [
     Screen::Overview,
 ];
 
-/// A pane. (`Default` only because deserializing a [`PanelSnapshot`] asks
-/// for it.)
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
-)]
+/// A pane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PaneId {
     /// Namespaces.
     Namespaces,
     /// The resource table (or graph).
-    #[default]
     Resources,
     /// The selected resource's detail.
     ResourceDetail,
@@ -552,9 +548,7 @@ impl App {
     /// consumed, and an update to merge when it was not.
     pub fn on_pane_mouse(&mut self, mouse: &MouseEvent) -> (Option<Update<Msg>>, Update<Msg>) {
         let (x, y) = (mouse.position.x, mouse.position.y);
-        // Outside the panes only a drag in progress goes on.
-        let continues = matches!(mouse.kind, MouseEventKind::Drag(_) | MouseEventKind::Up(_));
-        if self.modal.is_some() || !(contains(self.panes.body, x, y) || continues) {
+        if self.modal.is_some() || self.panes.body.is_empty() {
             return (None, Update::none());
         }
         let outcome = self.route_to_panes(&Event::Mouse(*mouse));
@@ -572,7 +566,8 @@ impl App {
     }
 
     /// Route `event` to the current layout's component, laid out where it
-    /// was drawn.
+    /// was drawn (under a root that places it at the body's corner, so it
+    /// finds where it is on the screen).
     fn route_to_panes(&self, event: &Event) -> EventOutcome {
         let body = self.panes.body;
         let component = crate::view::panes_component(self, self.panes.current());

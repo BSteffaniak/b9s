@@ -1,7 +1,7 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-┌ ▦ Namespaces · 4 ──────┐┌ ◇ pods · shop · 4 · N ago  ─┐┌ ≡ web-7d9f-abcde ────────┐┌ ▤ Logs · pod/web-7d…──┤ ▾ ⤢ × ├─┐
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 4 · N ago  ─╮╭ ≡ web-7d9f-abcde ────────╮╭ ▤ Logs · pod/web-7d…──┤ ▾ ⤢ × ├─╮
 │   all namespaces       ││ NAME                        ││  Describe  YAML  Events  ││ listening on :8080              │
 │   default              ││ api-5c4b-xyz12              ││                          ││ GET /api/cart 200 12ms          │
 │   kube-system          ││ web-7d9f-abcde              ││ Metadata                 ││ GET /health 200                 │
@@ -31,6 +31,6 @@
 │                        ││                             ││   Requests: cpu=100m, m… ││                                 │
 │                        ││                             ││                          ││                                 │
 │                        ││                             ││ Conditions               ││  / search       3 lines · wrap  │
-└────────────────────────┘└─────────────────────────────┘└──────────────────────────┘└─────────────────────────────────┘
+╰────────────────────────╯╰─────────────────────────────╯╰──────────────────────────╯╰─────────────────────────────────╯
  staging · shop                                                                                             theme vault
   f  pause   /  search   w  wrap   t  times   p  previous   s  since   ^S  save   alt+o  pop in   ^W c  close

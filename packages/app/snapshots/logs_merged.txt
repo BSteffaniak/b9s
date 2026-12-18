@@ -1,7 +1,7 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-┌ ▦ Namespaces · 4 ──────┐┌ ◇ deployments · shop · 1 · N ago  ──────────────┐┌ ≡ web · following · 2 pods …──┤ ▾ ⤢ × ├─┐
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ deployments · shop · 1 · N ago  ──────────────╮╭ ≡ web · following · 2 pods …──┤ ▾ ⤢ × ├─╮
 │   all namespaces       ││ NAME    READY    UP-TO-DATE  AVAILABLE   AGE    ││ d Describe  Y YAML  E Events  l Logs    │
 │   default              ││ web     2/2      2           2           3d     ││                                         │
 │   kube-system          ││                                                 ││ web-7d9f-abcde listening on :8080       │
@@ -31,6 +31,6 @@
 │                        ││                                                 ││                                         │
 │                        ││                                                 ││                                         │
 │                        ││                                                 ││  / cart  2 matches      6 lines · wrap  │
-└────────────────────────┘└─────────────────────────────────────────────────┘└─────────────────────────────────────────┘
+╰────────────────────────╯╰─────────────────────────────────────────────────╯╰─────────────────────────────────────────╯
  staging · shop                                                                                             theme vault
   f  pause   /  search   n  next   m  only matching   w  wrap   t  times   p  previous   s  since   ^S  save

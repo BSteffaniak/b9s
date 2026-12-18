@@ -1,7 +1,7 @@
  ◆ b9s   staging  ns argocd                                                                    ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-┌ ▦ Namespaces · 4 ──────┐┌ ◇ applications · argocd · 3 · N ago  ───────────┐┌ ≡ web ────────────────────────┤ ▾ ⤢ × ├─┐
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ applications · argocd · 3 · N ago  ───────────╮╭ ≡ web ────────────────────────┤ ▾ ⤢ × ├─╮
 │   all namespaces       ││ NAME    SYNC  HEALTH  REVISION  AGE             ││  Summary  Resources  History  Describe  │
 │   default              ││ api     Syn…  Healt…  api 1.4…  30d             ││                                         │
 │   kube-system          ││ cart    Out…  Degra…  4f2a9c1   30d             ││   KIND                   NAMESPACE/NAME │
@@ -31,6 +31,6 @@
 │                        ││                                                 ││                                         │
 │                        ││                                                 ││                                         │
 │                        ││                                                 ││                                         │
-└────────────────────────┘└─────────────────────────────────────────────────┘└─────────────────────────────────────────┘
+╰────────────────────────╯╰─────────────────────────────────────────────────╯╰─────────────────────────────────────────╯
  staging · argocd                                                                                           theme vault
 

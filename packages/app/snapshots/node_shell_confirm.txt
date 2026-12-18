@@ -1,7 +1,7 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━╭  Open a shell on node node-1  ───────────────────────────────────────────────────────────────╮────────────
-┌ ▦ Namespac│ context: staging                                                                             │▐──────────┐
+╭ ▦ Namespac│ context: staging                                                                             │▐──────────╮
 │   all name│ Creates a PRIVILEGED pod on node node-1                                                      │▐          │
 │   default │ hostPID, hostNetwork, hostIPC, privileged: nsenter -t 1 into the node as root                │▐          │
 │   kube-sys│ pod: default/b9s-node-shell-node-1-eb6c1                                                     │▐          │
@@ -31,6 +31,6 @@
 │           │                                                                                              │▐          │
 │           │  y  confirm   n  cancel                                                         1–27 of 47   │▐          │
 │           ╰──────────────────────────────────────────────────────────────────────────────────────────────╯▐          │
-└────────────▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀──────────┘
+╰────────────▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀──────────╯
  staging · shop                                                                                             theme vault
 

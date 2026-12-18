@@ -1,7 +1,7 @@
  ◆ b9s   staging  ns argocd                                                                    ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-┌ ◇ applications · argocd · 3 · N ago  ────────────────────────────────────────────────────────────────────────┤ ▾ ⤡ ├─┐
+╭ ◇ applications · argocd · 3 · N ago  ────────────────────────────────────────────────────────────────────────┤ ▾ ⤡ ├─╮
 │ NAME    SYNC       HEALTH       REVISION    LAST SYNC    POLICY        PROJECT    DESTINATION    OUTOFSYNC    AGE    │
 │ api     Synced     Healthy      api 1.4.2   30m          auto · heal…  shop       shop           0            30d    │
 │ cart    OutOfSync  Degraded ·…  4f2a9c1     30m          manual        shop       shop           1/1          30d    │
@@ -31,6 +31,6 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │
-└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  staging · argocd                                                                                           theme vault
   /  filter   I  summary   M  resources   alt+h  history   alt+y  sync   alt+g  refresh   alt+r  rollback

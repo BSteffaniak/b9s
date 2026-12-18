@@ -1,7 +1,7 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-┌ ▦ Namespaces · 4 ──────┐┌ ◇ pods · shop · 4 · N ago  ─┐┌ ≡ api-5c4b-xyz12 ────────┐┌ ❯ rollout · shop/po…──┤ ▾ ⤢ × ├─┐
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 4 · N ago  ─╮╭ ≡ api-5c4b-xyz12 ────────╮╭ ❯ rollout · shop/po…──┤ ▾ ⤢ × ├─╮
 │   all namespaces       ││ NAME                        ││  Describe  YAML  Events  ││ deploy/web: 3/3 ready           │
 │   default              ││ api-5c4b-xyz12              ││                          ││ ok rollout complete in staging/ │
 │   kube-system          ││ web-7d9f-abcde              ││ ⠙ Loading…               ││ shop                            │
@@ -31,6 +31,6 @@
 │                        ││                             ││                          ││                                 │
 │                        ││                             ││                          ││                                 │
 │                        ││                             ││                          ││  exited (code 3)                │
-└────────────────────────┘└─────────────────────────────┘└──────────────────────────┘└─────────────────────────────────┘
+╰────────────────────────╯╰─────────────────────────────╯╰──────────────────────────╯╰─────────────────────────────────╯
  staging · shop                                                                                             theme vault
   enter  run again   esc  close   shift+pageup  scrollback   alt+o  maximize   tab  focus   ?  help

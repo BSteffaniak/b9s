@@ -1,7 +1,7 @@
  ◆ b9s   staging  ns shop   ⚠ sign in                                                      ● unreachable   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-┌ Namespaces ────────────┐┌ ◇ pods · shop ──────────────────────────┤ ▾ ⤢ ├─┐┌ ≡ Detail ───────────────────────────────┐
+╭ Namespaces ────────────╮╭ ◇ pods · shop ──────────────────────────┤ ▾ ⤢ ├─╮╭ ≡ Detail ───────────────────────────────╮
 │                        ││                                                 ││                                         │
 │                        ││                                                 ││                                         │
 │                        ││                                                 ││                                         │
@@ -31,6 +31,6 @@
 │                        ││                                                 ││                                         │
 │                        ││                                                 ││                                         │
 │                        ││   W  sign in   r  retry                         ││                                         │
-└────────────────────────┘└────────────────────────────── • Not signed in: ⚠ sign in in the header signs in later (W) ─┘
+╰────────────────────────╯╰────────────────────────────── • Not signed in: ⚠ sign in in the header signs in later (W) ─╯
  staging · shop                                                                                             theme vault
   /  filter   :  kind   d  describe   Y  yaml   E  events   o  sort   N  namespace   C  context   ?  help

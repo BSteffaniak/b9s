@@ -1,7 +1,7 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-┌ ▦ Namespaces · 4 ──────┐┌ ◇ pods · shop · 4 · N ago  ─────────────────────┐┌ ≡ web-7d9f-abcde · shell we…──┤ ▾ ⤢ × ├─┐
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ pods · shop · 4 · N ago  ─────────────────────╮╭ ≡ web-7d9f-abcde · shell we…──┤ ▾ ⤢ × ├─╮
 │   all namespaces       ││ NAME               READY  STATUS                ││  Describe  YAML  Events  Logs  Shell    │
 │   default              ││ api-5c4b-xyz12     0/1    Pending               ││                                         │
 │   kube-system          ││ web-7d9f-abcde     1/1    Running               ││ root@web-7d9f-abcde:/app# ls -l         │
@@ -31,6 +31,6 @@
 │                        ││                                                 ││                                         │
 │                        ││                                                 ││                                         │
 │                        ││                                                 ││                                         │
-└────────────────────────┘└─────────────────────────────────────────────────┘└─────────────────────────────────────────┘
+╰────────────────────────╯╰─────────────────────────────────────────────────╯╰─────────────────────────────────────────╯
  staging · shop                                                                                             theme vault
   ^]  back to b9s   shift+pageup  scrollback   alt+o  pop out

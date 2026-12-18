@@ -1,7 +1,7 @@
  ◆ b9s   staging  ns shop                                                                ○ not connected   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━╭  Commands  ──────────────────────────────────────────────────────────────────────────────────────╮──────────
-┌ Namespac│ › ▏a kind (po, deploy), ctx, ns, or a command…                                                   │─────────┐
+╭ Namespac│ › ▏a kind (po, deploy), ctx, ns, or a command…                                                   │─────────╮
 │         │                                                                                                  │         │
 │         │ › Switch between the table and the graph                                          resources  V ┃ │         │
 │         │ › Describe the resource                                                           resources  d ┃ │         │
@@ -31,6 +31,6 @@
 │                        ││                                                 ││                                         │
 │                        ││                                                 ││                                         │
 │                        ││   r  connect                                    ││                                         │
-└────────────────────────┘└─────────────────────────────────────────────────┘└─────────────────────────────────────────┘
+╰────────────────────────╯╰─────────────────────────────────────────────────╯╰─────────────────────────────────────────╯
  staging · shop                                                                                             theme vault
 

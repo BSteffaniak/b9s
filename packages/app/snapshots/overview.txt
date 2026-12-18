@@ -1,7 +1,7 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ──────────────────────────────────────────────────━━━━━━━━━━━━━─────────────────────────────────────────────────────────
-┌ ◎ Cluster · staging · shop ────────────────────────┐┌ ⚠ Problems · 4 · N ago  ───────────────────────────────┤ ▾ ⤢ ├─┐
+╭ ◎ Cluster · staging · shop ────────────────────────╮╭ ⚠ Problems · 4 · N ago  ───────────────────────────────┤ ▾ ⤢ ├─╮
 │ Server v1.31.2 · 1 workload · shop                 ││ ✗ pod/web-7d9f-fghij  CrashLoopBackOff  ↻7                     │
 │ Nodes  2 nodes · 1 ready · 1 not ready · 1 cordone ││ ✗ pod/api-5c4b-xyz12  ImagePullBackOff                         │
 │                                                    ││ ✗ node/node-2         NotReady                                 │
@@ -31,6 +31,6 @@
 │                                                    ││                                                                │
 │                                                    ││                                                                │
 │                                                    ││                                                                │
-└────────────────────────────────────────────────────┘└────────────────────────────────────────────────────────────────┘
+╰────────────────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────╯
  staging · shop                                                                                 [ back (1)  theme vault
   enter  show   V  graph   /  filter   tab  focus   N  namespace   C  context   :  commands   ?  help

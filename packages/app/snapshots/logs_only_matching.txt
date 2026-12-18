@@ -1,7 +1,7 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-┌ ≡ web-7d9f-abcde · following · tail 1000 · E 3 · W 1 ──────────────────────────────────────────────────────┤ ▾ ⤡ × ├─┐
+╭ ≡ web-7d9f-abcde · following · tail 1000 · E 3 · W 1 ──────────────────────────────────────────────────────┤ ▾ ⤡ × ├─╮
 │ d Describe  Y YAML  E Events  l Logs  s Shell                                                                        │
 │                                                                                                                      │
 │ ERR yyyy-mm-ddThh:mm:ssZ payment failed route=/api/pay status=504 error="upstream timeout after 30s while calling    │
@@ -31,7 +31,7 @@
 │                                                                                                                      │
 │                                                                                                                      │
 │  / f.status:>=500 | timeout  1 match  only matching                                                  9 lines · wrap  │
-└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
  staging · shop                                                                                             theme vault
   f  pause   /  search   n  next   m  only matching   }  next error   enter  expand   w  wrap   t  times   p  previous
 --- highlighted ---

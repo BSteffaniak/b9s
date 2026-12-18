@@ -1,7 +1,7 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─────────────────━━━━━━━━━━━────────────────────────────────────────────────────────────────────────────────────────────
-┌ ▤ Events · shop · 3 · N ago  ────────────────────────────────┤ ▾ ⤢ ├─┐┌ Event detail ────────────────────────────────┐
+╭ ▤ Events · shop · 3 · N ago  ────────────────────────────────┤ ▾ ⤢ ├─╮╭ Event detail ────────────────────────────────╮
 │ LAST SEEN  TYPE      REASON     OBJECT           MESSAGE             ││ Metadata                                     │
 │ 10m        Warning   BackOff    pod/web-7d9f-f…  Back-off restarti…  ││ Name: e2                                     │
 │ 30m        Normal    Scheduled  pod/api-5c4b-x…  Successfully assi…  ││ Namespace: shop                              │
@@ -31,6 +31,6 @@
 │                                                                      ││                                              │
 │                                                                      ││                                              │
 │                                                                      ││                                              │
-└──────────────────────────────────────────────────────────────────────┘└──────────────────────────────────────────────┘
+╰──────────────────────────────────────────────────────────────────────╯╰──────────────────────────────────────────────╯
  staging · shop                                                                                 [ back (1)  theme vault
   /  filter   enter  detail   N  namespace   :  commands   ?  help

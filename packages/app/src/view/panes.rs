@@ -5,41 +5,53 @@
 use std::cell::RefCell;
 
 use b9s_theme::{Theme, Tone, color};
+use bmux_tui::chrome::BorderSet;
 use bmux_tui::composition::Column;
 use bmux_tui::geometry::Rect;
-use bmux_tui::paint::PaintCx;
+use bmux_tui::paint::{LocalRect, PaintCx};
 use bmux_tui::style::{Modifier, Style};
 use bmux_tui_components::pane::PaneStyles;
 use bmux_tui_components::panel_layout::{
     PanelChrome, PanelContent, PanelFeatures, PanelKeymap, PanelLayout, PanelLayoutComponent,
 };
+use bmux_tui_components::theme::ComponentChrome;
 
 use super::{panel_bg, screens};
 use crate::panes::PaneId;
 use crate::state::App;
 
 /// Lay out and paint every pane of the current screen in `body`: the
-/// layout's chrome, then each pane's content inside its border. While a pane
-/// is dragged the chrome goes on top instead, so where it would go shows
-/// (the chrome clears the panes' insides).
+/// layout's chrome, then each pane's content inside its border, then where
+/// a dragged pane would go over them.
 pub fn render(app: &mut App, cx: &mut PaintCx<'_, '_>, body: Rect) {
     app.sync_panes(body);
     let frames = app.panes.frames();
     if !frames.iter().any(|f| f.id == PaneId::Namespaces) {
         app.sidebar_rows = 0;
     }
-    let dragging = app.panes.current().borrow().dragging().is_some();
-    if !dragging {
-        paint_chrome(app, cx, body);
-    }
+    paint_chrome(app, cx, body);
     for frame in &frames {
         if frame.rect.width > 2 && frame.rect.height > 2 && !frame.shape.minimized() {
             screens::pane(app, cx, *frame);
         }
     }
-    if dragging {
-        paint_chrome(app, cx, body);
+    let preview = app.panes.current().borrow().drop_preview();
+    if let Some(r) = preview {
+        cx.restyle(
+            LocalRect::new(
+                i32::from(body.x + r.x),
+                i64::from(body.y + r.y),
+                r.width,
+                r.height,
+            ),
+            drop_style(&app.theme),
+        );
     }
+}
+
+/// Where a dragged pane would go.
+const fn drop_style(theme: &Theme) -> Style {
+    Style::new().bg(color(theme.selection))
 }
 
 /// The layout's chrome.
@@ -84,7 +96,11 @@ fn chrome(theme: &Theme) -> PanelChrome {
         divider: border,
         divider_hover: focused,
         divider_active: focused.add_modifier(Modifier::BOLD),
-        drop: Style::new().bg(color(theme.selection)),
+        drop: drop_style(theme),
+        borders: ComponentChrome {
+            border_set: Some(BorderSet::ROUNDED),
+            focus_gradient: Some(theme.gradient()),
+        },
         minimized_name: theme.muted().bg(bg).add_modifier(Modifier::BOLD),
         ..PanelChrome::default()
     }

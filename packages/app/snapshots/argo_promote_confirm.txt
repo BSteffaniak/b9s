@@ -1,7 +1,7 @@
  ◆ b9s   staging  ns shop                                                                      ● v1.31.2   ☰ commands
  1 ◇ Resources   2 ▤ Events   3 ⇄ Port forwards   4 ◎ Overview
 ─━━━━━━━━━━━━━━─────────────────────────────────────────────────────────────────────────────────────────────────────────
-┌ ▦ Namespaces · 4 ──────┐┌ ◇ rollouts · shop · 3 · N ago  ─────────┤ ▾ ⤢ ├─┐┌ ≡ web ──────────────────────────────────┐
+╭ ▦ Namespaces · 4 ──────╮╭ ◇ rollouts · shop · 3 · N ago  ─────────┤ ▾ ⤢ ├─╮╭ ≡ web ──────────────────────────────────╮
 │   all namespaces       ││ NAME    STRATEGY  STATUS    STEP  READY  AGE    ││  Describe  Steps  Analysis  YAML        │
 │   default              ││ api     blueGre…  Healthy   -     2      21d    ││                                         │
 │   kube-system          ││ cart    canary    Aborted   1/5   6      11d    ││ ⠋ Loading…                              │
@@ -31,6 +31,6 @@
 │                        ││                                                 ││                                         │
 │                        ││                                                 ││                                         │
 │                        ││                                                 ││                                         │
-└────────────────────────┘└─────────────────────────────────────────────────┘└─────────────────────────────────────────┘
+╰────────────────────────╯╰─────────────────────────────────────────────────╯╰─────────────────────────────────────────╯
  staging · shop                                                                                             theme vault
 
