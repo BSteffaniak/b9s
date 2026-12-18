@@ -32,26 +32,6 @@ repository's `master` branch; `Cargo.lock` pins the verified revision.
 - Pick up upstream changes with `cargo update -p <crate>` once they are on that
   repository's `master`. Never point committed manifests at a fork, a feature
   branch, a `rev`, or a local path.
-- MoosicBox is held at `21e8789`, the last switchy 0.5.0 revision: its
-  `master` moved to 0.6.0 while bcode and bmux still use 0.5.0, so resolving
-  it from `master` fails ("switchy_async = ^0.5.0 ... found 0.6.0"). Until
-  they move to 0.6.0, update bcode, bmux or sshenv against a local copy of
-  MoosicBox whose `master` is that revision:
-
-  ```sh
-  git clone -q --bare --no-tags https://github.com/MoosicBox/MoosicBox /tmp/mb.git
-  git -C /tmp/mb.git update-ref refs/heads/master 21e87895763012c8f8913b6851ac26f30ed7c483
-  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.file:///tmp/mb.git.insteadOf \
-    GIT_CONFIG_VALUE_0=https://github.com/MoosicBox/MoosicBox \
-    CARGO_NET_GIT_FETCH_WITH_CLI=true cargo update -p bmux_tui -p bcode_keymap -p sshenv_vault
-  ```
-
-  (If cargo still sees 0.6.0, also point `refs/remotes/origin/master` of
-  `~/.cargo/git/db/moosicbox-*` at that revision.) `Cargo.lock` keeps the
-  GitHub URL. Check that every MoosicBox, bmux and bcode crate still has a
-  single revision, then update `flake.nix`'s `outputHashes`. Once bcode and
-  bmux use switchy 0.6.0, move b9s's `switchy_*` to `0.6.0`, run a plain
-  `cargo update`, and drop this note.
 - To develop across repositories, uncomment the matching
   `[patch."<repo url>"]` tables at the end of the root `Cargo.toml` and point
   that repository's `[patch.crates-io]` entries at the same sibling paths.

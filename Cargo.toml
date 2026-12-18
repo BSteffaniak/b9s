@@ -44,11 +44,6 @@ b9s_yaml             = { version = "0.1.0", default-features = false, path = "pa
 # Upstream crates track the master branch of their repositories; Cargo.lock
 # pins the verified revision. The commented [patch] tables at the end of this
 # file switch them to local sibling checkouts for cross-repository work.
-#
-# MoosicBox is locked to 21e8789, the last switchy 0.5.0 revision: its master
-# has moved to 0.6.0 while bcode and bmux master still use 0.5.0. Until they
-# move, `cargo update` fails with "switchy_async = ^0.5.0 … found 0.6.0"
-# whenever it has to resolve MoosicBox again; AGENTS.md says how to update.
 
 # Upstream bmux
 bmux_arrange            = { version = "0.0.1-alpha.5", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
@@ -65,9 +60,9 @@ bmux_tui_components     = { version = "0.0.1-alpha.5", default-features = false,
 bmux_tui_runtime        = { version = "0.0.1-alpha.5", default-features = false, git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 
 # Upstream switchy
-switchy_async = { version = "0.5.0", default-features = false, git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
-switchy_http  = { version = "0.5.0", default-features = false, git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
-switchy_regex = { version = "0.5.0", default-features = false, git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+switchy_async = { version = "0.6.0", default-features = false, git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+switchy_http  = { version = "0.6.0", default-features = false, git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+switchy_regex = { version = "0.6.0", default-features = false, git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
 
 # Upstream bcode
 bcode_bundled_plugins         = { version = "0.0.1-alpha.0", default-features = false, git = "https://github.com/BSteffaniak/bcode", branch = "master" }
@@ -161,6 +156,7 @@ bmux_markdown                = { git = "https://github.com/BSteffaniak/bmux", br
 bmux_mermaid_render          = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_perf_telemetry          = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_plugin                  = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
+bmux_plugin_ident            = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_plugin_runtime          = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_plugin_schema           = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 bmux_plugin_sdk              = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
@@ -175,6 +171,7 @@ bmux_tui_components          = { git = "https://github.com/BSteffaniak/bmux", br
 bmux_tui_runtime             = { git = "https://github.com/BSteffaniak/bmux", branch = "master" }
 hyperchad_actions            = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
 hyperchad_color              = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
+hyperchad_docs_config_derive = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
 hyperchad_markdown           = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
 hyperchad_transformer        = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
 hyperchad_transformer_models = { git = "https://github.com/MoosicBox/MoosicBox", branch = "master" }
@@ -235,6 +232,7 @@ switchy_uuid                 = { git = "https://github.com/MoosicBox/MoosicBox",
 # bmux_mermaid_render        = { path = "../bmux/packages/mermaid-render" }
 # bmux_perf_telemetry        = { path = "../bmux/packages/perf-telemetry" }
 # bmux_plugin                = { path = "../bmux/packages/plugin" }
+# bmux_plugin_ident          = { path = "../bmux/packages/plugin-ident" }
 # bmux_plugin_runtime        = { path = "../bmux/packages/plugin-runtime" }
 # bmux_plugin_schema         = { path = "../bmux/packages/plugin-schema" }
 # bmux_plugin_sdk            = { path = "../bmux/packages/plugin-sdk" }
